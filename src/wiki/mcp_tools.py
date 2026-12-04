@@ -1,14 +1,17 @@
-"""MCP tool registration exposing the full 46-field Wiki contract and policy management.
+"""MCP tool registration exposing the full 46-field Wiki contract, policy, and submission tools.
 
 # [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
 # [PLANS]: 3. Implement decoupled identity and authorization, including public-read defaults, explicit restrictions, page/user/IP conditions and separate operations.
+# [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
 # [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
+# [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
 # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
 """
 
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -18,7 +21,6 @@ from mcp.server.mcpserver.tools.base import Tool
 from wiki.auth import (
     Action,
     PageAccessContext,
-    PolicyStore,
     deserialize_rule,
     evaluate_access,
     get_current_security_state,
@@ -29,6 +31,16 @@ from wiki.contract import (
     PAGE_SCHEMA,
     build_contract_document,
     validate_page,
+)
+from wiki.review import ContentReviewer
+from wiki.storage import WikiStorage
+from wiki.submission import (
+    delete_wiki_page,
+    list_wiki_revisions,
+    lock_wiki_page,
+    read_wiki_page,
+    submit_wiki_version,
+    unlock_wiki_page,
 )
 
 POLICY_ADMIN_RESOURCE = PageAccessContext(
@@ -44,6 +56,14 @@ VALIDATE_TOOL_DESCRIPTION = (
     "This tool validates a complete 46-field Wiki version object against every top-level "
     "and nested required key, enum, cross-reference, uniqueness, empty-array, and "
     "applicability-only unknown constraint, returning all discovered paths and reasons together."
+)
+
+SUBMIT_TOOL_DESCRIPTION = (
+    f"{MCP_CONTRACT_INSTRUCTIONS} "
+    "Submit a formal 46-field Wiki version over MCP. Enforces authentication, actor_id match, "
+    "independent create/modify/manage_permissions authorization, optimistic concurrency "
+    "(base_revision), structural and cross-reference validation, and automated server-side "
+    "LLM content review before saving. Any failure rejects the submission without creating a version."
 )
 
 CONTRACT_TOOL_DESCRIPTION = (
@@ -64,6 +84,31 @@ def build_validate_page_input_schema() -> dict[str, Any]:
         "required": ["page"],
         "additionalProperties": False,
         "description": VALIDATE_TOOL_DESCRIPTION,
+    }
+
+
+def build_submit_page_input_schema() -> dict[str, Any]:
+    """Build the MCP submit_wiki_page inputSchema embedding the complete 46-field PAGE_SCHEMA."""
+    return {
+        "type": "object",
+        "properties": {
+            "page": PAGE_SCHEMA,
+            "base_revision": {
+                "type": ["integer", "null"],
+                "minimum": 1,
+                "description": "Previous revision for updates; null when creating revision 1.",
+            },
+            "read_restricted": {
+                "type": ["boolean", "null"],
+                "description": (
+                    "Optional read restriction flag. Omit or pass null to keep default public read "
+                    "on new pages or preserve existing restrictions on updates."
+                ),
+            },
+        },
+        "required": ["page"],
+        "additionalProperties": False,
+        "description": SUBMIT_TOOL_DESCRIPTION,
     }
 
 
@@ -97,11 +142,12 @@ def whoami_handler() -> dict[str, Any]:
     }
 
 
-def _require_permission_management(policy_store: PolicyStore) -> None:
+async def _require_permission_management(storage: WikiStorage) -> None:
     """Enforce Action.MANAGE_PERMISSIONS for MCP policy-management operations."""
     sec = get_current_security_state()
+    rules = await storage.list_access_rules()
     decision = evaluate_access(
-        policy_store.list_rules(),
+        rules,
         sec.principal,
         Action.MANAGE_PERMISSIONS,
         POLICY_ADMIN_RESOURCE,
@@ -111,8 +157,11 @@ def _require_permission_management(policy_store: PolicyStore) -> None:
         raise ToolError(f"Forbidden: {decision.reason}")
 
 
-def build_wiki_tools(policy_store: PolicyStore) -> list[Tool]:
-    """Construct MCP Tool instances for contract discovery and authorization controls."""
+def build_wiki_tools(
+    storage: WikiStorage,
+    reviewer: ContentReviewer,
+) -> list[Tool]:
+    """Construct MCP Tool instances for contract discovery, submission, read, and authorization."""
     validate_tool = Tool.from_function(
         validate_wiki_page_handler,
         name="validate_wiki_page",
@@ -120,21 +169,75 @@ def build_wiki_tools(policy_store: PolicyStore) -> list[Tool]:
         description=VALIDATE_TOOL_DESCRIPTION,
     ).model_copy(update={"parameters": build_validate_page_input_schema()})
 
-    contract_tool = Tool.from_function(
-        get_wiki_contract_handler,
-        name="get_wiki_contract",
-        title="Get Complete Wiki Version Contract",
-        description=CONTRACT_TOOL_DESCRIPTION,
-    )
+    async def submit_wiki_page_handler(
+        page: dict[str, Any],
+        base_revision: int | None = None,
+        read_restricted: bool | None = None,
+    ) -> dict[str, Any]:
+        """Submit a 46-field formal Wiki version through the shared authorized pipeline."""
+        sec = get_current_security_state()
+        result = await submit_wiki_version(
+            storage=storage,
+            reviewer=reviewer,
+            principal=sec.principal,
+            source_ip=sec.source_ip,
+            page=page,
+            base_revision=base_revision,
+            requested_read_restricted=read_restricted,
+        )
+        return result.to_dict()
 
-    whoami_tool = Tool.from_function(
-        whoami_handler,
-        name="whoami",
-        title="Inspect Authenticated Caller Context",
-        description="Return authenticated actor identity, roles, provider, and trusted source IP.",
-    )
+    submit_tool = Tool.from_function(
+        submit_wiki_page_handler,
+        name="submit_wiki_page",
+        title="Submit 46-Field Formal Wiki Version",
+        description=SUBMIT_TOOL_DESCRIPTION,
+    ).model_copy(update={"parameters": build_submit_page_input_schema()})
 
-    def check_access_handler(
+    async def read_wiki_page_handler(
+        page_id: str,
+        revision: int | None = None,
+    ) -> dict[str, Any]:
+        """Read latest or historical Wiki version with read authorization checks."""
+        sec = get_current_security_state()
+        result = await read_wiki_page(storage, sec.principal, sec.source_ip, page_id, revision)
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def list_wiki_revisions_handler(page_id: str) -> dict[str, Any]:
+        """List timeline revisions for a Wiki page with read authorization checks."""
+        sec = get_current_security_state()
+        result = await list_wiki_revisions(storage, sec.principal, sec.source_ip, page_id)
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def lock_wiki_page_handler(page_id: str) -> dict[str, Any]:
+        """Lock a page against modifications (requires independent lock permission)."""
+        sec = get_current_security_state()
+        result = await lock_wiki_page(storage, sec.principal, sec.source_ip, page_id)
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def unlock_wiki_page_handler(page_id: str) -> dict[str, Any]:
+        """Unlock a page (requires independent unlock permission)."""
+        sec = get_current_security_state()
+        result = await unlock_wiki_page(storage, sec.principal, sec.source_ip, page_id)
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def delete_wiki_page_handler(page_id: str) -> dict[str, Any]:
+        """Soft-delete a page while retaining history (requires independent delete permission)."""
+        sec = get_current_security_state()
+        result = await delete_wiki_page(storage, sec.principal, sec.source_ip, page_id)
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def check_access_handler(
         action: str,
         page_id: str,
         categories: list[str],
@@ -156,13 +259,8 @@ def build_wiki_tools(policy_store: PolicyStore) -> list[Tool]:
             tags=frozenset(tags),
             read_restricted=read_restricted,
         )
-        decision = evaluate_access(
-            policy_store.list_rules(),
-            sec.principal,
-            typed_action,
-            resource,
-            sec.source_ip,
-        )
+        rules = await storage.list_access_rules()
+        decision = evaluate_access(rules, sec.principal, typed_action, resource, sec.source_ip)
         return {
             "allowed": decision.allowed,
             "action": decision.action.value,
@@ -172,32 +270,77 @@ def build_wiki_tools(policy_store: PolicyStore) -> list[Tool]:
             "source_ip": sec.source_ip,
         }
 
-    def list_access_rules_handler() -> dict[str, Any]:
-        """List configured authorization rules (requires manage_permissions)."""
-        _require_permission_management(policy_store)
-        rules = [serialize_rule(rule) for rule in policy_store.list_rules()]
+    async def list_access_rules_handler() -> dict[str, Any]:
+        """List persisted authorization rules (requires manage_permissions)."""
+        await _require_permission_management(storage)
+        rules = [serialize_rule(rule) for rule in await storage.list_access_rules()]
         return {"count": len(rules), "rules": rules}
 
-    def upsert_access_rule_handler(rule: dict[str, Any]) -> dict[str, Any]:
+    async def upsert_access_rule_handler(rule: dict[str, Any]) -> dict[str, Any]:
         """Create or update an authorization rule via MCP (requires manage_permissions)."""
-        _require_permission_management(policy_store)
+        await _require_permission_management(storage)
         try:
             parsed = deserialize_rule(rule)
         except (KeyError, ValueError) as exc:
             raise ToolError(f"Invalid authorization rule: {exc}") from exc
-        policy_store.upsert_rule(parsed)
+        now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        await storage.upsert_access_rule(parsed, now_iso)
         return {"status": "saved", "rule": serialize_rule(parsed)}
 
-    def delete_access_rule_handler(rule_id: str) -> dict[str, Any]:
+    async def delete_access_rule_handler(rule_id: str) -> dict[str, Any]:
         """Delete an authorization rule by rule_id (requires manage_permissions)."""
-        _require_permission_management(policy_store)
-        deleted = policy_store.delete_rule(rule_id)
+        await _require_permission_management(storage)
+        deleted = await storage.delete_access_rule(rule_id)
         return {"deleted": deleted, "rule_id": rule_id}
 
     return [
         validate_tool,
-        contract_tool,
-        whoami_tool,
+        submit_tool,
+        Tool.from_function(
+            get_wiki_contract_handler,
+            name="get_wiki_contract",
+            title="Get Complete Wiki Version Contract",
+            description=CONTRACT_TOOL_DESCRIPTION,
+        ),
+        Tool.from_function(
+            read_wiki_page_handler,
+            name="read_wiki_page",
+            title="Read Wiki Version",
+            description=(
+                "Read the latest or specific historical revision of a Wiki page, enforcing read "
+                "permissions and presenting review_by validity date alongside original/summary blocks."
+            ),
+        ),
+        Tool.from_function(
+            list_wiki_revisions_handler,
+            name="list_wiki_revisions",
+            title="List Wiki Page Revisions",
+            description="List timeline revision summaries and change rationales for a page.",
+        ),
+        Tool.from_function(
+            lock_wiki_page_handler,
+            name="lock_wiki_page",
+            title="Lock Wiki Page",
+            description="Lock a Wiki page against edits. Requires independent lock permission.",
+        ),
+        Tool.from_function(
+            unlock_wiki_page_handler,
+            name="unlock_wiki_page",
+            title="Unlock Wiki Page",
+            description="Unlock a Wiki page. Requires independent unlock permission.",
+        ),
+        Tool.from_function(
+            delete_wiki_page_handler,
+            name="delete_wiki_page",
+            title="Delete Wiki Page",
+            description="Soft-delete a Wiki page while preserving timeline history. Requires delete permission.",
+        ),
+        Tool.from_function(
+            whoami_handler,
+            name="whoami",
+            title="Inspect Authenticated Caller Context",
+            description="Return authenticated actor identity, roles, provider, and trusted source IP.",
+        ),
         Tool.from_function(
             check_access_handler,
             name="check_access",
@@ -231,10 +374,13 @@ def build_wiki_tools(policy_store: PolicyStore) -> list[Tool]:
     ]
 
 
-def create_wiki_mcp_server(policy_store: PolicyStore) -> MCPServer[Any]:
-    """Create the stateless official MCP SDK server with contract and policy tools."""
+def create_wiki_mcp_server(
+    storage: WikiStorage,
+    reviewer: ContentReviewer,
+) -> MCPServer[Any]:
+    """Create the stateless official MCP SDK server with contract, submission, and policy tools."""
     return MCPServer(
         name="memit",
         instructions=MCP_CONTRACT_INSTRUCTIONS,
-        tools=build_wiki_tools(policy_store),
+        tools=build_wiki_tools(storage, reviewer),
     )

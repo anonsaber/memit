@@ -1,4 +1,4 @@
-"""End-to-end MCP authorization and rule-management tests over ASGI.
+"""End-to-end MCP authorization and rule-management tests over ASGI + SQLite.
 
 # [PLANS]: 3. Implement decoupled identity and authorization, including public-read defaults, explicit restrictions, page/user/IP conditions and separate operations.
 # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
@@ -41,10 +41,11 @@ from wiki.auth import (  # noqa: E402
     AccessRule,
     Action,
     ChainIdentityAdapter,
-    InMemoryPolicyStore,
     Principal,
     StaticTokenIdentityAdapter,
 )
+from wiki.review import HttpxJsonPoster, OpenAiContentReviewer  # noqa: E402
+from wiki.storage import SqliteWikiStorage  # noqa: E402
 
 
 async def _call_tool(
@@ -92,25 +93,28 @@ async def test_mcp_rule_configuration_and_conditional_ip_enforcement() -> None:
     identity = ChainIdentityAdapter(
         [StaticTokenIdentityAdapter({"tok-admin": admin, "tok-user-a": user_a})]
     )
-    admin_rule = AccessRule(
-        rule_id="admin-manage-perms",
-        effect="allow",
-        actions=frozenset({Action.MANAGE_PERMISSIONS}),
-        page_ids=frozenset({"__policy__"}),
-        categories=frozenset(),
-        tags=frozenset(),
-        actor_ids=frozenset(),
-        roles=frozenset({"admin"}),
-        cidrs=(),
-        require_authenticated=True,
+    storage = SqliteWikiStorage.in_memory()
+    await storage.upsert_access_rule(
+        AccessRule(
+            rule_id="admin-manage-perms",
+            effect="allow",
+            actions=frozenset({Action.MANAGE_PERMISSIONS}),
+            page_ids=frozenset({"__policy__"}),
+            categories=frozenset(),
+            tags=frozenset(),
+            actor_ids=frozenset(),
+            roles=frozenset({"admin"}),
+            cidrs=(),
+            require_authenticated=True,
+        ),
+        "2026-12-04T10:00:00Z",
     )
-    store = InMemoryPolicyStore([admin_rule])
-    app = build_asgi_app(identity, store, ("CF-Connecting-IP",))
+    reviewer = OpenAiContentReviewer("", "", "", HttpxJsonPoster(), 1, 5.0)
+    app = build_asgi_app(identity, storage, reviewer, ("CF-Connecting-IP",))
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            # 1. Anonymous whoami captures trusted CF-Connecting-IP, ignores spoofed XFF.
             who_res = await _call_tool(
                 client,
                 "whoami",
@@ -121,7 +125,6 @@ async def test_mcp_rule_configuration_and_conditional_ip_enforcement() -> None:
             assert who["authenticated"] is False
             assert who["source_ip"] == "198.51.100.7"
 
-            # 2. Anonymous can read unrestricted page, cannot manage permissions.
             anon_read = await _call_tool(
                 client,
                 "check_access",
@@ -151,7 +154,6 @@ async def test_mcp_rule_configuration_and_conditional_ip_enforcement() -> None:
             assert anon_upsert["isError"] is True
             assert "Forbidden" in anon_upsert["content"][0]["text"]
 
-            # 3. Admin configures user-a modify EPEL page from 203.0.113.8 via MCP.
             saved = await _call_tool(
                 client,
                 "upsert_access_rule",
@@ -171,7 +173,6 @@ async def test_mcp_rule_configuration_and_conditional_ip_enforcement() -> None:
             assert saved["isError"] is False
             assert json.loads(saved["content"][0]["text"])["status"] == "saved"
 
-            # 4. user-a from 203.0.113.8 can modify EPEL, but cannot delete or modify from other IP.
             ok_modify = await _call_tool(
                 client,
                 "check_access",

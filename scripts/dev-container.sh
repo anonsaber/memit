@@ -26,9 +26,14 @@ ensure_image() {
 
 run_in_container() {
     ensure_image
+    local env_args=()
+    if [[ -f "${ROOT_DIR}/.env" ]]; then
+        env_args=(--env-file "${ROOT_DIR}/.env")
+    fi
     docker run --rm \
         -v "${ROOT_DIR}:/workspace" \
         -w /workspace \
+        "${env_args[@]}" \
         -e "UV_PROJECT_ENVIRONMENT=/opt/memit-venv" \
         -e "UV_PYTHON_INSTALL_DIR=/opt/uv-python" \
         -e "PYTHONPATH=/workspace:/workspace/src" \

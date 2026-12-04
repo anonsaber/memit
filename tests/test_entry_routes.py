@@ -54,7 +54,12 @@ async def test_root_exposes_commit_build_info() -> None:
     assert payload["service"] == "memit"
     assert payload["runtime"] == "cloudflare-python-worker"
     assert payload["build"] == BUILD_INFO
-    assert payload["endpoints"] == {"root": "/", "health": "/health", "mcp": "/mcp"}
+    assert payload["endpoints"] == {
+        "root": "/",
+        "health": "/health",
+        "mcp": "/mcp",
+        "internal_api": "/api/v1/pages/submit",
+    }
 
 
 @pytest.mark.asyncio

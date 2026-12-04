@@ -1,0 +1,335 @@
+"""Automated server-side LLM content reviewer over OpenAI-compatible HTTP API.
+
+# [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
+# [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
+# [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The MCP implementation prioritizes Python Workers and the official Python SDK. The LLM endpoint and model are configurable through an OpenAI-compatible interface. Redis and an external executor remain conditional choices.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from http import HTTPMethod
+from typing import Any, Protocol
+
+from wiki.storage.base import ReviewStatus
+
+logger = logging.getLogger("memit.review")
+
+REVIEW_SYSTEM_PROMPT = """You are the automated server-side content reviewer for a structured Wiki.
+Review the submitted 46-field Wiki version strictly against these rules:
+1. Every factual claim, step, environment constraint, and verification result must be backed by the cited sources.
+2. Only applicability.status='unknown' is permitted as a structured unknown, and only when it identifies the checked material, exact source location, and why the value cannot be established. Reject bare claims that nothing was found, generic filler, or fabricated sources.
+3. Reject fabricated commands, fabricated execution results (verification passed/failed without actual execution evidence), or omitted critical facts that contradict the submitted blocks/sources.
+4. Confirm review_by has a sensible review_basis.
+
+Respond with ONLY a valid JSON object matching this exact schema (no markdown fences):
+{
+  "approved": true or false,
+  "summary": "short one-sentence review verdict",
+  "issues": [
+    {
+      "path": "JSONPath such as $.applicability.description or $.claims[0]",
+      "reason": "specific violation",
+      "needed_material": "concrete evidence or correction required"
+    }
+  ]
+}
+If approved is true, issues must be []. If approved is false, issues must list every blocking issue."""
+
+
+@dataclass(frozen=True)
+class ReviewIssue:
+    """Single actionable content-review failure item returned to the submitting agent."""
+
+    path: str
+    reason: str
+    needed_material: str
+
+
+@dataclass(frozen=True)
+class ReviewUsage:
+    """Token consumption reported by the OpenAI-compatible review endpoint."""
+
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+
+
+@dataclass(frozen=True)
+class ReviewOutcome:
+    """Normalized automated content review result."""
+
+    status: ReviewStatus
+    model: str
+    latency_ms: float
+    summary: str
+    issues: tuple[ReviewIssue, ...]
+    usage: ReviewUsage
+
+
+class HttpJsonPoster(Protocol):
+    """Transport abstraction supporting Cloudflare Workers fetch and local httpx."""
+
+    async def post_json(
+        self,
+        url: str,
+        headers: Mapping[str, str],
+        payload: dict[str, Any],
+        timeout_seconds: float,
+    ) -> tuple[int, dict[str, Any]]:
+        """POST JSON payload and return (http_status, decoded_json_body)."""
+        ...
+
+
+class ContentReviewer(Protocol):
+    """Replaceable automated content reviewer interface."""
+
+    async def review(
+        self,
+        page: Mapping[str, Any],
+        previous_page: Mapping[str, Any] | None,
+    ) -> ReviewOutcome:
+        """Review a structurally valid Wiki version prior to persistence."""
+        ...
+
+
+class HttpxJsonPoster:
+    """Async httpx transport for local CPython tests and scripts."""
+
+    async def post_json(
+        self,
+        url: str,
+        headers: Mapping[str, str],
+        payload: dict[str, Any],
+        timeout_seconds: float,
+    ) -> tuple[int, dict[str, Any]]:
+        """Execute an HTTP POST with httpx."""
+        import httpx
+
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            resp = await client.post(url, headers=dict(headers), json=payload)
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {"raw_text": resp.text}
+            return resp.status_code, body
+
+
+class WorkersFetchJsonPoster:
+    """Cloudflare Python Workers native fetch transport (no raw sockets required)."""
+
+    async def post_json(
+        self,
+        url: str,
+        headers: Mapping[str, str],
+        payload: dict[str, Any],
+        timeout_seconds: float,
+    ) -> tuple[int, dict[str, Any]]:
+        """Execute an outbound HTTP POST via Cloudflare Workers fetch."""
+        from workers import fetch
+
+        resp = await fetch(
+            url,
+            method=HTTPMethod.POST,
+            headers=dict(headers),
+            body=json.dumps(payload, ensure_ascii=False),
+        )
+        status = int(resp.status)
+        text = await resp.text()
+        try:
+            body = json.loads(text)
+        except ValueError:
+            body = {"raw_text": text}
+        return status, body
+
+
+def _strip_code_fence(raw: str) -> str:
+    """Remove optional surrounding markdown code fences from LLM JSON output."""
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        return "\n".join(lines).strip()
+    return text
+
+
+def _parse_review_json(raw_content: str) -> tuple[bool, str, tuple[ReviewIssue, ...]]:
+    """Strictly parse reviewer JSON verdict; raise ValueError on malformed responses."""
+    cleaned = _strip_code_fence(raw_content)
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("approved"), bool):
+        raise ValueError("Reviewer response missing boolean 'approved' field.")
+
+    approved = parsed["approved"]
+    summary = str(parsed.get("summary") or "").strip() or (
+        "Approved by automated review." if approved else "Rejected by automated review."
+    )
+    raw_issues = parsed.get("issues", [])
+    if not isinstance(raw_issues, list):
+        raise ValueError("Reviewer response 'issues' must be a list.")
+
+    issues: list[ReviewIssue] = []
+    for item in raw_issues:
+        if not isinstance(item, dict):
+            continue
+        issues.append(
+            ReviewIssue(
+                path=str(item.get("path") or "$"),
+                reason=str(item.get("reason") or "Content review violation."),
+                needed_material=str(
+                    item.get("needed_material") or "Provide verifiable source-backed material."
+                ),
+            )
+        )
+
+    if not approved and not issues:
+        issues.append(
+            ReviewIssue(
+                path="$",
+                reason=summary,
+                needed_material="Address the reviewer findings and resubmit.",
+            )
+        )
+
+    return approved, summary, tuple(issues)
+
+
+class OpenAiContentReviewer:
+    """Server-side automated content reviewer calling an OpenAI-compatible endpoint.
+
+    Retries transient service failures with warning logs; fails closed when unavailable.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str,
+        poster: HttpJsonPoster,
+        max_retries: int,
+        timeout_seconds: float,
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._model = model
+        self._api_key = api_key
+        self._poster = poster
+        self._max_retries = max(1, max_retries)
+        self._timeout_seconds = timeout_seconds
+
+    async def review(
+        self,
+        page: Mapping[str, Any],
+        previous_page: Mapping[str, Any] | None,
+    ) -> ReviewOutcome:
+        """Invoke the configured OpenAI-compatible chat completions endpoint."""
+        started = time.perf_counter()
+        zero_usage = ReviewUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
+
+        if not self._base_url or not self._model or not self._api_key:
+            return ReviewOutcome(
+                status="unavailable",
+                model=self._model or "unconfigured",
+                latency_ms=round((time.perf_counter() - started) * 1000.0, 3),
+                summary="Automated content review endpoint or API key is not configured.",
+                issues=(
+                    ReviewIssue(
+                        path="$",
+                        reason="Server-side LLM review service is not configured.",
+                        needed_material="Configure LLM_BASE_URL, LLM_MODEL, and LLM_API_KEY and retry.",
+                    ),
+                ),
+                usage=zero_usage,
+            )
+
+        url = f"{self._base_url}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        user_payload = {
+            "submission": dict(page),
+            "previous_version": dict(previous_page) if previous_page is not None else None,
+        }
+        request_body: dict[str, Any] = {
+            "model": self._model,
+            "temperature": 0,
+            "messages": [
+                {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+        }
+
+        last_error = "unknown review error"
+        for attempt in range(1, self._max_retries + 1):
+            try:
+                status_code, body = await self._poster.post_json(
+                    url, headers, request_body, self._timeout_seconds
+                )
+            except Exception as exc:  # noqa: BLE001
+                last_error = f"Transport error on attempt {attempt}: {exc}"
+                logger.warning("LLM review call failed (%s); retrying.", last_error)
+                if attempt < self._max_retries:
+                    await asyncio.sleep(0.2 * attempt)
+                continue
+
+            if status_code in {429, 500, 502, 503, 504}:
+                last_error = f"Upstream HTTP {status_code} on attempt {attempt}"
+                logger.warning("LLM review transient error (%s); retrying.", last_error)
+                if attempt < self._max_retries:
+                    await asyncio.sleep(0.2 * attempt)
+                continue
+
+            if status_code != 200:
+                last_error = f"Upstream HTTP {status_code}: {body.get('error', body)}"
+                logger.warning("LLM review non-retryable failure: %s", last_error)
+                break
+
+            usage_raw = body.get("usage") or {}
+            usage = ReviewUsage(
+                prompt_tokens=int(usage_raw.get("prompt_tokens") or 0),
+                completion_tokens=int(usage_raw.get("completion_tokens") or 0),
+                total_tokens=int(usage_raw.get("total_tokens") or 0),
+            )
+            try:
+                content = str(body["choices"][0]["message"]["content"])
+                approved, summary, issues = _parse_review_json(content)
+            except (KeyError, IndexError, TypeError, ValueError) as exc:
+                last_error = f"Invalid reviewer JSON payload: {exc}"
+                logger.warning("LLM review parse error on attempt %d: %s", attempt, last_error)
+                if attempt < self._max_retries:
+                    await asyncio.sleep(0.2 * attempt)
+                continue
+
+            elapsed_ms = round((time.perf_counter() - started) * 1000.0, 3)
+            return ReviewOutcome(
+                status="approved" if approved else "rejected",
+                model=self._model,
+                latency_ms=elapsed_ms,
+                summary=summary,
+                issues=issues,
+                usage=usage,
+            )
+
+        elapsed_ms = round((time.perf_counter() - started) * 1000.0, 3)
+        return ReviewOutcome(
+            status="unavailable",
+            model=self._model,
+            latency_ms=elapsed_ms,
+            summary=f"Automated content review unavailable after {self._max_retries} attempt(s): {last_error}",
+            issues=(
+                ReviewIssue(
+                    path="$",
+                    reason=f"Review service unavailable: {last_error}",
+                    needed_material="Retry submission when the review service is reachable.",
+                ),
+            ),
+            usage=zero_usage,
+        )
