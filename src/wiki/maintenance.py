@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -98,6 +99,7 @@ async def inspect_wiki_health(
     open_conflicts: list[dict[str, Any]] = []
     pages_missing_registry_fields: list[dict[str, Any]] = []
     tag_variants: dict[str, set[str]] = {}
+    inclusion_pages: list[StoredPageState] = []
 
     for state in readable:
         payload = state.latest_payload
@@ -131,9 +133,27 @@ async def inspect_wiki_health(
         if open_items:
             open_conflicts.append({"page_id": state.page_id, "open_count": len(open_items)})
 
-        resolved = await resolve_page_inclusions(
-            storage, rules, principal, source_ip, payload, is_historical_view=False
+        # Pages without inclusion blocks resolve trivially; only pages that
+        # actually reference others need a (potentially multi-round-trip) lookup.
+        if payload.get("inclusion_blocks"):
+            inclusion_pages.append(state)
+
+    # Resolve all inclusions concurrently instead of one page at a time: each
+    # resolution is independent and may cost several D1 round trips.
+    resolved_lists = await asyncio.gather(
+        *(
+            resolve_page_inclusions(
+                storage,
+                rules,
+                principal,
+                source_ip,
+                state.latest_payload,
+                is_historical_view=False,
+            )
+            for state in inclusion_pages
         )
+    )
+    for state, resolved in zip(inclusion_pages, resolved_lists, strict=True):
         for item in resolved:
             if item["status"] != "resolved":
                 broken_inclusions.append({"page_id": state.page_id, **item})

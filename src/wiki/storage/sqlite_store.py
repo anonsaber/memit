@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,37 @@ from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictEr
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
 
+# Authorization rules change rarely but are read on nearly every request; a short
+# in-process cache (same pattern as the JWKS cache) avoids a database round trip
+# per call. Writes invalidate it, so a rule change is visible immediately.
+RULES_CACHE_TTL_SECONDS = 60.0
+
+
+def _retired_ids_from_csv(raw: Any) -> frozenset[str]:
+    """Split a GROUP_CONCAT(block_id, CHAR(31)) value; NULL means no retired blocks."""
+    if raw is None or raw == "":
+        return frozenset()
+    return frozenset(str(item) for item in str(raw).split("\x1f"))
+
+
+def _state_from_page_row(row: sqlite3.Row, payload: dict[str, Any]) -> StoredPageState:
+    """Build a StoredPageState from a pages row carrying a `retired_ids` column."""
+    return StoredPageState(
+        page_id=str(row["page_id"]),
+        current_revision=int(row["current_revision"]),
+        title=str(row["title"]),
+        page_kind=str(row["page_kind"]),
+        policy_ref=str(row["policy_ref"]),
+        read_restricted=bool(row["read_restricted"]),
+        locked_by=row["locked_by"],
+        locked_at=row["locked_at"],
+        deleted_at=row["deleted_at"],
+        created_at=str(row["created_at"]),
+        updated_at=str(row["updated_at"]),
+        latest_payload=payload,
+        retired_block_ids=_retired_ids_from_csv(row["retired_ids"]),
+    )
+
 
 class SqliteWikiStorage:
     """ACID SQLite storage adapter sharing the exact D1 migration schema."""
@@ -25,6 +57,8 @@ class SqliteWikiStorage:
         self._conn = conn
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON;")
+        self._rules_cache: tuple[AccessRule, ...] | None = None
+        self._rules_cache_expires_at: float = 0.0
 
     @property
     def connection(self) -> sqlite3.Connection:
@@ -45,42 +79,32 @@ class SqliteWikiStorage:
             self._conn.executescript(migration_file.read_text(encoding="utf-8"))
 
     async def get_page_state(self, page_id: str) -> StoredPageState | None:
-        """Load page metadata, latest flat v1 JSON payload, and retired block IDs."""
+        """Load page metadata, latest flat v1 JSON payload, and retired block IDs.
+
+        One query: the revision payload is joined in and retired block IDs are
+        aggregated with GROUP_CONCAT.
+        """
         row = self._conn.execute(
-            "SELECT * FROM pages WHERE page_id = ?",
+            """
+            SELECT p.*, r.payload_json,
+                   GROUP_CONCAT(rb.block_id, CHAR(31)) AS retired_ids
+            FROM pages p
+            JOIN page_revisions r
+              ON r.page_id = p.page_id AND r.revision = p.current_revision
+            LEFT JOIN retired_block_ids rb ON rb.page_id = p.page_id
+            WHERE p.page_id = ?
+            GROUP BY p.page_id
+            """,
             (page_id,),
         ).fetchone()
         if row is None:
             return None
-
-        rev_row = self._conn.execute(
-            "SELECT payload_json FROM page_revisions WHERE page_id = ? AND revision = ?",
-            (page_id, row["current_revision"]),
-        ).fetchone()
-        if rev_row is None:
+        payload_json = row["payload_json"]
+        if payload_json is None:
             raise RuntimeError(
                 f"Data integrity error: missing revision {row['current_revision']} for {page_id!r}"
             )
-
-        retired_rows = self._conn.execute(
-            "SELECT block_id FROM retired_block_ids WHERE page_id = ?",
-            (page_id,),
-        ).fetchall()
-        return StoredPageState(
-            page_id=str(row["page_id"]),
-            current_revision=int(row["current_revision"]),
-            title=str(row["title"]),
-            page_kind=str(row["page_kind"]),
-            policy_ref=str(row["policy_ref"]),
-            read_restricted=bool(row["read_restricted"]),
-            locked_by=row["locked_by"],
-            locked_at=row["locked_at"],
-            deleted_at=row["deleted_at"],
-            created_at=str(row["created_at"]),
-            updated_at=str(row["updated_at"]),
-            latest_payload=json.loads(str(rev_row["payload_json"])),
-            retired_block_ids=frozenset(str(r["block_id"]) for r in retired_rows),
-        )
+        return _state_from_page_row(row, json.loads(str(payload_json)))
 
     async def get_revision(self, page_id: str, revision: int) -> dict[str, Any] | None:
         """Return a specific stored flat v1 revision payload."""
@@ -270,10 +294,22 @@ class SqliteWikiStorage:
                 f"Version persistence conflict for {page_id!r} revision {revision}: {exc}"
             ) from exc
 
-        state = await self.get_page_state(page_id)
-        if state is None:
+        # Re-read only the small pages row: the payload we just wrote is already
+        # in memory, and the retired set is aggregated here, so no second read
+        # of the revision JSON is needed.
+        row = self._conn.execute(
+            """
+            SELECT p.*, GROUP_CONCAT(rb.block_id, CHAR(31)) AS retired_ids
+            FROM pages p
+            LEFT JOIN retired_block_ids rb ON rb.page_id = p.page_id
+            WHERE p.page_id = ?
+            GROUP BY p.page_id
+            """,
+            (page_id,),
+        ).fetchone()
+        if row is None:
             raise RuntimeError(f"Failed to reload saved page {page_id!r}")
-        return state
+        return _state_from_page_row(row, page)
 
     async def set_lock(
         self,
@@ -310,12 +346,24 @@ class SqliteWikiStorage:
                 self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
         return cursor.rowcount == 1
 
+    def _invalidate_rules_cache(self) -> None:
+        """Drop the cached ruleset so the next read sees the latest rules."""
+        self._rules_cache = None
+        self._rules_cache_expires_at = 0.0
+
     async def list_access_rules(self) -> tuple[AccessRule, ...]:
-        """Return all persisted authorization rules."""
+        """Return all persisted authorization rules (cached 60s per process)."""
+        now = time.monotonic()
+        if self._rules_cache is not None and now < self._rules_cache_expires_at:
+            return self._rules_cache
         rows = self._conn.execute(
             "SELECT rule_json FROM access_rules ORDER BY rowid ASC"
         ).fetchall()
-        return tuple(deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows)
+        self._rules_cache = tuple(
+            deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows
+        )
+        self._rules_cache_expires_at = now + RULES_CACHE_TTL_SECONDS
+        return self._rules_cache
 
     async def upsert_access_rule(self, rule: AccessRule, updated_at: str) -> None:
         """Insert or replace an authorization rule."""
@@ -332,6 +380,7 @@ class SqliteWikiStorage:
                 """,
                 (rule.rule_id, rule.effect, encoded, updated_at),
             )
+        self._invalidate_rules_cache()
 
     async def delete_access_rule(self, rule_id: str) -> bool:
         """Remove an authorization rule by ID."""
@@ -340,7 +389,10 @@ class SqliteWikiStorage:
                 "DELETE FROM access_rules WHERE rule_id = ?",
                 (rule_id,),
             )
-        return cursor.rowcount == 1
+        changed = cursor.rowcount == 1
+        if changed:
+            self._invalidate_rules_cache()
+        return changed
 
     async def record_review_log(self, entry: ReviewLogEntry) -> None:
         """Insert a review audit log record."""

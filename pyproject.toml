@@ -7,7 +7,6 @@ version = "0.1.0"
 description = "AI-agent-oriented structured Wiki deployed on Cloudflare Python Workers with MCP, email and HTTP API entry points."
 requires-python = ">=3.12"
 dependencies = [
-    "jsonschema[format]>=4.18,<5",
     "mcp>=2.3,<3",
     "pypdf>=5.0,<7",
     "starlette>=0.48,<1",

@@ -29,6 +29,7 @@ Review the submitted {FIELD_COUNT}-field converged universal flat v1 Wiki versio
 2. Evidence-backed unknown values (applicability_status='unknown') are ONLY permitted on [{_UNKNOWN_ALLOWED_CSV}], and ONLY when they explicitly identify the checked material, source location, and why the scope cannot be established. Reject bare claims that nothing was found, generic filler, or fabricated sources.
 3. Reject fabricated commands, fabricated execution results ([passed]/[failed] verification without actual execution evidence in observation/file/email sources), or omitted critical facts that contradict the submitted blocks/sources.
 4. Confirm tags are relevant canonical free-style tags (e.g. centos7, jenkins, jdk, rocky-linux-9, or general business topics) and confirm review_by has a sensible review_basis.
+5. The previous_version_diff (when present) lists only the fields that changed since the previous version, with their old values; unchanged fields are identical to the submission. Use it to catch silently dropped sources, blocks, or facts.
 
 Respond with ONLY a valid JSON object matching this exact schema (no markdown fences):
 {{
@@ -151,6 +152,79 @@ class WorkersFetchJsonPoster:
         return status, body
 
 
+# Fields whose values are arrays of blocks/sources: the diff keeps only
+# added/removed ids, since the full new arrays are already in the submission.
+_BLOCK_ARRAY_FIELDS = ("text_blocks", "code_blocks", "asset_blocks", "inclusion_blocks")
+
+# One changed field must not dominate the diff.
+_MAX_DIFF_VALUE_CHARS = 2000
+
+
+def _truncate_diff_value(value: Any) -> Any:
+    """Cap a long string/list value so one changed field cannot dominate the diff."""
+    if isinstance(value, str) and len(value) > _MAX_DIFF_VALUE_CHARS:
+        return value[:_MAX_DIFF_VALUE_CHARS] + "…(truncated)"
+    if isinstance(value, list) and len(value) > 20:
+        return [*value[:20], f"…({len(value) - 20} more items)"]
+    return value
+
+
+def build_previous_version_diff(
+    previous_page: Mapping[str, Any] | None,
+    current_page: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Summarize what changed since the previous version for the reviewer.
+
+    The full current submission is already in the request, so sending the whole
+    previous version doubles the token cost. The diff keeps only the old values
+    of changed fields (block/source arrays shrink to added/removed ids), which
+    is all the reviewer needs to spot silently dropped sources, blocks, or facts.
+    """
+    if previous_page is None:
+        return None
+    diff: dict[str, Any] = {}
+    for field in sorted(set(previous_page) | set(current_page)):
+        old = previous_page.get(field)
+        new = current_page.get(field)
+        if old == new:
+            continue
+        if field in _BLOCK_ARRAY_FIELDS:
+            old_by_id = {
+                str(b.get("id")): b for b in (old or []) if isinstance(b, Mapping)
+            }
+            new_by_id = {
+                str(b.get("id")): b for b in (new or []) if isinstance(b, Mapping)
+            }
+            diff[field] = {
+                "added_block_ids": sorted(set(new_by_id) - set(old_by_id)),
+                "removed_block_ids": sorted(set(old_by_id) - set(new_by_id)),
+                "changed_block_ids": sorted(
+                    bid
+                    for bid in set(old_by_id) & set(new_by_id)
+                    if old_by_id[bid] != new_by_id[bid]
+                ),
+            }
+        elif field == "sources":
+            old_by_id = {
+                str(s.get("id")): s for s in (old or []) if isinstance(s, Mapping)
+            }
+            new_by_id = {
+                str(s.get("id")): s for s in (new or []) if isinstance(s, Mapping)
+            }
+            diff[field] = {
+                "added_source_ids": sorted(set(new_by_id) - set(old_by_id)),
+                "removed_source_ids": sorted(set(old_by_id) - set(new_by_id)),
+                "changed_source_ids": sorted(
+                    sid
+                    for sid in set(old_by_id) & set(new_by_id)
+                    if old_by_id[sid] != new_by_id[sid]
+                ),
+            }
+        else:
+            diff[field] = {"previous": _truncate_diff_value(old)}
+    return diff
+
+
 def _strip_code_fence(raw: str) -> str:
     """Remove optional surrounding markdown code fences from LLM JSON output."""
     text = raw.strip()
@@ -259,7 +333,7 @@ class OpenAiContentReviewer:
         }
         user_payload = {
             "submission": dict(page),
-            "previous_version": dict(previous_page) if previous_page is not None else None,
+            "previous_version_diff": build_previous_version_diff(previous_page, page),
         }
         request_body: dict[str, Any] = {
             "model": self._model,

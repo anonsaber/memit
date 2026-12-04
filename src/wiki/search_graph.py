@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
 from wiki.contract import extract_all_relations, iter_all_blocks
-from wiki.storage import QueryStore, StoredPageState, WikiStorage
+from wiki.storage import PageSummary, QueryStore, StoredPageState, WikiStorage
 
 _WORD_RE = re.compile(r"[a-z0-9_./:-]+|[\u4e00-\u9fff]+", re.IGNORECASE)
 
@@ -99,22 +99,39 @@ _FIELD_WEIGHTS: dict[str, float] = {
 }
 
 
+def _extract_field_data(payload: Mapping[str, Any]) -> dict[str, tuple[str, set[str]]]:
+    """Precompute each searchable bucket's lowercased text and token set once.
+
+    A request scores every candidate page and then compares every result against
+    every other page; tokenizing each bucket once per page (instead of once per
+    comparison) removes the quadratic re-tokenization.
+    """
+    buckets = _extract_field_texts(payload)
+    return {name: (content.lower(), tokenize_text(content)) for name, content in buckets.items()}
+
+
+def _similar_tokens(field_data: dict[str, tuple[str, set[str]]]) -> set[str]:
+    """Token set of the title/tags/search-phrases buckets used for similarity."""
+    return field_data["title"][1] | field_data["tags"][1] | field_data["search_phrases"][1]
+
+
 def _score_page_against_query(
     payload: Mapping[str, Any],
     query_tokens: set[str],
     raw_query_lower: str,
+    field_data: dict[str, tuple[str, set[str]]] | None = None,
 ) -> tuple[float, list[str]]:
     """Compute weighted token + exact-substring relevance score and matched field names."""
-    buckets = _extract_field_texts(payload)
+    if field_data is None:
+        field_data = _extract_field_data(payload)
     score = 0.0
     matched_fields: list[str] = []
 
-    for field_name, content in buckets.items():
-        if not content:
+    for field_name, (content_lower, tokens) in field_data.items():
+        if not content_lower:
             continue
         weight = _FIELD_WEIGHTS[field_name]
-        content_lower = content.lower()
-        overlap = query_tokens & tokenize_text(content)
+        overlap = query_tokens & tokens
         field_score = len(overlap) * weight
         if raw_query_lower and raw_query_lower in content_lower:
             field_score += weight * 2.0
@@ -149,9 +166,17 @@ async def search_wiki_pages(
     query_tokens = tokenize_text(clean_query)
     raw_lower = clean_query.lower()
 
+    # Tokenize each readable page once; scoring and the similar-pages pass below
+    # both reuse these sets instead of re-tokenizing per comparison.
+    field_data_by_id = {
+        state.page_id: _extract_field_data(state.latest_payload) for state in readable
+    }
+
     scored: list[tuple[float, StoredPageState, list[str]]] = []
     for state in readable:
-        score, matched = _score_page_against_query(state.latest_payload, query_tokens, raw_lower)
+        score, matched = _score_page_against_query(
+            state.latest_payload, query_tokens, raw_lower, field_data_by_id[state.page_id]
+        )
         if score > 0:
             scored.append((score, state, matched))
 
@@ -163,17 +188,13 @@ async def search_wiki_pages(
     for score, state, matched_fields in top_scored:
         payload = state.latest_payload
         # Indicate similar readable records sharing tags or overlapping title/symptom tokens.
-        page_tokens = tokenize_text(
-            f"{payload['title']} {' '.join(payload['tags'])} {' '.join(payload['search_phrases'])}"
-        )
+        page_tokens = _similar_tokens(field_data_by_id[state.page_id])
         similar_ids: list[str] = []
         for other in readable:
             if other.page_id == state.page_id:
                 continue
             other_p = other.latest_payload
-            other_tokens = tokenize_text(
-                f"{other_p['title']} {' '.join(other_p['tags'])} {' '.join(other_p['search_phrases'])}"
-            )
+            other_tokens = _similar_tokens(field_data_by_id[other.page_id])
             shared_tags = set(payload["tags"]) & set(other_p["tags"])
             if shared_tags or len(page_tokens & other_tokens) >= 2:
                 similar_ids.append(other.page_id)
@@ -196,6 +217,64 @@ async def search_wiki_pages(
     return {"query": clean_query, "count": len(results), "results": results}
 
 
+def _summary_context(summary: PageSummary) -> PageAccessContext:
+    """Build a read-access context from a payload-free summary.
+
+    Categories live only in the payload, so this context carries an empty
+    category set; callers must not use it when any rule has a category
+    condition (see `_needs_full_pages`).
+    """
+    return PageAccessContext(
+        page_id=summary.page_id,
+        policy_ref=summary.policy_ref,
+        categories=frozenset(),
+        tags=frozenset(summary.tags),
+        read_restricted=summary.read_restricted,
+    )
+
+
+def _needs_full_pages(rules: Sequence[AccessRule]) -> bool:
+    """Whether any rule conditions on page categories (which only the payload carries)."""
+    return any(rule.categories for rule in rules)
+
+
+def _score_similar_candidate(
+    candidate_title_tokens: set[str],
+    candidate_symptom_tokens: set[str],
+    candidate_phrase_tokens: set[str],
+    candidate_tags: set[str],
+    title: str,
+    symptoms_text: str,
+    phrases_text: str,
+    tags: Sequence[str],
+) -> tuple[float, list[str]]:
+    """Score one existing page against a proposed submission, with reasons."""
+    reasons: list[str] = []
+    score = 0.0
+
+    shared_tags = sorted(candidate_tags & {str(t).lower() for t in tags})
+    if shared_tags:
+        score += len(shared_tags) * 2.0
+        reasons.append(f"Shared tags: {shared_tags}")
+
+    shared_title = sorted(candidate_title_tokens & tokenize_text(title))
+    if shared_title:
+        score += len(shared_title) * 2.5
+        reasons.append(f"Overlapping title terms: {shared_title[:5]}")
+
+    shared_symptoms = sorted(candidate_symptom_tokens & tokenize_text(symptoms_text))
+    if shared_symptoms:
+        score += len(shared_symptoms) * 3.0
+        reasons.append(f"Matching symptom terms: {shared_symptoms[:5]}")
+
+    shared_phrases = sorted(candidate_phrase_tokens & tokenize_text(phrases_text))
+    if shared_phrases:
+        score += len(shared_phrases) * 2.5
+        reasons.append(f"Matching search phrases: {shared_phrases[:5]}")
+
+    return score, reasons
+
+
 async def find_similar_wiki_pages(
     storage: WikiStorage,
     query_store: QueryStore,
@@ -213,50 +292,81 @@ async def find_similar_wiki_pages(
     # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
     """
     rules = await storage.list_access_rules()
-    readable = _filter_readable_pages(
-        await query_store.list_active_pages(), rules, principal, source_ip
-    )
-
     candidate_title_tokens = tokenize_text(title)
     candidate_symptom_tokens = tokenize_text(" ".join(symptoms))
     candidate_phrase_tokens = tokenize_text(" ".join(search_phrases))
     candidate_tags = {t.strip().lower() for t in tags if t.strip()}
 
+    # Score against the payload-free summaries (title/symptoms/phrases/tags from
+    # the FTS row): the full payload JSON is never loaded, so this stays cheap
+    # no matter how large the wiki grows. The signals are exactly the ones the
+    # scorer reads, so recall is unchanged. When a rule conditions on page
+    # categories — which only the payload carries — fall back to full pages.
+    if _needs_full_pages(rules):
+        readable = _filter_readable_pages(
+            await query_store.list_active_pages(), rules, principal, source_ip
+        )
+        scored_inputs = [
+            (
+                state.page_id,
+                state.title,
+                state.current_revision,
+                state.latest_payload["review_by"],
+                " ".join(str(item) for item in state.latest_payload["symptoms"]),
+                " ".join(state.latest_payload["search_phrases"]),
+                state.latest_payload["tags"],
+            )
+            for state in readable
+        ]
+    else:
+        summaries = await query_store.list_active_page_summaries()
+        readable_summaries = [
+            summary
+            for summary in summaries
+            if evaluate_access(
+                rules, principal, Action.READ, _summary_context(summary), source_ip
+            ).allowed
+        ]
+        scored_inputs = [
+            (
+                summary.page_id,
+                summary.title,
+                summary.current_revision,
+                summary.review_by,
+                summary.symptoms_text,
+                summary.phrases_text,
+                summary.tags,
+            )
+            for summary in readable_summaries
+        ]
+
     matches: list[dict[str, Any]] = []
-    for state in readable:
-        payload = state.latest_payload
-        reasons: list[str] = []
-        score = 0.0
-
-        shared_tags = sorted(candidate_tags & {str(t).lower() for t in payload["tags"]})
-        if shared_tags:
-            score += len(shared_tags) * 2.0
-            reasons.append(f"Shared tags: {shared_tags}")
-
-        shared_title = sorted(candidate_title_tokens & tokenize_text(payload["title"]))
-        if shared_title:
-            score += len(shared_title) * 2.5
-            reasons.append(f"Overlapping title terms: {shared_title[:5]}")
-
-        existing_symptoms = " ".join(str(item) for item in payload["symptoms"])
-        shared_symptoms = sorted(candidate_symptom_tokens & tokenize_text(existing_symptoms))
-        if shared_symptoms:
-            score += len(shared_symptoms) * 3.0
-            reasons.append(f"Matching symptom terms: {shared_symptoms[:5]}")
-
-        existing_phrases = " ".join(payload["search_phrases"])
-        shared_phrases = sorted(candidate_phrase_tokens & tokenize_text(existing_phrases))
-        if shared_phrases:
-            score += len(shared_phrases) * 2.5
-            reasons.append(f"Matching search phrases: {shared_phrases[:5]}")
-
+    for (
+        page_id,
+        title_out,
+        revision,
+        review_by,
+        sig_symptoms,
+        sig_phrases,
+        sig_tags,
+    ) in scored_inputs:
+        score, reasons = _score_similar_candidate(
+            candidate_title_tokens,
+            candidate_symptom_tokens,
+            candidate_phrase_tokens,
+            candidate_tags,
+            title_out,
+            sig_symptoms,
+            sig_phrases,
+            sig_tags,
+        )
         if score > 0:
             matches.append(
                 {
-                    "page_id": state.page_id,
-                    "title": state.title,
-                    "revision": state.current_revision,
-                    "review_by": payload["review_by"],
+                    "page_id": page_id,
+                    "title": title_out,
+                    "revision": revision,
+                    "review_by": review_by,
                     "score": round(score, 3),
                     "reasons": reasons,
                 }
@@ -344,16 +454,31 @@ async def list_wiki_tags(
 ) -> dict[str, Any]:
     """List canonical tags and usage counts across readable pages to aid tag reuse."""
     rules = await storage.list_access_rules()
-    readable = _filter_readable_pages(
-        await query_store.list_active_pages(), rules, principal, source_ip
-    )
     clean_prefix = (prefix or "").strip().lower()
     counts: Counter[str] = Counter()
-    for state in readable:
-        for raw_tag in state.latest_payload.get("tags", []):
-            tag = str(raw_tag)
-            if not clean_prefix or tag.startswith(clean_prefix):
-                counts[tag] += 1
+
+    # Count from the payload-free summaries: tags come from the page_tags index,
+    # so no payload JSON is loaded. When a rule conditions on page categories —
+    # which only the payload carries — fall back to the full listing.
+    if _needs_full_pages(rules):
+        readable = _filter_readable_pages(
+            await query_store.list_active_pages(), rules, principal, source_ip
+        )
+        for state in readable:
+            for raw_tag in state.latest_payload.get("tags", []):
+                tag = str(raw_tag)
+                if not clean_prefix or tag.startswith(clean_prefix):
+                    counts[tag] += 1
+    else:
+        summaries = await query_store.list_active_page_summaries()
+        for summary in summaries:
+            if not evaluate_access(
+                rules, principal, Action.READ, _summary_context(summary), source_ip
+            ).allowed:
+                continue
+            for tag in summary.tags:
+                if not clean_prefix or tag.startswith(clean_prefix):
+                    counts[tag] += 1
 
     bounded = max(1, min(limit, 200))
     items = [
@@ -598,9 +723,7 @@ async def analyze_page_impact(
                 }
             )
 
-        overlap_refs = sorted(
-            target_source_refs & {str(s["ref"]) for s in p.get("sources", [])}
-        )
+        overlap_refs = sorted(target_source_refs & {str(s["ref"]) for s in p.get("sources", [])})
         if overlap_refs:
             impacted_ids.add(other.page_id)
             shared_source_pages.append(

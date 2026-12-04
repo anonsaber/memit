@@ -37,12 +37,30 @@ class MaintenanceRunRecord:
 
 
 def build_safe_fts_query(raw_query: str) -> str | None:
-    """Convert arbitrary user search text into a safe FTS5 OR prefix query."""
+    """Convert arbitrary user search text into a safe FTS5 OR prefix query.
+
+    CJK runs also emit their character bigrams — the same terms the Python
+    tokenizer produces — so FTS recall matches the Python-side scoring and a
+    prefilter never drops a page the Python scorer would have matched.
+    """
     terms = _FTS_TERM_RE.findall(raw_query.strip())
     if not terms:
         return None
-    quoted = [f'"{term}"*' for term in terms[:12]]
+    expanded: list[str] = []
+    for term in terms:
+        expanded.append(term)
+        if re.match(r"^[\u4e00-\u9fff]+$", term) and len(term) >= 2:
+            expanded.extend(term[i : i + 2] for i in range(len(term) - 1))
+    deduped = list(dict.fromkeys(expanded))
+    quoted = [f'"{term}"*' for term in deduped[:12]]
     return " OR ".join(quoted)
+
+
+def _split_tags_csv(raw: Any) -> tuple[str, ...]:
+    """Split a GROUP_CONCAT(tag, CHAR(31)) value; NULL means no tags."""
+    if raw is None or raw == "":
+        return ()
+    return tuple(str(tag) for tag in str(raw).split("\x1f") if tag)
 
 
 def _group_retired_blocks(rows: list[dict[str, Any]]) -> dict[str, frozenset[str]]:
@@ -78,11 +96,37 @@ def _rows_to_page_states(
     ]
 
 
+@dataclass(frozen=True)
+class PageSummary:
+    """Lightweight active-page metadata for tag counting and similarity signals.
+
+    Title/symptoms/search_phrases/tags/review_by come from the FTS index row
+    and the revision metadata, so callers can count tags or score similarity
+    without loading any payload JSON. Categories live only in the payload, so
+    callers that need category-based authorization must fall back to
+    `list_active_pages` whenever any rule carries a category condition.
+    """
+
+    page_id: str
+    policy_ref: str
+    read_restricted: bool
+    title: str
+    current_revision: int
+    symptoms_text: str
+    phrases_text: str
+    review_by: str
+    tags: tuple[str, ...]
+
+
 class QueryStore(Protocol):
     """Replaceable read-side repository for FTS5 search, graph listing, and maintenance logs."""
 
     async def list_active_pages(self) -> list[StoredPageState]:
         """Return all non-deleted pages with their latest flat v1 payloads."""
+        ...
+
+    async def list_active_page_summaries(self) -> list[PageSummary]:
+        """Return active-page metadata (id, policy, read restriction, tags) without payloads."""
         ...
 
     async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
@@ -141,9 +185,47 @@ class SqliteQueryStore:
             return []
         retired_rows = [
             dict(row)
-            for row in self._conn.execute("SELECT page_id, block_id FROM retired_block_ids").fetchall()
+            for row in self._conn.execute(
+                "SELECT page_id, block_id FROM retired_block_ids"
+            ).fetchall()
         ]
         return _rows_to_page_states(page_rows, _group_retired_blocks(retired_rows))
+
+    async def list_active_page_summaries(self) -> list[PageSummary]:
+        """Load active-page metadata without payload JSON (one query, tags aggregated)."""
+        rows = [
+            dict(row)
+            for row in self._conn.execute(
+                """
+                SELECT p.page_id, p.policy_ref, p.read_restricted,
+                       f.title, f.symptoms, f.search_phrases, r.review_by,
+                       p.current_revision,
+                       GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
+                FROM pages p
+                JOIN pages_fts f ON f.page_id = p.page_id
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                LEFT JOIN page_tags t ON t.page_id = p.page_id
+                WHERE p.deleted_at IS NULL
+                GROUP BY p.page_id
+                ORDER BY p.updated_at DESC
+                """
+            ).fetchall()
+        ]
+        return [
+            PageSummary(
+                page_id=str(row["page_id"]),
+                policy_ref=str(row["policy_ref"]),
+                read_restricted=bool(row["read_restricted"]),
+                title=str(row["title"] or ""),
+                current_revision=int(row["current_revision"]),
+                symptoms_text=str(row["symptoms"] or ""),
+                phrases_text=str(row["search_phrases"] or ""),
+                review_by=str(row["review_by"] or ""),
+                tags=_split_tags_csv(row["tags_csv"]),
+            )
+            for row in rows
+        ]
 
     async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
         """Use pages_fts MATCH for scalable candidate retrieval in SQLite."""
@@ -324,6 +406,41 @@ class D1QueryStore:
         )
         return _rows_to_page_states(page_rows, _group_retired_blocks(retired_rows))
 
+    async def list_active_page_summaries(self) -> list[PageSummary]:
+        """Load active-page metadata from D1 without payload JSON (one query, tags aggregated)."""
+        rows = _extract_rows(
+            await self._db.prepare(
+                """
+                SELECT p.page_id, p.policy_ref, p.read_restricted,
+                       f.title, f.symptoms, f.search_phrases, r.review_by,
+                       p.current_revision,
+                       GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
+                FROM pages p
+                JOIN pages_fts f ON f.page_id = p.page_id
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                LEFT JOIN page_tags t ON t.page_id = p.page_id
+                WHERE p.deleted_at IS NULL
+                GROUP BY p.page_id
+                ORDER BY p.updated_at DESC
+                """
+            ).all()
+        )
+        return [
+            PageSummary(
+                page_id=str(row["page_id"]),
+                policy_ref=str(row["policy_ref"]),
+                read_restricted=bool(row["read_restricted"]),
+                title=str(row.get("title") or ""),
+                current_revision=int(row["current_revision"]),
+                symptoms_text=str(row.get("symptoms") or ""),
+                phrases_text=str(row.get("search_phrases") or ""),
+                review_by=str(row.get("review_by") or ""),
+                tags=_split_tags_csv(row.get("tags_csv")),
+            )
+            for row in rows
+        ]
+
     async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
         """Query Cloudflare D1 pages_fts FTS5 virtual table for candidate pages."""
         fts_query = build_safe_fts_query(raw_query)
@@ -433,25 +550,29 @@ class D1QueryStore:
 
     async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:
         """Persist a maintenance health-scan run into D1."""
-        await self._db.prepare(
-            """
+        await (
+            self._db.prepare(
+                """
             INSERT INTO maintenance_runs (
                 run_id, trigger_source, as_of_date, scanned_page_count,
                 past_review_by_count, broken_inclusion_count, isolated_page_count,
                 report_json, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
-        ).bind(
-            record.run_id,
-            record.trigger_source,
-            record.as_of_date,
-            record.scanned_page_count,
-            record.past_review_by_count,
-            record.broken_inclusion_count,
-            record.isolated_page_count,
-            json.dumps(record.report, ensure_ascii=False),
-            record.created_at,
-        ).run()
+            )
+            .bind(
+                record.run_id,
+                record.trigger_source,
+                record.as_of_date,
+                record.scanned_page_count,
+                record.past_review_by_count,
+                record.broken_inclusion_count,
+                record.isolated_page_count,
+                json.dumps(record.report, ensure_ascii=False),
+                record.created_at,
+            )
+            .run()
+        )
 
     async def list_maintenance_runs(self, limit: int) -> list[MaintenanceRunRecord]:
         """List recent maintenance runs from D1 ordered newest first."""

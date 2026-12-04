@@ -20,6 +20,7 @@ from wiki.storage.email_store import (
 from wiki.storage.query_store import (
     D1QueryStore,
     MaintenanceRunRecord,
+    PageSummary,
     QueryStore,
     SqliteQueryStore,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "EmailAssetStore",
     "IdempotencyRecord",
     "MaintenanceRunRecord",
+    "PageSummary",
     "PendingEmailRecord",
     "PendingStatus",
     "QueryStore",
