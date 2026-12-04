@@ -68,6 +68,7 @@ async def test_root_exposes_commit_build_info_and_version_headers() -> None:
         "internal_api": "/api/v1",
         "internal_api_submit": "/api/v1/pages/submit",
         "internal_api_tags": "/api/v1/tags",
+        "skill_download": "/download/skill.zip",
     }
 
 
