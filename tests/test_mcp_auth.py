@@ -46,7 +46,7 @@ from wiki.auth import (  # noqa: E402
 )
 from wiki.blobs import MemoryBlobStore  # noqa: E402
 from wiki.review import HttpxJsonPoster, OpenAiContentReviewer  # noqa: E402
-from wiki.storage import SqliteEmailAssetStore, SqliteWikiStorage  # noqa: E402
+from wiki.storage import SqliteEmailAssetStore, SqliteQueryStore, SqliteWikiStorage  # noqa: E402
 
 
 async def _call_tool(
@@ -115,6 +115,7 @@ async def test_mcp_rule_configuration_and_conditional_ip_enforcement() -> None:
         identity,
         storage,
         SqliteEmailAssetStore(storage.connection),
+        SqliteQueryStore(storage.connection),
         MemoryBlobStore(),
         reviewer,
         ("CF-Connecting-IP",),

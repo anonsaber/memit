@@ -1,0 +1,349 @@
+"""Permission-aware symptom/task search, similarity matching, and knowledge graph traversal.
+
+# [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
+# [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import deque
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
+from wiki.storage import QueryStore, StoredPageState, WikiStorage
+
+_WORD_RE = re.compile(r"[a-z0-9_./:-]+|[\u4e00-\u9fff]+", re.IGNORECASE)
+
+
+def tokenize_text(raw: str) -> set[str]:
+    """Tokenize mixed English/Chinese text into searchable terms and CJK bigrams."""
+    tokens: set[str] = set()
+    for match in _WORD_RE.findall(raw.lower()):
+        if re.match(r"^[\u4e00-\u9fff]+$", match):
+            tokens.add(match)
+            if len(match) >= 2:
+                for i in range(len(match) - 1):
+                    tokens.add(match[i : i + 2])
+            else:
+                tokens.add(match)
+        else:
+            tokens.add(match)
+    return tokens
+
+
+def _page_context(state: StoredPageState) -> PageAccessContext:
+    payload = state.latest_payload
+    return PageAccessContext(
+        page_id=state.page_id,
+        policy_ref=state.policy_ref,
+        categories=frozenset(str(c) for c in payload["categories"]),
+        tags=frozenset(str(t) for t in payload["tags"]),
+        read_restricted=state.read_restricted,
+    )
+
+
+def _filter_readable_pages(
+    pages: Sequence[StoredPageState],
+    rules: Sequence[AccessRule],
+    principal: Principal,
+    source_ip: str | None,
+) -> list[StoredPageState]:
+    """Filter candidate pages through Action.READ authorization before any scoring or output."""
+    return [
+        state
+        for state in pages
+        if evaluate_access(rules, principal, Action.READ, _page_context(state), source_ip).allowed
+    ]
+
+
+def _extract_field_texts(payload: Mapping[str, Any]) -> dict[str, str]:
+    """Collect weighted searchable text buckets from a 46-field Wiki version."""
+    symptoms_text = " ".join(item["text"] for item in payload.get("symptoms", []))
+    errors_text = " ".join(item["text"] for item in payload.get("error_messages", []))
+    phrases_text = " ".join(payload.get("search_phrases", []))
+    aliases_text = " ".join(payload.get("aliases", []))
+    tags_text = " ".join(payload.get("tags", []))
+    blocks_text = " ".join(
+        str(b["value"].get("text") or b["value"].get("code") or "")
+        for b in payload.get("blocks", [])
+        if b.get("kind") in {"text", "code"}
+    )
+    return {
+        "title": str(payload.get("title", "")),
+        "search_phrases": phrases_text,
+        "symptoms": symptoms_text,
+        "error_messages": errors_text,
+        "aliases": aliases_text,
+        "tags": tags_text,
+        "summary": str(payload.get("summary", "")),
+        "purpose": str(payload.get("purpose", "")),
+        "blocks": blocks_text,
+    }
+
+
+_FIELD_WEIGHTS: dict[str, float] = {
+    "error_messages": 4.0,
+    "symptoms": 3.5,
+    "search_phrases": 3.0,
+    "title": 3.0,
+    "aliases": 2.5,
+    "tags": 2.0,
+    "summary": 1.8,
+    "purpose": 1.5,
+    "blocks": 1.0,
+}
+
+
+def _score_page_against_query(
+    payload: Mapping[str, Any],
+    query_tokens: set[str],
+    raw_query_lower: str,
+) -> tuple[float, list[str]]:
+    """Compute weighted token + exact-substring relevance score and matched field names."""
+    buckets = _extract_field_texts(payload)
+    score = 0.0
+    matched_fields: list[str] = []
+
+    for field_name, content in buckets.items():
+        if not content:
+            continue
+        weight = _FIELD_WEIGHTS[field_name]
+        content_lower = content.lower()
+        overlap = query_tokens & tokenize_text(content)
+        field_score = len(overlap) * weight
+        if raw_query_lower and raw_query_lower in content_lower:
+            field_score += weight * 2.0
+        if field_score > 0:
+            score += field_score
+            matched_fields.append(field_name)
+
+    return round(score, 3), matched_fields
+
+
+async def search_wiki_pages(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    query: str,
+    limit: int,
+) -> dict[str, Any]:
+    """Search readable Wiki records by symptoms, errors, or task descriptions.
+
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    clean_query = query.strip()
+    if not clean_query:
+        return {"query": "", "count": 0, "results": []}
+
+    rules = await storage.list_access_rules()
+    all_pages = await query_store.list_active_pages()
+    readable = _filter_readable_pages(all_pages, rules, principal, source_ip)
+
+    query_tokens = tokenize_text(clean_query)
+    raw_lower = clean_query.lower()
+
+    scored: list[tuple[float, StoredPageState, list[str]]] = []
+    for state in readable:
+        score, matched = _score_page_against_query(state.latest_payload, query_tokens, raw_lower)
+        if score > 0:
+            scored.append((score, state, matched))
+
+    scored.sort(key=lambda item: (-item[0], item[1].page_id))
+    top_scored = scored[: max(1, min(limit, 50))]
+
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    results: list[dict[str, Any]] = []
+    for score, state, matched_fields in top_scored:
+        payload = state.latest_payload
+        # Indicate similar readable records sharing tags or overlapping title/symptom tokens.
+        page_tokens = tokenize_text(
+            f"{payload['title']} {' '.join(payload['tags'])} {' '.join(payload['search_phrases'])}"
+        )
+        similar_ids: list[str] = []
+        for other in readable:
+            if other.page_id == state.page_id:
+                continue
+            other_p = other.latest_payload
+            other_tokens = tokenize_text(
+                f"{other_p['title']} {' '.join(other_p['tags'])} {' '.join(other_p['search_phrases'])}"
+            )
+            shared_tags = set(payload["tags"]) & set(other_p["tags"])
+            if shared_tags or len(page_tokens & other_tokens) >= 2:
+                similar_ids.append(other.page_id)
+
+        results.append(
+            {
+                "page_id": state.page_id,
+                "revision": state.current_revision,
+                "title": state.title,
+                "page_kind": state.page_kind,
+                "summary": payload["summary"],
+                "review_by": payload["review_by"],
+                "review_by_reached": str(payload["review_by"]) <= today,
+                "score": score,
+                "matched_fields": matched_fields,
+                "similar_page_ids": sorted(similar_ids),
+            }
+        )
+
+    return {"query": clean_query, "count": len(results), "results": results}
+
+
+async def find_similar_wiki_pages(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    title: str,
+    symptoms: Sequence[str],
+    search_phrases: Sequence[str],
+    tags: Sequence[str],
+    limit: int,
+) -> dict[str, Any]:
+    """Surface existing readable pages similar to a proposed submission with reasons.
+
+    Helps agents decide whether to amend an existing record or create a new page.
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    rules = await storage.list_access_rules()
+    readable = _filter_readable_pages(
+        await query_store.list_active_pages(), rules, principal, source_ip
+    )
+
+    candidate_title_tokens = tokenize_text(title)
+    candidate_symptom_tokens = tokenize_text(" ".join(symptoms))
+    candidate_phrase_tokens = tokenize_text(" ".join(search_phrases))
+    candidate_tags = {t.strip().lower() for t in tags if t.strip()}
+
+    matches: list[dict[str, Any]] = []
+    for state in readable:
+        payload = state.latest_payload
+        reasons: list[str] = []
+        score = 0.0
+
+        shared_tags = sorted(candidate_tags & {str(t).lower() for t in payload["tags"]})
+        if shared_tags:
+            score += len(shared_tags) * 2.0
+            reasons.append(f"Shared tags: {shared_tags}")
+
+        shared_title = sorted(candidate_title_tokens & tokenize_text(payload["title"]))
+        if shared_title:
+            score += len(shared_title) * 2.5
+            reasons.append(f"Overlapping title terms: {shared_title[:5]}")
+
+        existing_symptoms = " ".join(item["text"] for item in payload["symptoms"])
+        shared_symptoms = sorted(candidate_symptom_tokens & tokenize_text(existing_symptoms))
+        if shared_symptoms:
+            score += len(shared_symptoms) * 3.0
+            reasons.append(f"Matching symptom terms: {shared_symptoms[:5]}")
+
+        existing_phrases = " ".join(payload["search_phrases"])
+        shared_phrases = sorted(candidate_phrase_tokens & tokenize_text(existing_phrases))
+        if shared_phrases:
+            score += len(shared_phrases) * 2.5
+            reasons.append(f"Matching search phrases: {shared_phrases[:5]}")
+
+        if score > 0:
+            matches.append(
+                {
+                    "page_id": state.page_id,
+                    "title": state.title,
+                    "revision": state.current_revision,
+                    "review_by": payload["review_by"],
+                    "score": round(score, 3),
+                    "reasons": reasons,
+                }
+            )
+
+    matches.sort(key=lambda m: (-float(m["score"]), str(m["page_id"])))
+    bounded = matches[: max(1, min(limit, 20))]
+    return {
+        "similar_count": len(bounded),
+        "similar_pages": bounded,
+        "recommendation": (
+            "Review similar_pages and consider amending an existing page instead of creating a duplicate."
+            if bounded
+            else "No similar existing readable pages detected."
+        ),
+    }
+
+
+async def query_wiki_graph(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    root_page_id: str | None,
+    depth: int,
+) -> dict[str, Any]:
+    """Return a permission-filtered knowledge graph of readable pages and relations.
+
+    # [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    rules = await storage.list_access_rules()
+    readable = _filter_readable_pages(
+        await query_store.list_active_pages(), rules, principal, source_ip
+    )
+    readable_by_id = {state.page_id: state for state in readable}
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+
+    all_edges: list[dict[str, str]] = []
+    adjacency: dict[str, set[str]] = {pid: set() for pid in readable_by_id}
+    for state in readable:
+        for rel in state.latest_payload["relations"]:
+            target = str(rel["page_id"])
+            if target not in readable_by_id:
+                continue
+            all_edges.append(
+                {
+                    "from_page_id": state.page_id,
+                    "type": str(rel["type"]),
+                    "to_page_id": target,
+                }
+            )
+            adjacency[state.page_id].add(target)
+            adjacency[target].add(state.page_id)
+
+    if root_page_id is not None:
+        if root_page_id not in readable_by_id:
+            return {"root_page_id": root_page_id, "nodes": [], "edges": []}
+        max_depth = max(0, min(depth, 5))
+        visited: set[str] = {root_page_id}
+        queue: deque[tuple[str, int]] = deque([(root_page_id, 0)])
+        while queue:
+            curr, dist = queue.popleft()
+            if dist >= max_depth:
+                continue
+            for nxt in sorted(adjacency.get(curr, set())):
+                if nxt not in visited:
+                    visited.add(nxt)
+                    queue.append((nxt, dist + 1))
+        included_ids = visited
+    else:
+        included_ids = set(readable_by_id.keys())
+
+    nodes = [
+        {
+            "page_id": state.page_id,
+            "title": state.title,
+            "page_kind": state.page_kind,
+            "revision": state.current_revision,
+            "tags": list(state.latest_payload["tags"]),
+            "categories": list(state.latest_payload["categories"]),
+            "review_by": state.latest_payload["review_by"],
+            "review_by_reached": str(state.latest_payload["review_by"]) <= today,
+        }
+        for pid, state in sorted(readable_by_id.items())
+        if pid in included_ids
+    ]
+    edges = [
+        edge
+        for edge in all_edges
+        if edge["from_page_id"] in included_ids and edge["to_page_id"] in included_ids
+    ]
+    return {"root_page_id": root_page_id, "nodes": nodes, "edges": edges}

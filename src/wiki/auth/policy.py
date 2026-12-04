@@ -270,13 +270,29 @@ def visibility_changed_by_metadata(
     probe_principals: Iterable[Principal],
     probe_ips: Iterable[str | None],
 ) -> bool:
-    """Detect whether tag/category/policy metadata changes alter read visibility.
+    """Detect whether tag/category/policy metadata changes alter read visibility or read rules.
 
-    Automated tag, category, and graph updates that change read visibility require
-    Action.MANAGE_PERMISSIONS so ordinary maintenance agents cannot expose restricted material.
+    Automated tag, category, and graph updates that alter read visibility or strip/add
+    matching read-restriction rules require Action.MANAGE_PERMISSIONS so ordinary maintenance
+    agents cannot weaken or bypass read restrictions through label edits.
     # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
     """
     if is_page_read_restricted(before, rules) != is_page_read_restricted(after, rules):
+        return True
+
+    before_read_rules = {
+        rule.rule_id
+        for rule in rules
+        if (rule.effect == "restrict_read" or Action.READ in rule.actions)
+        and _rule_matches_resource(rule, before)
+    }
+    after_read_rules = {
+        rule.rule_id
+        for rule in rules
+        if (rule.effect == "restrict_read" or Action.READ in rule.actions)
+        and _rule_matches_resource(rule, after)
+    }
+    if before_read_rules != after_read_rules:
         return True
 
     principals = (ANONYMOUS_PRINCIPAL, *probe_principals)

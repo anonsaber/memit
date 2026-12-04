@@ -1,16 +1,18 @@
-"""Cloudflare Python Worker entrypoint for Memit Wiki (HTTP, MCP, Internal API, Email).
+"""Cloudflare Python Worker entrypoint for Memit Wiki (HTTP, MCP, Internal API, Email, Cron).
 
 # [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
-# [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
-# [PLANS]: 5. Add original email and attachment storage, pending processing, safe retries and evidence retention.
+# [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
+# [PLANS]: 7. Add unattended agent maintenance and measure the end-to-end scenarios described in ACCEPTANCE.md.
 # [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
 # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
+# [ACCEPTANCE]: 7. Background maintenance supports unattended updates of content, tags and relationships. Factual changes require evidence and automated review. The validity date is presented to readers without requiring reminders.
 # [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The MCP implementation prioritizes Python Workers and the official Python SDK. The LLM endpoint and model are configurable through an OpenAI-compatible interface. Redis and an external executor remain conditional choices.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Sequence
 from typing import Any
@@ -23,6 +25,7 @@ from starlette.responses import JSONResponse
 from workers import WorkerEntrypoint, asgi
 
 from wiki.auth import (
+    ANONYMOUS_PRINCIPAL,
     AuthMiddleware,
     ChainIdentityAdapter,
     IdentityAdapter,
@@ -34,6 +37,7 @@ from wiki.build_info import BUILD_INFO
 from wiki.contract import PAGE_SCHEMA, validate_page
 from wiki.email_ingest import ingest_raw_email
 from wiki.internal_api import build_internal_api_routes
+from wiki.maintenance import inspect_wiki_health
 from wiki.mcp_tools import create_wiki_mcp_server
 from wiki.review import (
     ContentReviewer,
@@ -43,14 +47,18 @@ from wiki.review import (
 )
 from wiki.storage import (
     D1EmailAssetStore,
+    D1QueryStore,
     D1WikiStorage,
     EmailAssetStore,
+    QueryStore,
     SqliteEmailAssetStore,
+    SqliteQueryStore,
     SqliteWikiStorage,
     WikiStorage,
 )
 
 CLOUDFLARE_TRUSTED_IP_HEADERS: tuple[str, ...] = ("CF-Connecting-IP",)
+logger = logging.getLogger("memit.entry")
 
 
 def _read_env_str(env: Any, key: str) -> str:
@@ -104,12 +112,13 @@ def build_asgi_app(
     identity_adapter: ChainIdentityAdapter,
     storage: WikiStorage,
     email_store: EmailAssetStore,
+    query_store: QueryStore,
     blobs: BlobStore,
     reviewer: ContentReviewer,
     trusted_ip_headers: Sequence[str],
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
-    mcp_server = create_wiki_mcp_server(storage, email_store, blobs, reviewer)
+    mcp_server = create_wiki_mcp_server(storage, email_store, query_store, blobs, reviewer)
 
     @mcp_server.custom_route("/", methods=["GET"])
     async def root_handler(request: Request) -> JSONResponse:
@@ -152,7 +161,7 @@ def build_asgi_app(
         json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    for route in build_internal_api_routes(storage, email_store, blobs, reviewer):
+    for route in build_internal_api_routes(storage, email_store, query_store, blobs, reviewer):
         app.router.routes.append(route)
 
     app.user_middleware.insert(
@@ -171,6 +180,7 @@ def create_asgi_app() -> Starlette:
     """Create a standalone local ASGI application backed by in-memory SQLite and MemoryBlobStore."""
     storage = SqliteWikiStorage.in_memory()
     email_store = SqliteEmailAssetStore(storage.connection)
+    query_store = SqliteQueryStore(storage.connection)
     blobs = MemoryBlobStore()
     reviewer = OpenAiContentReviewer(
         base_url="",
@@ -184,13 +194,16 @@ def create_asgi_app() -> Starlette:
         identity_adapter=ChainIdentityAdapter(()),
         storage=storage,
         email_store=email_store,
+        query_store=query_store,
         blobs=blobs,
         reviewer=reviewer,
         trusted_ip_headers=CLOUDFLARE_TRUSTED_IP_HEADERS,
     )
 
 
-def _create_worker_stores(env: Any) -> tuple[WikiStorage, EmailAssetStore, BlobStore]:
+def _create_worker_stores(
+    env: Any,
+) -> tuple[WikiStorage, EmailAssetStore, QueryStore, BlobStore]:
     """Build D1 + R2 storage adapters when Worker bindings are present, else local fallbacks."""
     db_binding = getattr(env, "WIKI_DB", None) if env is not None else None
     bucket_binding = getattr(env, "WIKI_BLOBS", None) if env is not None else None
@@ -198,18 +211,22 @@ def _create_worker_stores(env: Any) -> tuple[WikiStorage, EmailAssetStore, BlobS
     if db_binding is not None:
         storage: WikiStorage = D1WikiStorage(db_binding)
         email_store: EmailAssetStore = D1EmailAssetStore(db_binding)
+        query_store: QueryStore = D1QueryStore(db_binding)
     else:
         sqlite_store = SqliteWikiStorage.in_memory()
         storage = sqlite_store
         email_store = SqliteEmailAssetStore(sqlite_store.connection)
+        query_store = SqliteQueryStore(sqlite_store.connection)
 
-    blobs: BlobStore = R2BlobStore(bucket_binding) if bucket_binding is not None else MemoryBlobStore()
-    return storage, email_store, blobs
+    blobs: BlobStore = (
+        R2BlobStore(bucket_binding) if bucket_binding is not None else MemoryBlobStore()
+    )
+    return storage, email_store, query_store, blobs
 
 
 def create_worker_asgi_app(env: Any) -> Starlette:
     """Create the Cloudflare Worker ASGI application bound to D1, R2, and OpenAI reviewer."""
-    storage, email_store, blobs = _create_worker_stores(env)
+    storage, email_store, query_store, blobs = _create_worker_stores(env)
     reviewer = OpenAiContentReviewer(
         base_url=_read_env_str(env, "LLM_BASE_URL"),
         model=_read_env_str(env, "LLM_MODEL"),
@@ -223,6 +240,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         identity_adapter=identity_adapter,
         storage=storage,
         email_store=email_store,
+        query_store=query_store,
         blobs=blobs,
         reviewer=reviewer,
         trusted_ip_headers=CLOUDFLARE_TRUSTED_IP_HEADERS,
@@ -230,7 +248,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
 
 
 class Default(WorkerEntrypoint):
-    """Cloudflare Python Worker entrypoint handling HTTP, MCP, internal API, and Email Routing."""
+    """Cloudflare Python Worker entrypoint handling HTTP, MCP, internal API, Email, and Cron."""
 
     _app: Starlette | None = None
 
@@ -246,8 +264,16 @@ class Default(WorkerEntrypoint):
 
     async def email(self, message: Any, env: Any, ctx: Any) -> None:
         """Cloudflare Email Routing handler preserving raw email and attachments in pending."""
-        _, email_store, blobs = _create_worker_stores(env or self.env)
+        _, email_store, _, blobs = _create_worker_stores(env or self.env)
         raw_bytes = await _read_js_stream_bytes(message.raw)
         envelope_from = str(getattr(message, "from_", None) or getattr(message, "from", "") or "")
         envelope_to = str(getattr(message, "to", "") or "")
         await ingest_raw_email(email_store, blobs, raw_bytes, envelope_from, envelope_to)
+
+    async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
+        """Cloudflare Cron Trigger entrypoint for unattended public health scans."""
+        storage, _, query_store, _ = _create_worker_stores(env or self.env)
+        report = await inspect_wiki_health(
+            storage, query_store, ANONYMOUS_PRINCIPAL, None, None
+        )
+        logger.info("Scheduled health scan completed: %s", json.dumps(report, ensure_ascii=False))

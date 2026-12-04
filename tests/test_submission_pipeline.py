@@ -49,7 +49,7 @@ from wiki.auth import (  # noqa: E402
 )
 from wiki.blobs import MemoryBlobStore  # noqa: E402
 from wiki.review import OpenAiContentReviewer  # noqa: E402
-from wiki.storage import SqliteEmailAssetStore, SqliteWikiStorage  # noqa: E402
+from wiki.storage import SqliteEmailAssetStore, SqliteQueryStore, SqliteWikiStorage  # noqa: E402
 
 
 class ScriptedHttpPoster:
@@ -182,6 +182,7 @@ async def _setup_app(
         identity,
         storage,
         SqliteEmailAssetStore(storage.connection),
+        SqliteQueryStore(storage.connection),
         MemoryBlobStore(),
         reviewer,
         ("CF-Connecting-IP",),

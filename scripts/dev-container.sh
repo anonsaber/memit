@@ -66,11 +66,14 @@ case "${cmd}" in
     stage3)
         run_in_container bash -c "python3 acceptance/scripts/verify_stage3_auth.py $*"
         ;;
+    e2e)
+        run_in_container bash -c "python3 acceptance/scripts/verify_e2e_live.py $*"
+        ;;
     exec)
         run_in_container "$@"
         ;;
     *)
-        echo "Usage: $0 {build|sync|lint|test|stage1|stage2|stage3|exec <cmd...>}"
+        echo "Usage: $0 {build|sync|lint|test|stage1|stage2|stage3|e2e|exec <cmd...>}"
         exit 2
         ;;
 esac

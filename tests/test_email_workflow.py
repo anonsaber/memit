@@ -55,7 +55,7 @@ from wiki.auth import (  # noqa: E402
 )
 from wiki.blobs import MemoryBlobStore  # noqa: E402
 from wiki.review import OpenAiContentReviewer  # noqa: E402
-from wiki.storage import SqliteEmailAssetStore, SqliteWikiStorage  # noqa: E402
+from wiki.storage import SqliteEmailAssetStore, SqliteQueryStore, SqliteWikiStorage  # noqa: E402
 
 
 def _build_pdf_email(pdf_bytes: bytes) -> bytes:
@@ -147,7 +147,15 @@ async def test_pdf_email_rejection_correction_idempotent_submission_cleanup_and_
         max_retries=1,
         timeout_seconds=10.0,
     )
-    app = build_asgi_app(identity, storage, email_store, blobs, reviewer, ("CF-Connecting-IP",))
+    app = build_asgi_app(
+        identity,
+        storage,
+        email_store,
+        SqliteQueryStore(storage.connection),
+        blobs,
+        reviewer,
+        ("CF-Connecting-IP",),
+    )
 
     pdf_bytes = b"%PDF-1.4\n% Fake test manual page 7: sudo dnf install -y epel-release\n%%EOF\n"
     raw_eml = _build_pdf_email(pdf_bytes)

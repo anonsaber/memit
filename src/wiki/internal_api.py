@@ -22,8 +22,14 @@ from wiki.email_ingest import (
     ingest_raw_email,
     retrieve_original_asset_authorized,
 )
+from wiki.maintenance import inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
-from wiki.storage import EmailAssetStore, WikiStorage
+from wiki.search_graph import (
+    find_similar_wiki_pages,
+    query_wiki_graph,
+    search_wiki_pages,
+)
+from wiki.storage import EmailAssetStore, QueryStore, WikiStorage
 from wiki.submission import (
     delete_wiki_page,
     list_wiki_revisions,
@@ -37,6 +43,7 @@ from wiki.submission import (
 def build_internal_api_routes(
     storage: WikiStorage,
     email_store: EmailAssetStore,
+    query_store: QueryStore,
     blobs: BlobStore,
     reviewer: ContentReviewer,
 ) -> list[Route]:
@@ -206,6 +213,88 @@ def build_internal_api_routes(
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
+    async def search_handler(request: Request) -> JSONResponse:
+        """Search readable Wiki pages by symptoms or task descriptions."""
+        query = request.query_params.get("q", "")
+        raw_limit = request.query_params.get("limit", "10")
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            limit = 10
+        sec = get_current_security_state()
+        data = await search_wiki_pages(
+            storage, query_store, sec.principal, sec.source_ip, query, limit
+        )
+        return JSONResponse(data, status_code=200)
+
+    async def similar_handler(request: Request) -> JSONResponse:
+        """Find similar existing readable pages before creating a new page."""
+        body = await request.json()
+        sec = get_current_security_state()
+        data = await find_similar_wiki_pages(
+            storage=storage,
+            query_store=query_store,
+            principal=sec.principal,
+            source_ip=sec.source_ip,
+            title=str(body.get("title", "")),
+            symptoms=[str(x) for x in body.get("symptoms", [])],
+            search_phrases=[str(x) for x in body.get("search_phrases", [])],
+            tags=[str(x) for x in body.get("tags", [])],
+            limit=int(body.get("limit", 10)),
+        )
+        return JSONResponse(data, status_code=200)
+
+    async def graph_handler(request: Request) -> JSONResponse:
+        """Return permission-filtered knowledge graph nodes and edges."""
+        root_page_id = request.query_params.get("page_id")
+        try:
+            depth = int(request.query_params.get("depth", "2"))
+        except ValueError:
+            depth = 2
+        sec = get_current_security_state()
+        data = await query_wiki_graph(
+            storage, query_store, sec.principal, sec.source_ip, root_page_id, depth
+        )
+        return JSONResponse(data, status_code=200)
+
+    async def maintenance_health_handler(request: Request) -> JSONResponse:
+        """Inspect active Wiki pages for review_by expiry, broken anchors, and graph health."""
+        as_of = request.query_params.get("as_of_date")
+        sec = get_current_security_state()
+        data = await inspect_wiki_health(
+            storage, query_store, sec.principal, sec.source_ip, as_of
+        )
+        return JSONResponse(data, status_code=200)
+
+    async def maintenance_update_handler(request: Request) -> JSONResponse:
+        """Execute an unattended background maintenance update through shared review rules."""
+        body = await request.json()
+        if not isinstance(body, dict) or not isinstance(body.get("page"), dict):
+            return JSONResponse(
+                {"ok": False, "status": "validation_failed", "message": "Missing 'page' object."},
+                status_code=400,
+            )
+        if not isinstance(body.get("base_revision"), int):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "validation_failed",
+                    "message": "Integer 'base_revision' is required.",
+                },
+                status_code=400,
+            )
+        sec = get_current_security_state()
+        result = await run_maintenance_update(
+            storage=storage,
+            reviewer=reviewer,
+            principal=sec.principal,
+            source_ip=sec.source_ip,
+            page=body["page"],
+            base_revision=int(body["base_revision"]),
+            metadata_only=bool(body.get("metadata_only", False)),
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
     return [
         Route("/api/v1/pages/submit", submit_handler, methods=["POST"]),
         Route("/api/v1/pages/{page_id}", read_handler, methods=["GET"]),
@@ -215,4 +304,9 @@ def build_internal_api_routes(
         Route("/api/v1/pages/{page_id}", delete_handler, methods=["DELETE"]),
         Route("/api/v1/emails/ingest", ingest_email_handler, methods=["POST"]),
         Route("/api/v1/assets/{asset_id}", get_asset_handler, methods=["GET"]),
+        Route("/api/v1/search", search_handler, methods=["GET"]),
+        Route("/api/v1/search/similar", similar_handler, methods=["POST"]),
+        Route("/api/v1/graph", graph_handler, methods=["GET"]),
+        Route("/api/v1/maintenance/health", maintenance_health_handler, methods=["GET"]),
+        Route("/api/v1/maintenance/update", maintenance_update_handler, methods=["POST"]),
     ]

@@ -40,8 +40,14 @@ from wiki.email_ingest import (
     retrieve_original_asset_authorized,
     submit_from_pending_email,
 )
+from wiki.maintenance import inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
-from wiki.storage import EmailAssetStore, WikiStorage
+from wiki.search_graph import (
+    find_similar_wiki_pages,
+    query_wiki_graph,
+    search_wiki_pages,
+)
+from wiki.storage import EmailAssetStore, QueryStore, WikiStorage
 from wiki.submission import (
     delete_wiki_page,
     list_wiki_revisions,
@@ -188,6 +194,7 @@ def build_submit_pending_input_schema() -> dict[str, Any]:
 def build_wiki_tools(
     storage: WikiStorage,
     email_store: EmailAssetStore,
+    query_store: QueryStore,
     blobs: BlobStore,
     reviewer: ContentReviewer,
 ) -> list[Tool]:
@@ -406,6 +413,61 @@ def build_wiki_tools(
             raise ToolError(f"{result.status}: {result.message}")
         return result.to_dict()
 
+    async def search_wiki_handler(query: str, limit: int = 10) -> dict[str, Any]:
+        """Search readable Wiki pages by symptoms, error messages, or task descriptions."""
+        sec = get_current_security_state()
+        return await search_wiki_pages(
+            storage, query_store, sec.principal, sec.source_ip, query, limit
+        )
+
+    async def find_similar_pages_handler(
+        title: str,
+        symptoms: list[str],
+        search_phrases: list[str],
+        tags: list[str],
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """Surface similar existing readable pages with reasons before creating a new page."""
+        sec = get_current_security_state()
+        return await find_similar_wiki_pages(
+            storage, query_store, sec.principal, sec.source_ip, title, symptoms, search_phrases, tags, limit
+        )
+
+    async def get_wiki_graph_handler(
+        root_page_id: str | None = None,
+        depth: int = 2,
+    ) -> dict[str, Any]:
+        """Return permission-filtered Wiki knowledge graph nodes and relation edges."""
+        sec = get_current_security_state()
+        return await query_wiki_graph(
+            storage, query_store, sec.principal, sec.source_ip, root_page_id, depth
+        )
+
+    async def inspect_wiki_health_handler(as_of_date: str | None = None) -> dict[str, Any]:
+        """Scan readable pages for validity expiry, broken anchors, and graph/tag issues."""
+        sec = get_current_security_state()
+        return await inspect_wiki_health(
+            storage, query_store, sec.principal, sec.source_ip, as_of_date
+        )
+
+    async def run_maintenance_update_handler(
+        page: dict[str, Any],
+        base_revision: int,
+        metadata_only: bool = False,
+    ) -> dict[str, Any]:
+        """Run an unattended maintenance update enforcing evidence and visibility guards."""
+        sec = get_current_security_state()
+        result = await run_maintenance_update(
+            storage=storage,
+            reviewer=reviewer,
+            principal=sec.principal,
+            source_ip=sec.source_ip,
+            page=page,
+            base_revision=base_revision,
+            metadata_only=metadata_only,
+        )
+        return result.to_dict()
+
     return [
         validate_tool,
         submit_tool,
@@ -422,7 +484,7 @@ def build_wiki_tools(
             title="Read Wiki Version",
             description=(
                 "Read the latest or specific historical revision of a Wiki page, enforcing read "
-                "permissions and presenting review_by validity date alongside original/summary blocks."
+                "permissions, resolving stable fragment references, and presenting review_by."
             ),
         ),
         Tool.from_function(
@@ -430,6 +492,48 @@ def build_wiki_tools(
             name="list_wiki_revisions",
             title="List Wiki Page Revisions",
             description="List timeline revision summaries and change rationales for a page.",
+        ),
+        Tool.from_function(
+            search_wiki_handler,
+            name="search_wiki",
+            title="Search Wiki by Symptoms or Tasks",
+            description=(
+                "Retrieve readable records by symptoms, error text, or task descriptions and "
+                "indicate similar existing pages while enforcing read permissions."
+            ),
+        ),
+        Tool.from_function(
+            find_similar_pages_handler,
+            name="find_similar_pages",
+            title="Find Similar Existing Pages",
+            description=(
+                "Surface similar readable pages and matching reasons so an agent can decide "
+                "whether to amend an existing page or create a new one."
+            ),
+        ),
+        Tool.from_function(
+            get_wiki_graph_handler,
+            name="get_wiki_graph",
+            title="Query Permission-Filtered Knowledge Graph",
+            description="Traverse readable Wiki pages and relations up to a bounded depth.",
+        ),
+        Tool.from_function(
+            inspect_wiki_health_handler,
+            name="inspect_wiki_health",
+            title="Inspect Wiki Maintenance Health",
+            description=(
+                "Identify pages past review_by, broken/conflicting fragment anchors, isolated "
+                "nodes, inconsistent tag casings, and open conflicts."
+            ),
+        ),
+        Tool.from_function(
+            run_maintenance_update_handler,
+            name="run_maintenance_update",
+            title="Apply Unattended Maintenance Update",
+            description=(
+                "Update content, tags, or relations unattended. Factual changes require new "
+                "evidence and automated LLM review; visibility changes require manage_permissions."
+            ),
         ),
         Tool.from_function(
             lock_wiki_page_handler,
@@ -521,12 +625,13 @@ def build_wiki_tools(
 def create_wiki_mcp_server(
     storage: WikiStorage,
     email_store: EmailAssetStore,
+    query_store: QueryStore,
     blobs: BlobStore,
     reviewer: ContentReviewer,
 ) -> MCPServer[Any]:
-    """Create the stateless official MCP SDK server with contract, submission, email, and policy tools."""
+    """Create the stateless official MCP SDK server with all Wiki tools."""
     return MCPServer(
         name="memit",
         instructions=MCP_CONTRACT_INSTRUCTIONS,
-        tools=build_wiki_tools(storage, email_store, blobs, reviewer),
+        tools=build_wiki_tools(storage, email_store, query_store, blobs, reviewer),
     )

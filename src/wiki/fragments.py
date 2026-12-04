@@ -1,0 +1,178 @@
+"""Stable fragment reference resolution and historical source-version preservation.
+
+# [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
+# [ACCEPTANCE]: 5. Every formal update retains a version with its rationale. Stable fragment references resolve appropriately after source changes. Historical views preserve the referenced historical source version. Missing anchors or applicability conflicts are reported.
+# [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
+from wiki.storage import WikiStorage
+
+
+def _env_map(page: Mapping[str, Any]) -> dict[str, set[str]]:
+    """Map normalized environment dimensions to declared value sets."""
+    mapping: dict[str, set[str]] = {}
+    for item in page.get("environments", []):
+        dim = str(item.get("dimension", "")).strip().lower()
+        val = str(item.get("value", "")).strip().lower()
+        if dim and val:
+            mapping.setdefault(dim, set()).add(val)
+    return mapping
+
+
+def detect_applicability_conflicts(
+    citing_page: Mapping[str, Any],
+    target_page: Mapping[str, Any],
+) -> list[str]:
+    """Compare shared environment dimensions and applicability between citing and target pages."""
+    conflicts: list[str] = []
+    citing_envs = _env_map(citing_page)
+    target_envs = _env_map(target_page)
+
+    for dim in sorted(set(citing_envs) & set(target_envs)):
+        if citing_envs[dim].isdisjoint(target_envs[dim]):
+            conflicts.append(
+                f"Environment mismatch on {dim!r}: citing page requires "
+                f"{sorted(citing_envs[dim])}, target revision specifies {sorted(target_envs[dim])}."
+            )
+
+    citing_app = citing_page.get("applicability", {})
+    target_app = target_page.get("applicability", {})
+    if citing_app.get("status") == "known" and target_app.get("status") == "unknown":
+        conflicts.append(
+            "Target source applicability status is 'unknown' while citing page asserts 'known'."
+        )
+    return conflicts
+
+
+def _find_block(page: Mapping[str, Any], block_id: str) -> dict[str, Any] | None:
+    """Locate a block by its stable anchor ID without falling back to unrelated blocks."""
+    for blk in page.get("blocks", []):
+        if blk.get("id") == block_id:
+            return dict(blk)
+    return None
+
+
+async def resolve_page_inclusions(
+    storage: WikiStorage,
+    rules: Sequence[AccessRule],
+    principal: Principal,
+    source_ip: str | None,
+    page: Mapping[str, Any],
+    is_historical_view: bool,
+) -> list[dict[str, Any]]:
+    """Resolve all inclusion blocks for a current or historical Wiki page view.
+
+    - Current views follow the target page's latest revision (reporting missing anchors or
+      applicability conflicts rather than silently substituting unrelated content).
+    - Historical views preserve the exact referenced historical target revision.
+    - Every referenced target page enforces Action.READ permissions.
+    # [ACCEPTANCE]: 5. Every formal update retains a version with its rationale. Stable fragment references resolve appropriately after source changes. Historical views preserve the referenced historical source version. Missing anchors or applicability conflicts are reported.
+    """
+    resolved_list: list[dict[str, Any]] = []
+    for blk in page.get("blocks", []):
+        if blk.get("kind") != "inclusion":
+            continue
+        val = blk["value"]
+        target_page_id = str(val["page_id"])
+        target_block_id = str(val["block_id"])
+        pinned_revision = int(val["revision"])
+
+        target_state = await storage.get_page_state(target_page_id)
+        if target_state is None or target_state.deleted_at is not None:
+            resolved_list.append(
+                {
+                    "inclusion_block_id": blk["id"],
+                    "status": "missing_target_page",
+                    "target_page_id": target_page_id,
+                    "target_block_id": target_block_id,
+                    "pinned_revision": pinned_revision,
+                    "resolved_revision": None,
+                    "reason": f"Referenced page {target_page_id!r} does not exist or was deleted.",
+                }
+            )
+            continue
+
+        # Enforce read permission on referenced source material.
+        target_ctx = PageAccessContext(
+            page_id=target_state.page_id,
+            policy_ref=target_state.policy_ref,
+            categories=frozenset(str(c) for c in target_state.latest_payload["categories"]),
+            tags=frozenset(str(t) for t in target_state.latest_payload["tags"]),
+            read_restricted=target_state.read_restricted,
+        )
+        decision = evaluate_access(rules, principal, Action.READ, target_ctx, source_ip)
+        if not decision.allowed:
+            resolved_list.append(
+                {
+                    "inclusion_block_id": blk["id"],
+                    "status": "forbidden",
+                    "target_page_id": target_page_id,
+                    "target_block_id": target_block_id,
+                    "pinned_revision": pinned_revision,
+                    "resolved_revision": None,
+                    "reason": f"Read permission denied for referenced page {target_page_id!r}.",
+                }
+            )
+            continue
+
+        effective_revision = pinned_revision if is_historical_view else target_state.current_revision
+        target_payload = await storage.get_revision(target_page_id, effective_revision)
+        if target_payload is None:
+            resolved_list.append(
+                {
+                    "inclusion_block_id": blk["id"],
+                    "status": "missing_target_revision",
+                    "target_page_id": target_page_id,
+                    "target_block_id": target_block_id,
+                    "pinned_revision": pinned_revision,
+                    "resolved_revision": effective_revision,
+                    "reason": (
+                        f"Referenced revision {effective_revision} of page {target_page_id!r} "
+                        "not found."
+                    ),
+                }
+            )
+            continue
+
+        target_block = _find_block(target_payload, target_block_id)
+        if target_block is None:
+            resolved_list.append(
+                {
+                    "inclusion_block_id": blk["id"],
+                    "status": "missing_anchor",
+                    "target_page_id": target_page_id,
+                    "target_block_id": target_block_id,
+                    "pinned_revision": pinned_revision,
+                    "resolved_revision": effective_revision,
+                    "reason": (
+                        f"Stable anchor {target_block_id!r} is missing in "
+                        f"{target_page_id!r} revision {effective_revision}."
+                    ),
+                }
+            )
+            continue
+
+        conflicts = (
+            [] if is_historical_view else detect_applicability_conflicts(page, target_payload)
+        )
+        resolved_list.append(
+            {
+                "inclusion_block_id": blk["id"],
+                "status": "applicability_conflict" if conflicts else "resolved",
+                "target_page_id": target_page_id,
+                "target_block_id": target_block_id,
+                "pinned_revision": pinned_revision,
+                "resolved_revision": effective_revision,
+                "conflicts": conflicts,
+                "resolved_block": target_block,
+                "target_applicability": target_payload["applicability"],
+            }
+        )
+
+    return resolved_list

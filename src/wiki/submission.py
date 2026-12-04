@@ -22,6 +22,7 @@ from wiki.auth import (
     visibility_changed_by_metadata,
 )
 from wiki.contract import validate_page, validate_page_transition
+from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
 from wiki.storage import ReviewLogEntry, StoredPageState, VersionConflictError, WikiStorage
 
@@ -479,6 +480,17 @@ async def read_wiki_page(
             {},
         )
 
+    is_historical_view = revision is not None and target_revision < state.current_revision
+    resolved_inclusions = await resolve_page_inclusions(
+        storage=storage,
+        rules=rules,
+        principal=principal,
+        source_ip=source_ip,
+        page=payload,
+        is_historical_view=is_historical_view,
+    )
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+
     return OperationResult(
         ok=True,
         status="ok",
@@ -488,9 +500,12 @@ async def read_wiki_page(
             "page": payload,
             "current_revision": state.current_revision,
             "requested_revision": target_revision,
+            "is_historical_view": is_historical_view,
             "review_by": payload["review_by"],
+            "review_by_reached": str(payload["review_by"]) <= today,
             "read_restricted": state.read_restricted,
             "locked_by": state.locked_by,
+            "resolved_inclusions": resolved_inclusions,
         },
     )
 
