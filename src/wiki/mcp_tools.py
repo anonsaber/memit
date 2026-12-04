@@ -24,6 +24,7 @@ from wiki.auth import (
     deserialize_rule,
     evaluate_access,
     get_current_security_state,
+    is_admin_principal,
     serialize_rule,
 )
 from wiki.blobs import BlobStore
@@ -155,12 +156,15 @@ def get_wiki_contract_handler() -> dict[str, Any]:
 
 
 def whoami_handler() -> dict[str, Any]:
-    """Return the caller's authenticated identity and trusted entry-point source IP."""
+    """Return the caller's authenticated identity, admin status, and trusted source IP."""
     sec = get_current_security_state()
     return {
         "actor_id": sec.principal.actor_id,
         "authenticated": sec.principal.authenticated,
         "roles": sorted(sec.principal.roles),
+        "is_admin": is_admin_principal(sec.principal),
+        "email": sec.principal.claims.get("email"),
+        "display_name": sec.principal.claims.get("display_name"),
         "provider": sec.principal.provider,
         "source_ip": sec.source_ip,
     }

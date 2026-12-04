@@ -15,11 +15,13 @@
 3. MCP `initialize`, then `tools/list`. The service description publishes
    the active contract version and field count.
 4. `get_wiki_contract` — read the full live contract before any write.
-5. `whoami` — confirm `actor_id`, `authenticated`, `roles`, `provider`,
-   and the `source_ip` the server sees (permission rules may match on it).
+5. `whoami` — confirm `actor_id`, `authenticated`, `roles`, `is_admin`,
+   `email`, `provider`, and the `source_ip` the server sees (permission
+   rules may match on it).
 
 Authentication: if the deployment requires it, send
-`Authorization: Bearer <token>` (static token) or an OIDC access token.
+`Authorization: Bearer <token>` using a personal MCP token
+(`POST /api/v1/users/me/tokens`), a static token, or an OIDC access token.
 Anonymous callers can read public pages but cannot submit.
 
 ## 2. Read and search (always before writing)

@@ -30,6 +30,8 @@ from wiki.auth import (
     AuthMiddleware,
     ChainIdentityAdapter,
     IdentityAdapter,
+    LocalTokenIdentityAdapter,
+    OidcEmailBindingIdentityAdapter,
     OidcJwksIdentityAdapter,
     Principal,
     StaticTokenIdentityAdapter,
@@ -52,12 +54,15 @@ from wiki.skill_zip import build_skill_zip_bytes
 from wiki.storage import (
     D1EmailAssetStore,
     D1QueryStore,
+    D1UserStore,
     D1WikiStorage,
     EmailAssetStore,
     QueryStore,
     SqliteEmailAssetStore,
     SqliteQueryStore,
+    SqliteUserStore,
     SqliteWikiStorage,
+    UserStore,
     WikiStorage,
 )
 from wiki.vector_index import (
@@ -109,8 +114,18 @@ def _read_env_str(env: Any, key: str) -> str:
     return str(val).strip() if val is not None else ""
 
 
-def _build_identity_adapter_from_env(env: Any) -> ChainIdentityAdapter:
-    """Construct replaceable static-token and OIDC JWKS identity adapters from Worker env."""
+def _read_bootstrap_admin_emails(env: Any) -> tuple[str, ...]:
+    raw = _read_env_str(env, "BOOTSTRAP_ADMIN_EMAILS")
+    if not raw:
+        return ()
+    return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
+
+
+def _build_identity_adapter_from_env(
+    env: Any,
+    user_store: UserStore | None = None,
+) -> ChainIdentityAdapter:
+    """Construct replaceable static-token, local-token, and OIDC email-binding adapters."""
     adapters: list[IdentityAdapter | AsyncIdentityAdapter] = []
     raw_tokens = _read_env_str(env, "AUTH_TOKENS_JSON")
     if raw_tokens:
@@ -129,25 +144,36 @@ def _build_identity_adapter_from_env(env: Any) -> ChainIdentityAdapter:
         if token_map:
             adapters.append(StaticTokenIdentityAdapter(token_map))
 
+    if user_store is not None:
+        adapters.append(LocalTokenIdentityAdapter(user_store))
+
     oidc_issuer = _read_env_str(env, "OIDC_ISSUER")
     oidc_audience = _read_env_str(env, "OIDC_AUDIENCE")
     if oidc_issuer and oidc_audience:
         raw_algs = _read_env_str(env, "OIDC_ALGORITHMS") or "RS256,ES256,PS256"
         algorithms = tuple(a.strip() for a in raw_algs.split(",") if a.strip())
-        adapters.append(
-            OidcJwksIdentityAdapter(
-                issuer=oidc_issuer,
-                audience=oidc_audience,
-                jwks_url=_read_env_str(env, "OIDC_JWKS_URL") or None,
-                getter=WorkersFetchJsonGetter(),
-                algorithms=algorithms,
-                actor_claim=_read_env_str(env, "OIDC_ACTOR_CLAIM") or "sub",
-                roles_claim=_read_env_str(env, "OIDC_ROLES_CLAIM") or "groups",
-                provider_name=_read_env_str(env, "OIDC_PROVIDER_NAME") or "oidc",
-                cache_ttl_seconds=300.0,
-                timeout_seconds=10.0,
-            )
+        oidc_adapter: AsyncIdentityAdapter = OidcJwksIdentityAdapter(
+            issuer=oidc_issuer,
+            audience=oidc_audience,
+            jwks_url=_read_env_str(env, "OIDC_JWKS_URL") or None,
+            getter=WorkersFetchJsonGetter(),
+            algorithms=algorithms,
+            actor_claim=_read_env_str(env, "OIDC_ACTOR_CLAIM") or "sub",
+            roles_claim=_read_env_str(env, "OIDC_ROLES_CLAIM") or "groups",
+            provider_name=_read_env_str(env, "OIDC_PROVIDER_NAME") or "oidc",
+            cache_ttl_seconds=300.0,
+            timeout_seconds=10.0,
         )
+        if user_store is not None:
+            adapters.append(
+                OidcEmailBindingIdentityAdapter(
+                    oidc_adapter=oidc_adapter,
+                    user_store=user_store,
+                    bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
+                )
+            )
+        else:
+            adapters.append(oidc_adapter)
     return ChainIdentityAdapter(adapters)
 
 
@@ -175,6 +201,8 @@ def build_asgi_app(
     reviewer: ContentReviewer,
     trusted_ip_headers: Sequence[str],
     vector_index: VectorIndex | None = None,
+    user_store: UserStore | None = None,
+    bootstrap_admin_emails: Sequence[str] = (),
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -255,7 +283,14 @@ def build_asgi_app(
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     for route in build_internal_api_routes(
-        storage, email_store, query_store, blobs, reviewer, vector_index=vector_index
+        storage,
+        email_store,
+        query_store,
+        blobs,
+        reviewer,
+        vector_index=vector_index,
+        user_store=user_store,
+        bootstrap_admin_emails=bootstrap_admin_emails,
     ):
         app.router.routes.append(route)
 
@@ -277,6 +312,7 @@ def create_asgi_app() -> Starlette:
     storage = SqliteWikiStorage.in_memory()
     email_store = SqliteEmailAssetStore(storage.connection)
     query_store = SqliteQueryStore(storage.connection)
+    user_store = SqliteUserStore(storage.connection)
     blobs = MemoryBlobStore()
     reviewer = OpenAiContentReviewer(
         base_url="",
@@ -287,7 +323,7 @@ def create_asgi_app() -> Starlette:
         timeout_seconds=10.0,
     )
     return build_asgi_app(
-        identity_adapter=ChainIdentityAdapter(()),
+        identity_adapter=ChainIdentityAdapter([LocalTokenIdentityAdapter(user_store)]),
         storage=storage,
         email_store=email_store,
         query_store=query_store,
@@ -295,6 +331,7 @@ def create_asgi_app() -> Starlette:
         reviewer=reviewer,
         trusted_ip_headers=CLOUDFLARE_TRUSTED_IP_HEADERS,
         vector_index=NullVectorIndex(),
+        user_store=user_store,
     )
 
 
@@ -336,9 +373,19 @@ def _create_worker_stores(
     return storage, email_store, query_store, blobs
 
 
+def _create_user_store(env: Any, fallback_storage: WikiStorage) -> UserStore:
+    db_binding = getattr(env, "WIKI_DB", None) if env is not None else None
+    if db_binding is not None:
+        return D1UserStore(db_binding)
+    if isinstance(fallback_storage, SqliteWikiStorage):
+        return SqliteUserStore(fallback_storage.connection)
+    raise RuntimeError("Cannot derive SqliteUserStore from non-SQLite storage.")
+
+
 def create_worker_asgi_app(env: Any) -> Starlette:
     """Create the Cloudflare Worker ASGI application bound to D1, R2, and OpenAI reviewer."""
     storage, email_store, query_store, blobs = _create_worker_stores(env)
+    user_store = _create_user_store(env, storage)
     reviewer = OpenAiContentReviewer(
         base_url=_read_env_str(env, "LLM_BASE_URL"),
         model=_read_env_str(env, "LLM_MODEL"),
@@ -347,7 +394,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         max_retries=2,
         timeout_seconds=20.0,
     )
-    identity_adapter = _build_identity_adapter_from_env(env)
+    identity_adapter = _build_identity_adapter_from_env(env, user_store=user_store)
     return build_asgi_app(
         identity_adapter=identity_adapter,
         storage=storage,
@@ -357,6 +404,8 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         reviewer=reviewer,
         trusted_ip_headers=CLOUDFLARE_TRUSTED_IP_HEADERS,
         vector_index=_create_worker_vector_index(env),
+        user_store=user_store,
+        bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
     )
 
 

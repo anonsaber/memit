@@ -25,11 +25,23 @@ from wiki.storage.query_store import (
     SqliteQueryStore,
 )
 from wiki.storage.sqlite_store import SqliteWikiStorage
+from wiki.storage.user_store import (
+    D1UserStore,
+    DuplicateEmailError,
+    SqliteUserStore,
+    TokenKind,
+    UserRecord,
+    UserStatus,
+    UserStore,
+    UserTokenRecord,
+)
 
 __all__ = [
     "D1EmailAssetStore",
     "D1QueryStore",
+    "D1UserStore",
     "D1WikiStorage",
+    "DuplicateEmailError",
     "EmailAssetStore",
     "IdempotencyRecord",
     "MaintenanceRunRecord",
@@ -41,9 +53,15 @@ __all__ = [
     "ReviewStatus",
     "SqliteEmailAssetStore",
     "SqliteQueryStore",
+    "SqliteUserStore",
     "SqliteWikiStorage",
     "StoredAsset",
     "StoredPageState",
+    "TokenKind",
+    "UserRecord",
+    "UserStatus",
+    "UserStore",
+    "UserTokenRecord",
     "VersionConflictError",
     "WikiStorage",
 ]

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from starlette.requests import Request
@@ -33,7 +34,7 @@ from wiki.search_graph import (
     query_wiki_graph,
     search_wiki_pages,
 )
-from wiki.storage import EmailAssetStore, QueryStore, WikiStorage
+from wiki.storage import EmailAssetStore, QueryStore, UserStore, WikiStorage
 from wiki.submission import (
     delete_wiki_page,
     diff_wiki_revisions,
@@ -42,6 +43,18 @@ from wiki.submission import (
     read_wiki_page,
     submit_wiki_version,
     unlock_wiki_page,
+)
+from wiki.user_service import (
+    admin_create_user,
+    admin_list_users,
+    admin_update_user,
+    create_my_mcp_token,
+    get_my_profile,
+    list_my_tokens,
+    login_local_user,
+    register_local_user,
+    revoke_my_token,
+    set_my_password,
 )
 from wiki.vector_index import VectorIndex
 
@@ -53,6 +66,8 @@ def build_internal_api_routes(
     blobs: BlobStore,
     reviewer: ContentReviewer,
     vector_index: VectorIndex | None = None,
+    user_store: UserStore | None = None,
+    bootstrap_admin_emails: Sequence[str] = (),
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
@@ -459,7 +474,202 @@ def build_internal_api_routes(
             status_code=200,
         )
 
+    async def _read_json_dict(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            body: Any = await request.json()
+        except json.JSONDecodeError as exc:
+            return JSONResponse(
+                {"ok": False, "status": "validation_failed", "message": f"Invalid JSON: {exc}"},
+                status_code=400,
+            )
+        if not isinstance(body, dict):
+            return JSONResponse(
+                {"ok": False, "status": "validation_failed", "message": "Body must be a JSON object."},
+                status_code=400,
+            )
+        return body
+
+    def _no_user_store_resp() -> JSONResponse:
+        return JSONResponse(
+            {
+                "ok": False,
+                "status": "user_store_unavailable",
+                "message": "Unified user store is not configured on this instance.",
+            },
+            status_code=503,
+        )
+
+    async def auth_register_handler(request: Request) -> JSONResponse:
+        """Register a local email+password user account."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        result = await register_local_user(
+            storage=storage,
+            user_store=user_store,
+            email=str(body.get("email") or ""),
+            password=str(body.get("password") or ""),
+            display_name=str(body.get("display_name") or ""),
+            bootstrap_admin_emails=bootstrap_admin_emails,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def auth_login_handler(request: Request) -> JSONResponse:
+        """Authenticate with local email+password and issue a session Bearer token."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        result = await login_local_user(
+            user_store=user_store,
+            email=str(body.get("email") or ""),
+            password=str(body.get("password") or ""),
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def users_me_handler(request: Request) -> JSONResponse:
+        """Return the authenticated user's unified profile (local or OIDC-bound)."""
+        if user_store is None:
+            return _no_user_store_resp()
+        sec = get_current_security_state()
+        result = await get_my_profile(user_store, sec.principal)
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def users_me_password_handler(request: Request) -> JSONResponse:
+        """Set or change the authenticated user's local password."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        sec = get_current_security_state()
+        current_pw = body.get("current_password")
+        result = await set_my_password(
+            user_store=user_store,
+            principal=sec.principal,
+            new_password=str(body.get("new_password") or ""),
+            current_password=str(current_pw) if current_pw is not None else None,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def users_me_create_token_handler(request: Request) -> JSONResponse:
+        """Generate a personal MCP Bearer token for the authenticated user."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        raw_days = body.get("expires_in_days")
+        if raw_days is not None and (not isinstance(raw_days, int) or isinstance(raw_days, bool)):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "validation_failed",
+                    "message": "expires_in_days must be an integer or null.",
+                },
+                status_code=422,
+            )
+        sec = get_current_security_state()
+        result = await create_my_mcp_token(
+            user_store=user_store,
+            principal=sec.principal,
+            name=str(body.get("name") or "mcp-client"),
+            expires_in_days=raw_days,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def users_me_list_tokens_handler(request: Request) -> JSONResponse:
+        """List personal MCP/session tokens owned by the authenticated user."""
+        if user_store is None:
+            return _no_user_store_resp()
+        include_revoked = request.query_params.get("include_revoked", "false").lower() == "true"
+        sec = get_current_security_state()
+        result = await list_my_tokens(user_store, sec.principal, include_revoked)
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def users_me_revoke_token_handler(request: Request) -> JSONResponse:
+        """Revoke a personal token by token_id."""
+        if user_store is None:
+            return _no_user_store_resp()
+        token_id = request.path_params["token_id"]
+        sec = get_current_security_state()
+        result = await revoke_my_token(user_store, sec.principal, token_id)
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def admin_list_users_handler(request: Request) -> JSONResponse:
+        """List all platform users (admin only)."""
+        if user_store is None:
+            return _no_user_store_resp()
+        try:
+            limit = int(request.query_params.get("limit", "100"))
+        except ValueError:
+            limit = 100
+        sec = get_current_security_state()
+        result = await admin_list_users(user_store, sec.principal, limit)
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def admin_create_user_handler(request: Request) -> JSONResponse:
+        """Create/pre-provision a unified user account (admin only)."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        raw_roles = body.get("roles")
+        roles = [str(r) for r in raw_roles] if isinstance(raw_roles, list) else ["user"]
+        raw_pw = body.get("password")
+        sec = get_current_security_state()
+        result = await admin_create_user(
+            storage=storage,
+            user_store=user_store,
+            principal=sec.principal,
+            email=str(body.get("email") or ""),
+            display_name=str(body.get("display_name") or ""),
+            password=str(raw_pw) if raw_pw is not None else None,
+            roles=roles,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def admin_update_user_handler(request: Request) -> JSONResponse:
+        """Update user roles, active/disabled status, display_name, or password (admin only)."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        target_user_id = request.path_params["user_id"]
+        raw_roles = body.get("roles")
+        roles = [str(r) for r in raw_roles] if isinstance(raw_roles, list) else None
+        raw_pw = body.get("password")
+        raw_name = body.get("display_name")
+        raw_status = body.get("status")
+        sec = get_current_security_state()
+        result = await admin_update_user(
+            storage=storage,
+            user_store=user_store,
+            principal=sec.principal,
+            target_user_id=target_user_id,
+            display_name=str(raw_name) if raw_name is not None else None,
+            roles=roles,
+            status=str(raw_status) if raw_status is not None else None,
+            password=str(raw_pw) if raw_pw is not None else None,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
     return [
+        Route("/api/v1/auth/register", auth_register_handler, methods=["POST"]),
+        Route("/api/v1/auth/login", auth_login_handler, methods=["POST"]),
+        Route("/api/v1/users/me", users_me_handler, methods=["GET"]),
+        Route("/api/v1/users/me/password", users_me_password_handler, methods=["POST"]),
+        Route("/api/v1/users/me/tokens", users_me_create_token_handler, methods=["POST"]),
+        Route("/api/v1/users/me/tokens", users_me_list_tokens_handler, methods=["GET"]),
+        Route("/api/v1/users/me/tokens/{token_id}", users_me_revoke_token_handler, methods=["DELETE"]),
+        Route("/api/v1/admin/users", admin_list_users_handler, methods=["GET"]),
+        Route("/api/v1/admin/users", admin_create_user_handler, methods=["POST"]),
+        Route("/api/v1/admin/users/{user_id}", admin_update_user_handler, methods=["PATCH"]),
         Route("/api/v1/pages/submit", submit_handler, methods=["POST"]),
         Route("/api/v1/pages/{page_id}", read_handler, methods=["GET"]),
         Route("/api/v1/pages/{page_id}/revisions", revisions_handler, methods=["GET"]),

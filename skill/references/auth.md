@@ -8,13 +8,25 @@
 
 | Adapter | Config | Notes |
 | --- | --- | --- |
-| Static token | `AUTH_TOKENS_JSON` secret | JSON map `token -> {actor_id, roles[], provider, claims{}}`. Simplest option; one token per agent or person. |
-| OIDC (JWKS) | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL` (optional), `OIDC_ALGORITHMS` (default `RS256,ES256,PS256`), `OIDC_ACTOR_CLAIM` (default `sub`), `OIDC_ROLES_CLAIM` (default `groups`), `OIDC_PROVIDER_NAME` (default `oidc`) | Verifies RS256/ES256/PS256 access tokens against the issuer's JWKS (cached 300 s). The reference deployment runs Dex (see `docker-compose.oidc.yml` + `config/dex.yaml`). |
+| Local user + personal MCP token | D1 `users` & `user_tokens` + `BOOTSTRAP_ADMIN_EMAILS` (optional) | Unified local user source keyed by platform-unique lowercase `email`. Supports `email + password` login (`PBKDF2-HMAC-SHA256`), self-service registration, and per-user personal MCP Bearer tokens (`memit_mcp_*`). First registered user (when `users` is empty) or emails in `BOOTSTRAP_ADMIN_EMAILS` receive `["admin", "user"]` and auto-seed `bootstrap-role-admin-all` in `access_rules`. |
+| Static token | `AUTH_TOKENS_JSON` secret | JSON map `token -> {actor_id, roles[], provider, claims{}}`. Simplest option for service/CI tokens. |
+| OIDC (JWKS) + email binding | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL` (optional), `OIDC_ALGORITHMS` (default `RS256,ES256,PS256`), `OIDC_ACTOR_CLAIM` (default `sub`), `OIDC_ROLES_CLAIM` (default `groups`), `OIDC_PROVIDER_NAME` (default `oidc`) | Verifies RS256/ES256/PS256 access tokens against the issuer's JWKS (cached 300 s) and binds to the local user by verified lowercase `email` (`email_verified=false` is rejected). Unknown verified OIDC emails are auto-provisioned as standard `user` accounts (`roles=["user"]`). Disabled users are blocked across local login, personal MCP tokens, and OIDC. The reference deployment runs Dex (see `docker-compose.oidc.yml` + `config/dex.yaml`). |
 
 Adapters chain: a request is identified by the first adapter that
 recognizes its credential. `whoami` reports the resolved `actor_id`,
-`authenticated`, `roles`, `provider`, and the `source_ip` the server
-sees (from `CF-Connecting-IP`).
+`authenticated`, `roles`, `is_admin`, `email`, `display_name`, `provider`,
+and the `source_ip` the server sees (from `CF-Connecting-IP`).
+
+## User & personal MCP token endpoints (`/api/v1`)
+
+- `POST /api/v1/auth/register` — create a local account (`email`, `password`, optional `display_name`); returns user profile + initial session token (`memit_sess_*`).
+- `POST /api/v1/auth/login` — authenticate with `email` + `password`; returns user profile + session token.
+- `GET /api/v1/users/me` — inspect current authenticated user profile (`user_id`, `email`, `display_name`, `roles`, `is_admin`, `status`).
+- `POST /api/v1/users/me/password` — set or update local password (allows OIDC-provisioned users to also log in locally).
+- `POST /api/v1/users/me/tokens` — create a personal MCP token (`memit_mcp_*`, shown once on creation).
+- `GET /api/v1/users/me/tokens` — list your tokens (metadata only, never secrets).
+- `DELETE /api/v1/users/me/tokens/{token_id}` — revoke one of your tokens.
+- `GET /api/v1/admin/users`, `POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/{user_id}` — admin-only user listing, creation, role assignment (`admin`/`user`), and enable/disable management.
 
 ## The 7 actions (independent grants)
 
@@ -68,11 +80,17 @@ references, and history versions all enforce the reader's permissions.
 ## Practical guidance for agents
 
 - Before submitting, call `whoami`. If `authenticated` is false and the
-  deployment requires auth, your token is missing or wrong.
+  deployment requires auth, your token is missing or wrong. Check `is_admin`
+  and `email` to confirm whether you have administrator privileges.
 - If a submit fails with a permission error, call `check_access` for the
   action and page to see which condition failed, instead of guessing.
+- Users can register/log in via `/api/v1/auth/register` or `/api/v1/auth/login`
+  (or authenticate via OIDC) and generate their own personal MCP tokens at
+  `POST /api/v1/users/me/tokens`.
 - Do not ask the user for a token to paste into chat. Tokens belong in
-  the deployment's secrets (`AUTH_TOKENS_JSON`) or the IdP, never in a
-  page or a prompt.
-- For a personal instance, one static token with an `admin` role is
-  enough. Add OIDC only when other people need accounts.
+  the deployment's secrets (`AUTH_TOKENS_JSON`), personal MCP tokens, or the
+  IdP, never in a page or a prompt.
+- For a personal instance, one static token with an `admin` role or the
+  first registered local user is enough. Add OIDC when other people need
+  accounts; verified OIDC emails automatically bind to matching local users
+  or provision as `user`.
