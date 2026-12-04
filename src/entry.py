@@ -21,7 +21,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from workers import WorkerEntrypoint, asgi
 
 from wiki.auth import (
@@ -61,6 +61,12 @@ from wiki.storage import (
 )
 
 CLOUDFLARE_TRUSTED_IP_HEADERS: tuple[str, ...] = ("CF-Connecting-IP",)
+# R2 object key for the distributable agent skill package. CI builds
+# skill.zip from skill/ (scripts/build_skill_zip.py) and uploads it to the
+# WIKI_BLOBS bucket after every successful deploy; GET /download/skill.zip
+# serves it publicly. See skill/SKILL.md.
+SKILL_ZIP_BLOB_KEY = "skill.zip"
+SKILL_ZIP_MEDIA_TYPE = "application/zip"
 logger = logging.getLogger("memit.entry")
 
 
@@ -184,6 +190,7 @@ def build_asgi_app(
                     "internal_api": f"/api/{API_VERSION}",
                     "internal_api_submit": f"/api/{API_VERSION}/pages/submit",
                     "internal_api_tags": f"/api/{API_VERSION}/tags",
+                    "skill_download": "/download/skill.zip",
                 },
             }
         )
@@ -206,6 +213,32 @@ def build_asgi_app(
                 "probe_error_count": len(sample_errors),
                 "probe_ms": round(elapsed_ms, 3),
             }
+        )
+
+    @mcp_server.custom_route("/download/skill.zip", methods=["GET"])
+    async def skill_zip_handler(request: Request) -> Response:
+        """Serve the distributable agent skill package from R2, publicly.
+
+        The zip is published by CI after every deploy; until the first
+        publish this returns 404 with a hint instead of an empty file.
+        """
+        blob = await blobs.get(SKILL_ZIP_BLOB_KEY)
+        if blob is None:
+            return JSONResponse(
+                {
+                    "error": "skill package not published yet",
+                    "hint": "The skill package is published to R2 by CI after a deploy; check the latest deploy run.",
+                    "key": SKILL_ZIP_BLOB_KEY,
+                },
+                status_code=404,
+            )
+        return Response(
+            content=blob.data,
+            media_type=SKILL_ZIP_MEDIA_TYPE,
+            headers={
+                "Content-Disposition": 'attachment; filename="skill.zip"',
+                "Cache-Control": "public, max-age=300",
+            },
         )
 
     app = mcp_server.streamable_http_app(
