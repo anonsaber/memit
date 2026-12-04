@@ -1,4 +1,4 @@
-"""TDD regression tests for the Horizontal-Vertical Weaving (连横合纵) universal flat v1 contract.
+"""TDD regression tests for the converged 36-field Horizontal-Vertical Weaving (连横合纵) contract.
 
 # [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
 # [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
@@ -23,7 +23,7 @@ from wiki.contract import (
 
 
 def make_valid_pdf_install_page() -> dict[str, Any]:
-    """Create a valid 51-field universal flat v1 installation note citing page 7 of a PDF."""
+    """Create a valid 36-field converged flat v1 installation note citing page 7 of a PDF."""
     return {
         "schema_version": 1,
         "page_id": "page-epel-install",
@@ -35,61 +35,36 @@ def make_valid_pdf_install_page() -> dict[str, Any]:
         "title": "Install EPEL Repository on Rocky Linux 9",
         "page_kind": "安装",
         "language": "zh-CN",
-        "purpose": "Document verified EPEL repository installation commands and prerequisites.",
         "summary": "Install epel-release via dnf on Rocky Linux 9 and verify repository metadata.",
-        "aliases": ["EPEL 9 安装"],
-        "search_phrases": ["Rocky Linux 9 安装 EPEL", "dnf install epel-release"],
-        "projects": ["infra-linux-base"],
+        "search_phrases": ["Rocky Linux 9 安装 EPEL", "EPEL 9 安装", "dnf install epel-release"],
         "categories": ["linux-packaging"],
-        "tags": ["epel", "rocky-linux-9", "dnf"],
+        "tags": ["epel", "rocky-linux-9", "dnf", "infra-linux-base"],
         "applicability_status": "known",
         "applicability_description": "Applies to Rocky Linux 9 x86_64 hosts with root dnf access.",
         "applicability_source_ids": ["src-pdf-p7"],
-        "context_conditions": [
-            "Rocky Linux 9.x [^src-pdf-p7]",
-        ],
         "symptoms": [],
-        "error_messages": [],
-        "components": [
-            "epel-release RPM package provides Extra Packages for Enterprise Linux. [^src-pdf-p7]",
-        ],
         "prerequisites": [
-            "CRB repository should be enabled for full EPEL package compatibility. [^src-pdf-p7]",
-        ],
-        "dependencies": [
-            "dnf package manager [^src-pdf-p7]",
-        ],
-        "required_access": [
-            "Root or sudo privileges on target host [^src-pdf-p7]",
+            "CRB repository enabled, dnf package manager available, and root/sudo access. [^src-pdf-p7]",
         ],
         "steps": [
             "#blk-install-cmd Install the epel-release repository package. [^src-pdf-p7]",
         ],
-        "configuration": [],
         "verification": [
             "[passed] Run dnf repolist and check epel entry is enabled. => epel repository appears in enabled repo list. [^src-obs-run1]",
         ],
-        "rollback": [],
-        "failure_modes": [],
         "constraints": [],
+        "decisions": [],
         "claims": [
             "[观察] #blk-install-cmd epel-release installs cleanly via dnf on Rocky Linux 9. [^src-pdf-p7,src-obs-run1]",
         ],
-        "decisions": [],
-        "alternatives": [],
         "conflicts": [],
-        "open_questions": [],
-        "review_triggers": [
-            "Rocky Linux 9 reaches end of active maintenance. [^src-pdf-p7]",
-        ],
         "relations": [
             "depends_on:page-rocky9-crb",
         ],
         "changed_blocks": ["blk-overview", "blk-install-cmd", "blk-pdf-asset"],
         "update_reason": "建页",
-        "affected_pages": [],
         "review_by": "2027-06-04",
-        "review_basis": "Rocky Linux 9 minor release cycle is roughly 6 months.",
+        "review_basis": "Rocky Linux 9 minor release cycle is roughly 6 months; re-verify on EOL or repo rename.",
         "sources": [
             {
                 "id": "src-pdf-p7",
@@ -141,9 +116,9 @@ def make_valid_pdf_install_page() -> dict[str, Any]:
     }
 
 
-def test_schema_declares_all_51_universal_flat_fields_with_zero_multi_level_nesting() -> None:
-    """Contract schema must enforce all 51 universal flat fields with max depth <= 1."""
-    assert FIELD_COUNT == 51
+def test_schema_declares_all_36_converged_flat_fields_with_zero_multi_level_nesting() -> None:
+    """Contract schema must enforce all 36 converged flat fields with max depth <= 1."""
+    assert FIELD_COUNT == 36
     assert len(PAGE_SCHEMA["properties"]) == FIELD_COUNT
     assert len(PAGE_SCHEMA["required"]) == FIELD_COUNT
     assert PAGE_SCHEMA["additionalProperties"] is False
@@ -160,15 +135,14 @@ def test_schema_declares_all_51_universal_flat_fields_with_zero_multi_level_nest
 
 
 def test_non_technical_domain_page_passes_cleanly() -> None:
-    """Non-technical SOP/policy pages pass without being forced into ops-specific fields."""
+    """Non-technical SOP/policy pages pass cleanly using canonical tags and flat fields."""
     page = make_valid_pdf_install_page()
     page["page_id"] = "page-expense-policy"
     page["title"] = "员工差旅财务报销流程"
     page["page_kind"] = "流程"
-    page["purpose"] = "规范员工出差后的发票提交与审批报销步骤。"
-    page["summary"] = "出差结束后 7 个工作日内提交电子发票与行程单，经直属主管和财务复核后打款。"
-    page["tags"] = ["财务报销", "差旅", "oa-flow"]
-    page["context_conditions"] = ["中国大陆正式员工 [^src-pdf-p7]"]
+    page["summary"] = "规范员工出差后 7 个工作日内提交电子发票与行程单，经主管和财务复核后打款。"
+    page["tags"] = ["财务报销", "差旅", "正式员工", "oa-flow"]
+    page["prerequisites"] = ["具备电子发票与差旅审批单 [^src-pdf-p7]"]
     page["steps"] = []
     page["claims"] = ["[引文] #blk-overview 财务制度要求 7 个工作日内提交报销申请。 [^src-pdf-p7]"]
     page["verification"] = []
@@ -220,7 +194,7 @@ def test_declarative_registry_one_line_extensibility() -> None:
 
 
 def test_valid_pdf_page_passes_validation() -> None:
-    """A valid 51-field flat v1 PDF installation page must pass with zero issues."""
+    """A valid 36-field flat v1 PDF installation page must pass with zero issues."""
     page = make_valid_pdf_install_page()
     assert validate_page(page) == []
 
@@ -246,7 +220,7 @@ def test_dangling_source_block_and_asset_references_are_reported_together() -> N
     """All dangling flat citations, anchors, and asset refs must be reported in one pass."""
     page = make_valid_pdf_install_page()
     page["applicability_source_ids"] = ["src-missing-1"]
-    page["context_conditions"] = ["centos7 [^src-missing-2]"]
+    page["prerequisites"] = ["Requires sudo [^src-missing-2]"]
     page["steps"] = ["#blk-missing Install epel-release. [^src-pdf-p7]"]
     page["claims"] = ["[观察] #blk-missing-claim Verified on host. [^src-pdf-p7]"]
     page["asset_blocks"][0]["asset_id"] = "asset-missing"
@@ -255,7 +229,7 @@ def test_dangling_source_block_and_asset_references_are_reported_together() -> N
     paths = {item["path"] for item in issues}
 
     assert "$.applicability_source_ids" in paths
-    assert "$.context_conditions[0]" in paths
+    assert "$.prerequisites[0]" in paths
     assert "$.steps[0]" in paths
     assert "$.claims[0]" in paths
     assert "$.asset_blocks[0].asset_id" in paths
@@ -306,13 +280,13 @@ def test_unknown_allowed_only_on_applicability_with_evidence() -> None:
     bare_unknown["applicability_status"] = "unknown"
     bare_unknown["applicability_description"] = "未知"
     bare_unknown["review_basis"] = "unknown"
-    bare_unknown["components"] = ["unknown: not in manual [^src-pdf-p7]"]
+    bare_unknown["prerequisites"] = ["unknown: not in manual [^src-pdf-p7]"]
 
     issues = validate_page(bare_unknown)
     paths = {item["path"] for item in issues}
     assert "$.applicability_description" in paths
     assert "$.review_basis" in paths
-    assert "$.components[0]" in paths
+    assert "$.prerequisites[0]" in paths
 
 
 def test_verification_passed_requires_execution_record_source() -> None:

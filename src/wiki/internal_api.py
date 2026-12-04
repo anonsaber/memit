@@ -260,8 +260,8 @@ def build_internal_api_routes(
         return JSONResponse(data, status_code=200)
 
     async def find_pages_by_tags_handler(request: Request) -> JSONResponse:
-        """Find all readable pages using canonical tag(s) plus co-occurring related tags."""
-        raw_tags = request.query_params.get("tags") or request.query_params.get("tag") or ""
+        """Find all readable pages using canonical tags (plural 'tags' query param)."""
+        raw_tags = request.query_params.get("tags") or ""
         tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
         raw_match = (request.query_params.get("match") or "all").strip().lower()
         match_mode: Literal["all", "any"] = "any" if raw_match == "any" else "all"

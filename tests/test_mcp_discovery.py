@@ -93,7 +93,6 @@ async def test_newly_connected_agent_discovers_complete_flat_v1_contract() -> No
             assert len(page_schema["properties"]) == FIELD_COUNT
             assert set(page_schema["required"]) == set(PAGE_SCHEMA["required"])
             assert page_schema["additionalProperties"] is False
-            assert page_schema["properties"]["context_conditions"]["type"] == "array"
             assert page_schema["properties"]["tags"]["minItems"] == 1
             assert page_schema["properties"]["relations"]["items"]["type"] == "string"
             assert "text_blocks" in page_schema["properties"]

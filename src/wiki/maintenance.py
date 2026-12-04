@@ -24,15 +24,12 @@ METADATA_ONLY_FIELDS: frozenset[str] = frozenset(
         "recorded_at",
         "actor_id",
         "change_note",
-        "aliases",
         "search_phrases",
-        "projects",
         "categories",
         "tags",
         "relations",
         "changed_blocks",
         "update_reason",
-        "affected_pages",
     }
 )
 

@@ -12,36 +12,22 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
-from wiki.contract import iter_all_blocks, parse_cited_entry
+from wiki.contract import iter_all_blocks
 from wiki.storage import WikiStorage
 
-_VERSION_SUFFIX_RE = re.compile(r"[\s_-]*v?[0-9]+(?:\.[0-9x]+)*", re.IGNORECASE)
+_VERSION_SUFFIX_RE = re.compile(r"[-_]?v?[0-9]+(?:\.[0-9x]+)*$", re.IGNORECASE)
 
 
-def _strip_citation_body(raw: str) -> str:
-    """Return the normalized text body of a cited flat string without trailing [^...]."""
-    parsed = parse_cited_entry(raw)
-    body = parsed[0] if parsed is not None else raw.strip()
-    return body.strip().lower()
-
-
-def _condition_bodies(page: Mapping[str, Any]) -> set[str]:
-    """Return normalized self-evident context condition strings (without [^src-id])."""
-    result: set[str] = set()
-    for entry in page.get("context_conditions", []):
-        body = _strip_citation_body(str(entry))
-        if body and not body.startswith("unknown:"):
-            result.add(body)
-    return result
-
-
-def _group_by_family(conditions: set[str]) -> dict[str, set[str]]:
-    """Group versioned conditions by their base family (e.g. 'centos7' -> 'centos')."""
+def _group_versioned_tags(tags: Sequence[Any]) -> dict[str, set[str]]:
+    """Group versioned canonical tags by base family (e.g. 'rocky-linux-9' -> 'rocky-linux', 'centos7' -> 'centos')."""
     families: dict[str, set[str]] = {}
-    for cond in conditions:
-        family = " ".join(_VERSION_SUFFIX_RE.sub("", cond).split())
-        if family and family != cond:
-            families.setdefault(family, set()).add(cond)
+    for raw in tags:
+        tag = str(raw).strip().lower()
+        if not tag:
+            continue
+        family = _VERSION_SUFFIX_RE.sub("", tag).strip("-_ ")
+        if family and family != tag:
+            families.setdefault(family, set()).add(tag)
     return families
 
 
@@ -49,26 +35,17 @@ def detect_applicability_conflicts(
     citing_page: Mapping[str, Any],
     target_page: Mapping[str, Any],
 ) -> list[str]:
-    """Compare self-evident context_conditions and applicability between citing and target pages."""
+    """Compare versioned canonical tags and applicability_status between citing and target pages."""
     conflicts: list[str] = []
-    citing_conds = _condition_bodies(citing_page)
-    target_conds = _condition_bodies(target_page)
+    citing_families = _group_versioned_tags(citing_page.get("tags", []))
+    target_families = _group_versioned_tags(target_page.get("tags", []))
 
-    if citing_conds and target_conds:
-        citing_families = _group_by_family(citing_conds)
-        target_families = _group_by_family(target_conds)
-        for family in sorted(set(citing_families) & set(target_families)):
-            if citing_families[family].isdisjoint(target_families[family]):
-                conflicts.append(
-                    f"Context condition mismatch on {family!r}: citing page specifies "
-                    f"{sorted(citing_families[family])}, target revision specifies "
-                    f"{sorted(target_families[family])}."
-                )
-
-        if not conflicts and citing_conds.isdisjoint(target_conds):
+    for family in sorted(set(citing_families) & set(target_families)):
+        if citing_families[family].isdisjoint(target_families[family]):
             conflicts.append(
-                f"Context conditions mismatch: citing page specifies {sorted(citing_conds)}, "
-                f"target revision specifies {sorted(target_conds)}."
+                f"Tag applicability conflict on {family!r}: citing page has "
+                f"{sorted(citing_families[family])}, target revision has "
+                f"{sorted(target_families[family])}."
             )
 
     if (

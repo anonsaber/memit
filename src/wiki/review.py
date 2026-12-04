@@ -24,11 +24,11 @@ logger = logging.getLogger("memit.review")
 _UNKNOWN_ALLOWED_CSV = ", ".join(UNKNOWN_ALLOWED_FIELDS)
 
 REVIEW_SYSTEM_PROMPT = f"""You are the automated server-side content reviewer for a structured Horizontal-Vertical Weaving (连横合纵) flat v1 Wiki.
-Review the submitted {FIELD_COUNT}-field universal flat v1 Wiki version strictly against these rules:
-1. Every factual claim, step, context_conditions item, and verification entry must be backed by the cited sources in [^source_id] and consistent with text_blocks/code_blocks/asset_blocks/inclusion_blocks.
+Review the submitted {FIELD_COUNT}-field converged universal flat v1 Wiki version strictly against these rules:
+1. Every factual claim, step, symptom, prerequisite, constraint, decision, and verification entry must be backed by the cited sources in [^source_id] and consistent with text_blocks/code_blocks/asset_blocks/inclusion_blocks.
 2. Evidence-backed unknown values (applicability_status='unknown') are ONLY permitted on [{_UNKNOWN_ALLOWED_CSV}], and ONLY when they explicitly identify the checked material, source location, and why the scope cannot be established. Reject bare claims that nothing was found, generic filler, or fabricated sources.
 3. Reject fabricated commands, fabricated execution results ([passed]/[failed] verification without actual execution evidence in observation/file/email sources), or omitted critical facts that contradict the submitted blocks/sources.
-4. Confirm tags are relevant, canonical free-style topic tags (e.g. centos7, jenkins, jdk, or general business topics) and confirm review_by has a sensible review_basis.
+4. Confirm tags are relevant canonical free-style tags (e.g. centos7, jenkins, jdk, rocky-linux-9, or general business topics) and confirm review_by has a sensible review_basis.
 
 Respond with ONLY a valid JSON object matching this exact schema (no markdown fences):
 {{

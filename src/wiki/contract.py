@@ -208,48 +208,33 @@ FIELD_REGISTRY: tuple[FieldSpec, ...] = (
     _f("actor_id", "scalar_str", "Authenticated submitter stable identifier.", False, False, False, (), None),
     _f("policy_ref", "scalar_str", "Authorization policy reference.", False, False, False, (), None),
     _f("change_note", "scalar_str", "Change summary and rationale or creation reason.", False, False, False, (), None),
-    # 2. Subject, discovery, and special vertical-weaving tags (10)
+    # 2. Subject, discovery, and core vertical-weaving tags (7)
     _f("title", "scalar_str", "Independently recognizable topic title.", False, False, False, (), None),
     _f("page_kind", "enum", "Primary page purpose (technical or general knowledge).", False, False, False, PAGE_KINDS, None),
     _f("language", "scalar_str", "Primary language tag (e.g. zh-CN).", False, False, False, (), None),
-    _f("purpose", "scalar_str", "Problem addressed or reason for recording.", False, False, False, (), None),
-    _f("summary", "scalar_str", "One to three sentences summarizing topic, problem, or conclusion.", False, False, False, (), None),
-    _f("aliases", "str_list", "Previous names, abbreviations, and documented alternatives.", False, True, False, (), None),
-    _f("search_phrases", "str_list", "User-oriented search questions (at least one, deduplicated).", False, False, True, (), None),
-    _f("projects", "str_list", "Applicable or affected projects or initiatives.", False, True, False, (), None),
-    _f("categories", "str_list", "Registered category identifiers.", False, True, False, (), None),
-    _f("tags", "tag_list", "Special canonical free-style tags (at least 1, deduplicated, lowercase/CJK hyphenated e.g. centos7, jenkins, jdk, 财务报销) indexed for cross-page correlation.", False, False, True, (), None),
-    # 3. Universal applicability and context conditions (4)
+    _f("summary", "scalar_str", "One to three sentences summarizing topic, purpose, problem, and conclusion.", False, False, False, (), None),
+    _f("search_phrases", "str_list", "User-oriented search questions, aliases, and abbreviations (at least one, deduplicated).", False, False, True, (), None),
+    _f("categories", "str_list", "Registered category identifiers for taxonomy and authorization.", False, True, False, (), None),
+    _f("tags", "tag_list", "Core canonical free-style tags (at least 1, deduplicated, lowercase/CJK hyphenated e.g. centos7, jenkins, jdk, rocky-linux-9, 财务报销) covering tools, environments, projects, and topics; drives cross-page correlation, shared_tag graph links, permissions, and fragment conflict checks.", False, False, True, (), None),
+    # 3. Applicability (3)
     _f("applicability_status", "enum", "Overall applicability certainty: known or unknown.", True, False, False, ("known", "unknown"), None),
-    _f("applicability_description", "scalar_str", "Scope description, or checked material, location, and why unknown.", True, False, False, (), None),
+    _f("applicability_description", "scalar_str", "Scope boundary description, or checked material, location, and why unknown.", True, False, False, (), None),
     _f("applicability_source_ids", "str_list", "Source IDs backing applicability_status and description.", False, False, True, (), None),
-    _f("context_conditions", "cited_list", "Self-evident scope/context conditions ending with [^src-id] (e.g. 'centos7 [^s1]', 'Rocky Linux 9 [^s1]', '正式员工 [^s1]'; no 'key: value' prefix needed).", False, True, False, (), None),
-    # 4. Flat cited evidence and analysis arrays (18)
-    _f("symptoms", "cited_list", "Observable phenomena, issue cues, or triggers ending with [^src-id].", False, True, False, (), None),
-    _f("error_messages", "cited_list", "Verbatim searchable error text, status codes, or reference clauses ending with [^src-id].", False, True, False, (), None),
-    _f("components", "cited_list", "Involved systems, tools, packages, roles, teams, or entities ending with [^src-id].", False, True, False, (), None),
-    _f("prerequisites", "cited_list", "Conditions required before acting ending with [^src-id].", False, True, False, (), None),
-    _f("dependencies", "cited_list", "Dependencies, versions, or required input materials ending with [^src-id].", False, True, False, (), None),
-    _f("required_access", "cited_list", "Permissions, accounts, approvals, or credentials needed ending with [^src-id].", False, True, False, (), None),
-    _f("steps", "anchored_step_list", "Ordered operation steps: '#<block_id> <purpose> [^src-id]'.", False, True, False, (), None),
-    _f("configuration", "cited_list", "Key settings, parameters, policy rules, or thresholds ending with [^src-id].", False, True, False, (), None),
+    # 4. Converged flat cited evidence and analysis arrays (8)
+    _f("symptoms", "cited_list", "Observable phenomena, triggering cues, and verbatim error text/codes/clauses ending with [^src-id].", False, True, False, (), None),
+    _f("prerequisites", "cited_list", "Conditions required before acting, dependencies, involved objects/roles, and required permissions/approvals ending with [^src-id].", False, True, False, (), None),
+    _f("steps", "anchored_step_list", "Ordered operation, configuration, or recovery steps: '#<block_id> <purpose> [^src-id]'.", False, True, False, (), None),
     _f("verification", "verification_list", "Checks: '[documented|passed|failed] <method> => <expected> [^src-id]'.", False, True, False, (), None),
-    _f("rollback", "anchored_step_list", "Ordered recovery/undo steps: '#<block_id> <purpose> [^src-id]'.", False, True, False, (), None),
-    _f("failure_modes", "cited_list", "Common pitfalls, failure conditions, and edge cases ending with [^src-id].", False, True, False, (), None),
-    _f("constraints", "cited_list", "Explicit restrictions, exclusions, and unsupported combinations ending with [^src-id].", False, True, False, (), None),
+    _f("constraints", "cited_list", "Explicit restrictions, exclusions, pitfalls, and failure modes ending with [^src-id].", False, True, False, (), None),
+    _f("decisions", "cited_list", "Chosen approaches/policies, considered alternatives, tradeoffs, and rationale ending with [^src-id].", False, True, False, (), None),
     _f("claims", "claim_list", "Verifiable claims: '[引文|观察|推断] #<block_id> <statement> [^src-id]'.", False, True, False, (), None),
-    _f("decisions", "cited_list", "Chosen approaches/policies and rationale ending with [^src-id].", False, True, False, (), None),
-    _f("alternatives", "cited_list", "Considered alternatives and tradeoffs ending with [^src-id].", False, True, False, (), None),
     _f("conflicts", "conflict_list", "Source disagreements: '[open|resolved] <description> [^s1,s2]'.", False, True, False, (), None),
-    _f("open_questions", "cited_list", "Specific unanswered questions from material ending with [^src-id].", False, True, False, (), None),
-    _f("review_triggers", "cited_list", "Events or upstream/policy changes prompting re-verification ending with [^src-id].", False, True, False, (), None),
-    # 5. Relationships and maintenance (6)
+    # 5. Relationships and maintenance (5)
     _f("relations", "relation_list", "Flat explicit graph relations '<registered_type>:<target_page_id>' (deduplicated).", False, True, True, REGISTERED_RELATION_TYPES, None),
     _f("changed_blocks", "str_list", "Added, modified, or removed block IDs (deduplicated; revision=1 lists all).", False, True, True, (), None),
     _f("update_reason", "enum", "Primary reason for this version.", False, False, False, UPDATE_REASONS, None),
-    _f("affected_pages", "str_list", "Page IDs affected by this change.", False, True, False, (), None),
     _f("review_by", "date", "Estimated validity date (YYYY-MM-DD).", False, False, False, (), None),
-    _f("review_basis", "scalar_str", "Basis for review_by validity estimate.", False, False, False, (), None),
+    _f("review_basis", "scalar_str", "Basis for review_by validity estimate and re-verification triggers.", False, False, False, (), None),
     # 6. Strictly 1-level flat core entities (6)
     _f("sources", "entity_list", "At least one citable source {id, kind, ref, locator}.", False, False, False, (), _SOURCES_SCHEMA),
     _f("attachments", "entity_list", "Retained originals {asset_id, media_type, caption}.", False, True, False, (), _ATTACHMENTS_SCHEMA),
@@ -908,16 +893,15 @@ def build_contract_document() -> dict[str, Any]:
             "min_items": 1,
             "examples": ["centos7", "jenkins", "jdk", "rocky-linux-9", "财务报销", "入职流程"],
             "correlation_note": (
-                "Every saved page syncs the dedicated page_tags index. Use find_pages_by_tags to "
-                "find all pages sharing a tag (e.g. jenkins) and co-occurring tags, and call "
-                "list_wiki_tags to reuse existing canonical tags."
+                "Always use plural 'tags'. Every saved page syncs the dedicated page_tags index "
+                "for cross-page lookup (find_pages_by_tags, list_wiki_tags), shared_tag graph "
+                "edges, permission rules, and versioned tag conflict checks on fragment inclusion."
             ),
         },
         "registered_relation_types": list(REGISTERED_RELATION_TYPES),
         "execution_record_source_kinds": sorted(EXECUTION_RECORD_SOURCE_KINDS),
         "citation_syntax": {
             "cited_str_and_list": "<fact text> [^src-id] (or [^s1,s2])",
-            "context_conditions": "<self-evident condition> [^src-id] (e.g. 'centos7 [^s1]', '正式员工 [^s1]')",
             "evidence_backed_unknown": "unknown: <checked material and reason> [^src-id]",
             "anchored_steps": "#<block_id> <purpose> [^src-id]",
             "verification": "[documented|passed|failed] <method> => <expected> [^src-id]",

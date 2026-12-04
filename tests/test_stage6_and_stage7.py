@@ -176,12 +176,12 @@ async def test_fragment_resolution_historical_views_missing_anchors_and_conflict
     guide_v2["change_note"] = "Minor title clarification."
     guide_v2["changed_blocks"] = ["blk-overview"]
 
-    # Source rev2: updates blk-install-cmd text AND changes context_conditions OS to Rocky Linux 10.x (applicability conflict!).
+    # Source rev2: updates blk-install-cmd text AND updates tags to rocky-linux-10 (version tag conflict!).
     source_v2 = copy.deepcopy(source_v1)
     source_v2["revision"] = 2
     source_v2["update_reason"] = "环境变化"
     source_v2["change_note"] = "Updated command for Rocky Linux 10."
-    source_v2["context_conditions"] = ["Rocky Linux 10.x [^src-pdf-p7]"]
+    source_v2["tags"] = ["epel", "rocky-linux-10", "dnf", "infra-linux-base"]
     source_v2["code_blocks"][0]["code"] = "sudo dnf install -y epel-next-release"
     source_v2["changed_blocks"] = ["blk-install-cmd"]
 
@@ -246,10 +246,8 @@ async def test_permission_aware_search_similarity_graph_and_unattended_maintenan
     public_page["title"] = "Fix DNS Resolution Timeout in CoreDNS"
     public_page["page_kind"] = "排障"
     public_page["symptoms"] = [
-        "Pod DNS lookup times out intermittently with SERVFAIL. [^src-pdf-p7]"
-    ]
-    public_page["error_messages"] = [
-        "i/o timeout reading 10.96.0.10:53 [^src-pdf-p7]"
+        "Pod DNS lookup times out intermittently with SERVFAIL. [^src-pdf-p7]",
+        "i/o timeout reading 10.96.0.10:53 [^src-pdf-p7]",
     ]
     public_page["tags"] = ["dns", "coredns"]
     public_page["review_by"] = "2026-01-01"  # Past validity date -> still readable, flagged in health scan!
@@ -438,8 +436,8 @@ async def test_vertical_tag_correlation_jenkins_jdk_centos7_and_permission_filte
             assert related["docker"] == 1
             assert "confidential" not in related
 
-            # 2. Admin HTTP query sees all 3 pages using 'jenkins'.
-            admin_http = (await client.get("/api/v1/tags/pages?tag=jenkins", headers=h_admin)).json()
+            # 2. Admin HTTP query sees all 3 pages using 'jenkins' (plural 'tags' param).
+            admin_http = (await client.get("/api/v1/tags/pages?tags=jenkins", headers=h_admin)).json()
             assert admin_http["count"] == 3
 
             # 3. Multi-tag intersection ('jenkins' AND 'centos7') narrows to page-jenkins-ci.

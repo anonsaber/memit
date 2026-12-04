@@ -26,7 +26,7 @@ def build_fts_row(page: Mapping[str, Any]) -> tuple[str, str, str, str, str, str
     ]
     extra_cited_chunks: list[str] = []
     for spec in FIELD_REGISTRY:
-        if spec.name in {"symptoms", "error_messages"}:
+        if spec.name == "symptoms":
             continue
         if spec.kind == "cited_str":
             extra_cited_chunks.append(str(page.get(spec.name, "")))
@@ -37,11 +37,11 @@ def build_fts_row(page: Mapping[str, Any]) -> tuple[str, str, str, str, str, str
         str(page["page_id"]),
         str(page["title"]),
         str(page["summary"]),
-        str(page["purpose"]),
-        " ".join(str(x) for x in page.get("aliases", [])),
+        "",
+        "",
         " ".join(str(x) for x in page.get("search_phrases", [])),
         " ".join(str(item) for item in page.get("symptoms", [])),
-        " ".join(str(item) for item in page.get("error_messages", [])),
+        "",
         " ".join(str(x) for x in page.get("tags", [])),
         body_text,
     )

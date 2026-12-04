@@ -61,13 +61,13 @@ def _filter_readable_pages(
 
 
 def _extract_field_texts(payload: Mapping[str, Any]) -> dict[str, str]:
-    """Collect weighted searchable text buckets from a flat v1 Wiki version."""
+    """Collect weighted searchable text buckets from a converged 36-field flat v1 Wiki version."""
     symptoms_text = " ".join(str(item) for item in payload.get("symptoms", []))
-    errors_text = " ".join(str(item) for item in payload.get("error_messages", []))
     phrases_text = " ".join(str(item) for item in payload.get("search_phrases", []))
-    aliases_text = " ".join(str(item) for item in payload.get("aliases", []))
     tags_text = " ".join(str(item) for item in payload.get("tags", []))
-    context_text = " ".join(str(item) for item in payload.get("context_conditions", []))
+    prereqs_text = " ".join(str(item) for item in payload.get("prerequisites", []))
+    constraints_text = " ".join(str(item) for item in payload.get("constraints", []))
+    decisions_text = " ".join(str(item) for item in payload.get("decisions", []))
     blocks_text = " ".join(
         str(b.get("text") or b.get("code") or "")
         for b in iter_all_blocks(payload)
@@ -75,28 +75,26 @@ def _extract_field_texts(payload: Mapping[str, Any]) -> dict[str, str]:
     )
     return {
         "title": str(payload.get("title", "")),
-        "search_phrases": phrases_text,
         "symptoms": symptoms_text,
-        "error_messages": errors_text,
-        "aliases": aliases_text,
+        "search_phrases": phrases_text,
         "tags": tags_text,
-        "context_conditions": context_text,
         "summary": str(payload.get("summary", "")),
-        "purpose": str(payload.get("purpose", "")),
+        "prerequisites": prereqs_text,
+        "constraints": constraints_text,
+        "decisions": decisions_text,
         "blocks": blocks_text,
     }
 
 
 _FIELD_WEIGHTS: dict[str, float] = {
-    "error_messages": 4.0,
-    "symptoms": 3.5,
+    "symptoms": 4.0,
     "search_phrases": 3.0,
     "title": 3.0,
-    "aliases": 2.5,
-    "tags": 2.0,
-    "summary": 1.8,
-    "purpose": 1.5,
-    "context_conditions": 1.5,
+    "tags": 2.5,
+    "summary": 2.0,
+    "prerequisites": 1.5,
+    "constraints": 1.5,
+    "decisions": 1.5,
     "blocks": 1.0,
 }
 

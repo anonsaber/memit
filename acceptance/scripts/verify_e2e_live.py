@@ -47,7 +47,7 @@ def _build_page_payload(
     raw_asset_id: str,
     verification_status: str,
 ) -> dict[str, Any]:
-    """Build a complete 51-field Horizontal-Vertical Weaving flat v1 Wiki version citing PDF page 7."""
+    """Build a complete 36-field converged Horizontal-Vertical Weaving flat v1 Wiki version."""
     return {
         "schema_version": 1,
         "page_id": page_id,
@@ -59,59 +59,34 @@ def _build_page_payload(
         "title": f"Rocky Linux 9 EPEL Installation ({page_id})",
         "page_kind": "安装",
         "language": "zh-CN",
-        "purpose": "Record the documented EPEL repository installation steps from vendor manual page 7.",
         "summary": "Install epel-release with dnf on Rocky Linux 9 and check enabled repos via dnf repolist.",
-        "aliases": ["EPEL 9 安装"],
-        "search_phrases": ["Rocky Linux 9 安装 EPEL", "dnf install epel-release"],
-        "projects": ["infra-linux-base"],
+        "search_phrases": ["Rocky Linux 9 安装 EPEL", "EPEL 9 安装", "dnf install epel-release"],
         "categories": ["linux-packaging"],
-        "tags": ["epel", "rocky-linux-9", "dnf"],
+        "tags": ["epel", "rocky-linux-9", "dnf", "infra-linux-base"],
         "applicability_status": "known",
         "applicability_description": "Applies to Rocky Linux 9 hosts with root/sudo dnf access per vendor manual page 7.",
         "applicability_source_ids": ["src-pdf-p7"],
-        "context_conditions": [
-            "Rocky Linux 9 [^src-pdf-p7]",
-        ],
         "symptoms": [],
-        "error_messages": [],
-        "components": [
-            "epel-release package configures the Extra Packages for Enterprise Linux repository. [^src-pdf-p7]"
-        ],
         "prerequisites": [
-            "Target host runs Rocky Linux 9 with dnf available. [^src-pdf-p7]"
-        ],
-        "dependencies": [
-            "dnf package manager [^src-pdf-p7]",
-        ],
-        "required_access": [
-            "sudo or root privileges to run dnf install [^src-pdf-p7]",
+            "Target host runs Rocky Linux 9 with dnf available and sudo/root privileges. [^src-pdf-p7]"
         ],
         "steps": [
             "#blk-install-cmd Install the epel-release package using dnf. [^src-pdf-p7]",
         ],
-        "configuration": [],
         "verification": [
             f"[{verification_status}] Run `dnf repolist` to confirm epel appears in enabled repositories. => The epel repository is listed as enabled. [^src-pdf-p7]",
         ],
-        "rollback": [],
-        "failure_modes": [],
         "constraints": [],
+        "decisions": [],
         "claims": [
             "[引文] #blk-quote #blk-install-cmd Vendor manual page 7 documents installing epel-release with `sudo dnf install -y epel-release`. [^src-pdf-p7]",
         ],
-        "decisions": [],
-        "alternatives": [],
         "conflicts": [],
-        "open_questions": [],
-        "review_triggers": [
-            "Rocky Linux 9 reaches end of active support or EPEL package name changes. [^src-pdf-p7]",
-        ],
         "relations": [],
         "changed_blocks": ["blk-quote", "blk-install-cmd", "blk-pdf-asset"],
         "update_reason": "建页",
-        "affected_pages": [],
         "review_by": "2027-06-04",
-        "review_basis": "Rocky Linux 9 minor releases occur approximately every 6 months.",
+        "review_basis": "Rocky Linux 9 minor releases occur approximately every 6 months; re-check if EOL or EPEL changes.",
         "sources": [
             {
                 "id": "src-pdf-p7",
