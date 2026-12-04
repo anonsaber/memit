@@ -1,0 +1,26 @@
+// [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
+// [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The MCP implementation prioritizes Python Workers and the official Python SDK. The LLM endpoint and model are configurable through an OpenAI-compatible interface. Redis and an external executor remain conditional choices.
+{
+  "name": "memit",
+  "main": "src/entry.py",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["python_workers"],
+  "workers_dev": true,
+  "env": {
+    "local": {
+      "d1_databases": [
+        {
+          "binding": "WIKI_DB",
+          "database_name": "memit-wiki-dev",
+          "database_id": "00000000-0000-0000-0000-000000000000"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "WIKI_BLOBS",
+          "bucket_name": "memit-wiki-blobs-dev"
+        }
+      ]
+    }
+  }
+}

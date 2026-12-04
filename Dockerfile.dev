@@ -1,0 +1,26 @@
+# [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
+FROM repo-home.motofans.club/dockerhub/node:22-bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    UV_INSTALL_DIR=/usr/local/bin \
+    UV_PROJECT_ENVIRONMENT=/opt/memit-venv \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    PATH="/opt/memit-venv/bin:/usr/local/bin:${PATH}"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+
+RUN uv python install 3.12 3.13 && npm install -g wrangler
+
+WORKDIR /workspace
+
+COPY pyproject.toml /workspace/
+RUN uv sync --python 3.12 --group dev
+
+CMD ["bash"]

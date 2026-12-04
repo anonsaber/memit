@@ -1,0 +1,86 @@
+# [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
+name: Deploy Worker
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - "src/**"
+      - "scripts/write_build_info.py"
+      - "pyproject.toml"
+      - "pylock.toml"
+      - "wrangler.jsonc"
+      - "tests/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --python 3.12 --group dev
+
+      - name: Lint and type-check
+        run: |
+          uv run ruff check src tests acceptance scripts/write_build_info.py
+          uv run mypy src
+
+      - name: Run unit tests
+        run: uv run pytest -v
+
+      - name: Sync Pyodide Worker packages
+        run: uv run pywrangler sync
+
+      - name: Embed Git commit metadata
+        run: uv run python scripts/write_build_info.py
+
+      - name: Deploy to Cloudflare
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "4d7044fcae9d5479228973392f9db974"
+          wranglerVersion: "4.171.0"
+
+      - name: Verify deployed commit on GET /
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.request
+
+          url = os.environ["DEPLOY_URL"].rstrip("/") + "/"
+          expected = os.environ["EXPECTED_SHA"]
+          last_err = None
+          for attempt in range(1, 7):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as resp:
+                      body = json.loads(resp.read().decode("utf-8"))
+                  actual = body.get("build", {}).get("commit_sha")
+                  print(f"[verify] attempt={attempt} url={url} body={json.dumps(body, ensure_ascii=False)}")
+                  if actual == expected:
+                      print(f"[verify] PASS: live Worker serves commit {actual}")
+                      sys.exit(0)
+                  last_err = f"commit mismatch: expected={expected}, actual={actual}"
+              except Exception as exc:
+                  last_err = str(exc)
+              time.sleep(3)
+          print(f"[verify] FAIL: {last_err}", file=sys.stderr)
+          sys.exit(1)
+          PY

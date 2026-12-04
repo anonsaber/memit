@@ -1,0 +1,307 @@
+"""Decoupled extensible authorization engine with independent actions and CIDR rules.
+
+# [PLANS]: 3. Implement decoupled identity and authorization, including public-read defaults, explicit restrictions, page/user/IP conditions and separate operations.
+# [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Literal, Protocol
+
+from wiki.auth.identity import ANONYMOUS_PRINCIPAL, Principal, normalize_ip
+
+
+class Action(StrEnum):
+    """Independently enforceable Wiki operations.
+
+    Write does not grant create or modify; lock does not grant unlock.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+
+    READ = "read"
+    WRITE = "write"
+    MODIFY = "modify"
+    DELETE = "delete"
+    CREATE = "create"
+    LOCK = "lock"
+    UNLOCK = "unlock"
+    MANAGE_PERMISSIONS = "manage_permissions"
+
+
+RuleEffect = Literal["allow", "deny", "restrict_read"]
+
+
+@dataclass(frozen=True)
+class AccessRule:
+    """Conditional authorization rule where every non-empty constraint must match.
+
+    - effect='allow': explicitly permits the listed actions when all conditions match.
+    - effect='deny': explicitly denies the listed actions when all conditions match.
+    - effect='restrict_read': marks matching pages as read-restricted (overriding public-read
+      default) so only callers matching an explicit 'allow' rule for Action.READ may read.
+    """
+
+    rule_id: str
+    effect: RuleEffect
+    actions: frozenset[Action]
+    page_ids: frozenset[str]
+    categories: frozenset[str]
+    tags: frozenset[str]
+    actor_ids: frozenset[str]
+    roles: frozenset[str]
+    cidrs: tuple[str, ...]
+    require_authenticated: bool
+
+
+@dataclass(frozen=True)
+class PageAccessContext:
+    """Resource metadata evaluated by authorization rules."""
+
+    page_id: str
+    policy_ref: str
+    categories: frozenset[str]
+    tags: frozenset[str]
+    read_restricted: bool
+
+
+@dataclass(frozen=True)
+class AuthorizationDecision:
+    """Auditable authorization outcome with matched rule IDs and reason."""
+
+    allowed: bool
+    action: Action
+    reason: str
+    matched_rule_ids: tuple[str, ...]
+
+
+class Authorizer(Protocol):
+    """Replaceable authorization engine protocol decoupled from HTTP/MCP layers."""
+
+    def authorize(
+        self,
+        principal: Principal,
+        action: Action,
+        resource: PageAccessContext,
+        source_ip: str | None,
+    ) -> AuthorizationDecision:
+        """Evaluate whether principal may perform action on resource from source_ip."""
+        ...
+
+
+def parse_cidr_network(
+    raw_cidr: str,
+) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """Parse a strict IP or CIDR string (e.g. '203.0.113.8' or '203.0.113.0/24')."""
+    candidate = raw_cidr.strip()
+    if "/" not in candidate:
+        addr = ipaddress.ip_address(candidate)
+        prefix = 32 if isinstance(addr, ipaddress.IPv4Address) else 128
+        return ipaddress.ip_network(f"{addr}/{prefix}", strict=True)
+    return ipaddress.ip_network(candidate, strict=False)
+
+
+def _ip_matches_cidrs(source_ip: str | None, cidrs: Sequence[str]) -> bool:
+    """Return True when source_ip falls within at least one configured IP/CIDR entry."""
+    if not cidrs:
+        return True
+    normalized = normalize_ip(source_ip)
+    if normalized is None:
+        return False
+    ip_obj = ipaddress.ip_address(normalized)
+    for cidr in cidrs:
+        network = parse_cidr_network(cidr)
+        if ip_obj.version == network.version and ip_obj in network:
+            return True
+    return False
+
+
+def _rule_matches_resource(rule: AccessRule, resource: PageAccessContext) -> bool:
+    """Check whether all resource-level conditions on a rule match the target page."""
+    if rule.page_ids and resource.page_id not in rule.page_ids:
+        return False
+    if rule.categories and not (rule.categories & resource.categories):
+        return False
+    return not (rule.tags and not (rule.tags & resource.tags))
+
+
+def _rule_matches_request(
+    rule: AccessRule,
+    principal: Principal,
+    action: Action,
+    resource: PageAccessContext,
+    source_ip: str | None,
+) -> bool:
+    """Return True only when EVERY specified condition in the rule matches."""
+    if action not in rule.actions:
+        return False
+    if not _rule_matches_resource(rule, resource):
+        return False
+    if rule.require_authenticated and not principal.authenticated:
+        return False
+    if rule.actor_ids and (
+        not principal.authenticated or principal.actor_id not in rule.actor_ids
+    ):
+        return False
+    if rule.roles and not (rule.roles & principal.roles):
+        return False
+    return _ip_matches_cidrs(source_ip, rule.cidrs)
+
+
+def is_page_read_restricted(
+    resource: PageAccessContext,
+    rules: Sequence[AccessRule],
+) -> bool:
+    """Return True if the page itself or any restrict_read rule restricts public reading."""
+    if resource.read_restricted:
+        return True
+    return any(
+        rule.effect == "restrict_read" and _rule_matches_resource(rule, resource)
+        for rule in rules
+    )
+
+
+def evaluate_access(
+    rules: Sequence[AccessRule],
+    principal: Principal,
+    action: Action,
+    resource: PageAccessContext,
+    source_ip: str | None,
+) -> AuthorizationDecision:
+    """Pure authorization evaluation enforcing independent actions and public-read defaults.
+
+    # [PLANS]: 3. Implement decoupled identity and authorization, including public-read defaults, explicit restrictions, page/user/IP conditions and separate operations.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    deny_matches = tuple(
+        rule.rule_id
+        for rule in rules
+        if rule.effect == "deny"
+        and _rule_matches_request(rule, principal, action, resource, source_ip)
+    )
+    if deny_matches:
+        return AuthorizationDecision(
+            allowed=False,
+            action=action,
+            reason=f"Explicitly denied by rule(s): {', '.join(deny_matches)}.",
+            matched_rule_ids=deny_matches,
+        )
+
+    allow_matches = tuple(
+        rule.rule_id
+        for rule in rules
+        if rule.effect == "allow"
+        and _rule_matches_request(rule, principal, action, resource, source_ip)
+    )
+    if allow_matches:
+        return AuthorizationDecision(
+            allowed=True,
+            action=action,
+            reason=f"Permitted by rule(s): {', '.join(allow_matches)}.",
+            matched_rule_ids=allow_matches,
+        )
+
+    # Unrestricted pages are publicly readable by default, including for anonymous users.
+    if action is Action.READ:
+        if not is_page_read_restricted(resource, rules):
+            return AuthorizationDecision(
+                allowed=True,
+                action=action,
+                reason="Publicly readable by default (no applicable read restriction).",
+                matched_rule_ids=(),
+            )
+        restrict_ids = tuple(
+            rule.rule_id
+            for rule in rules
+            if rule.effect == "restrict_read" and _rule_matches_resource(rule, resource)
+        )
+        return AuthorizationDecision(
+            allowed=False,
+            action=action,
+            reason="Page read access is restricted and no allow rule matched.",
+            matched_rule_ids=restrict_ids,
+        )
+
+    return AuthorizationDecision(
+        allowed=False,
+        action=action,
+        reason=f"No rule permits action {action.value!r} for this caller, resource, and source IP.",
+        matched_rule_ids=(),
+    )
+
+
+def resolve_page_policy_state(
+    existing_policy_ref: str | None,
+    existing_read_restricted: bool | None,
+    requested_policy_ref: str | None,
+    requested_read_restricted: bool | None,
+    default_policy_ref: str,
+) -> tuple[str, bool]:
+    """Preserve existing page read restrictions when an update omits permission changes.
+
+    New pages default to publicly readable (read_restricted=False) unless explicitly restricted.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    if existing_policy_ref is not None:
+        effective_ref = (
+            requested_policy_ref if requested_policy_ref is not None else existing_policy_ref
+        )
+        effective_restricted = (
+            requested_read_restricted
+            if requested_read_restricted is not None
+            else bool(existing_read_restricted)
+        )
+        return effective_ref, effective_restricted
+
+    effective_ref = requested_policy_ref if requested_policy_ref is not None else default_policy_ref
+    effective_restricted = (
+        requested_read_restricted if requested_read_restricted is not None else False
+    )
+    return effective_ref, effective_restricted
+
+
+def visibility_changed_by_metadata(
+    before: PageAccessContext,
+    after: PageAccessContext,
+    rules: Sequence[AccessRule],
+    probe_principals: Iterable[Principal],
+    probe_ips: Iterable[str | None],
+) -> bool:
+    """Detect whether tag/category/policy metadata changes alter read visibility.
+
+    Automated tag, category, and graph updates that change read visibility require
+    Action.MANAGE_PERMISSIONS so ordinary maintenance agents cannot expose restricted material.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    if is_page_read_restricted(before, rules) != is_page_read_restricted(after, rules):
+        return True
+
+    principals = (ANONYMOUS_PRINCIPAL, *probe_principals)
+    ips = (None, *probe_ips)
+    for principal in principals:
+        for ip in ips:
+            before_decision = evaluate_access(rules, principal, Action.READ, before, ip)
+            after_decision = evaluate_access(rules, principal, Action.READ, after, ip)
+            if before_decision.allowed != after_decision.allowed:
+                return True
+    return False
+
+
+class PolicyEngine:
+    """Default rule-based Authorizer backed by a sequence or callable rule provider."""
+
+    def __init__(self, rules: Sequence[AccessRule]) -> None:
+        self._rules = tuple(rules)
+
+    def authorize(
+        self,
+        principal: Principal,
+        action: Action,
+        resource: PageAccessContext,
+        source_ip: str | None,
+    ) -> AuthorizationDecision:
+        """Evaluate access against the configured rules."""
+        return evaluate_access(self._rules, principal, action, resource, source_ip)
