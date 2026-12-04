@@ -45,6 +45,8 @@ from wiki.email_ingest import (
 from wiki.maintenance import inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
+    analyze_page_impact,
+    find_pages_by_source,
     find_pages_by_tags,
     find_similar_wiki_pages,
     list_wiki_tags,
@@ -54,6 +56,7 @@ from wiki.search_graph import (
 from wiki.storage import EmailAssetStore, QueryStore, WikiStorage
 from wiki.submission import (
     delete_wiki_page,
+    diff_wiki_revisions,
     list_wiki_revisions,
     lock_wiki_page,
     read_wiki_page,
@@ -240,10 +243,27 @@ def build_wiki_tools(
     async def read_wiki_page_handler(
         page_id: str,
         revision: int | None = None,
+        fields: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Read latest or historical Wiki version with read authorization checks."""
+        """Read latest or historical Wiki version with optional flat top-level field projection."""
         sec = get_current_security_state()
-        result = await read_wiki_page(storage, sec.principal, sec.source_ip, page_id, revision)
+        result = await read_wiki_page(
+            storage, sec.principal, sec.source_ip, page_id, revision, fields=fields
+        )
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def diff_wiki_revisions_handler(
+        page_id: str,
+        from_revision: int,
+        to_revision: int,
+    ) -> dict[str, Any]:
+        """Compute flat top-level field, tag, and block diffs between two revisions of a page."""
+        sec = get_current_security_state()
+        result = await diff_wiki_revisions(
+            storage, sec.principal, sec.source_ip, page_id, from_revision, to_revision
+        )
         if not result.ok:
             raise ToolError(f"{result.status}: {result.message}")
         return result.to_dict()
@@ -402,8 +422,9 @@ def build_wiki_tools(
         asset_id: str,
         citing_page_id: str | None = None,
         locator: str | None = None,
+        extract_page: bool = False,
     ) -> dict[str, Any]:
-        """Retrieve a retained original email or PDF attachment with read authorization."""
+        """Retrieve a retained original email or PDF attachment (optionally extracting cited PDF page)."""
         sec = get_current_security_state()
         result = await retrieve_original_asset_authorized(
             storage=storage,
@@ -414,6 +435,7 @@ def build_wiki_tools(
             asset_id=asset_id,
             citing_page_id=citing_page_id,
             locator=locator,
+            extract_page=extract_page,
         )
         if not result.ok:
             raise ToolError(f"{result.status}: {result.message}")
@@ -460,6 +482,27 @@ def build_wiki_tools(
         return await list_wiki_tags(
             storage, query_store, sec.principal, sec.source_ip, prefix, limit
         )
+
+    async def find_pages_by_source_handler(
+        source_ref: str,
+        locator_prefix: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Reverse-lookup all readable pages citing a given source_ref (PDF asset_id, URL, etc.)."""
+        sec = get_current_security_state()
+        return await find_pages_by_source(
+            storage, query_store, sec.principal, sec.source_ip, source_ref, locator_prefix, limit
+        )
+
+    async def analyze_page_impact_handler(page_id: str) -> dict[str, Any]:
+        """Analyze 4-dimensional cross-page impact (inclusions, relations, tags, sources) for a page."""
+        sec = get_current_security_state()
+        impact = await analyze_page_impact(
+            storage, query_store, sec.principal, sec.source_ip, page_id
+        )
+        if impact is None:
+            raise ToolError(f"not_found: Page {page_id!r} not found or not readable.")
+        return impact
 
     async def get_wiki_graph_handler(
         root_page_id: str | None = None,
@@ -538,8 +581,18 @@ def build_wiki_tools(
             name="read_wiki_page",
             title="Read Wiki Version",
             description=(
-                "Read the latest or specific historical revision of a Wiki page, enforcing read "
-                "permissions, resolving stable fragment references, and presenting review_by."
+                "Read the latest or specific historical revision of a Wiki page, supporting flat "
+                "top-level field projection (fields=['title','summary','tags','review_by']) to save "
+                "context tokens while enforcing read permissions and resolving fragment references."
+            ),
+        ),
+        Tool.from_function(
+            diff_wiki_revisions_handler,
+            name="diff_wiki_revisions",
+            title="Diff Two Wiki Revisions",
+            description=(
+                "Return flat top-level field changes, added/removed tags, and added/modified/removed "
+                "block IDs between two revisions of a readable Wiki page."
             ),
         ),
         Tool.from_function(
@@ -583,6 +636,24 @@ def build_wiki_tools(
             description=(
                 "List canonical tags and usage counts across readable pages so agents can discover "
                 "and reuse existing tags before inventing new ones."
+            ),
+        ),
+        Tool.from_function(
+            find_pages_by_source_handler,
+            name="find_pages_by_source",
+            title="Reverse-Lookup Pages by Source Reference",
+            description=(
+                "Find every readable Wiki page citing a given source_ref (PDF asset_id, URL, etc.) "
+                "and optional locator_prefix (e.g. 'page 7') via the indexed page_sources table."
+            ),
+        ),
+        Tool.from_function(
+            analyze_page_impact_handler,
+            name="analyze_page_impact",
+            title="Analyze Cross-Page Change Impact",
+            description=(
+                "Given a page_id, report all impacted readable pages across four dimensions: "
+                "citing inclusion_blocks, inbound relations, shared tags, and shared sources."
             ),
         ),
         Tool.from_function(

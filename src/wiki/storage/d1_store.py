@@ -256,6 +256,27 @@ class D1WikiStorage:
             )
 
         statements.append(
+            self._db.prepare("DELETE FROM page_sources WHERE page_id = ?").bind(page_id)
+        )
+        for src in page.get("sources", []):
+            statements.append(
+                self._db.prepare(
+                    """
+                    INSERT OR REPLACE INTO page_sources (
+                        page_id, source_id, source_kind, source_ref, source_locator, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """
+                ).bind(
+                    page_id,
+                    str(src["id"]),
+                    str(src["kind"]),
+                    str(src["ref"]),
+                    str(src["locator"]),
+                    saved_at,
+                )
+            )
+
+        statements.append(
             self._db.prepare("DELETE FROM pages_fts WHERE page_id = ?").bind(page_id)
         )
         statements.append(
@@ -303,6 +324,7 @@ class D1WikiStorage:
         changed = _extract_changes(res) == 1
         if changed:
             await self._db.prepare("DELETE FROM page_tags WHERE page_id = ?").bind(page_id).run()
+            await self._db.prepare("DELETE FROM page_sources WHERE page_id = ?").bind(page_id).run()
             await self._db.prepare("DELETE FROM pages_fts WHERE page_id = ?").bind(page_id).run()
         return changed
 

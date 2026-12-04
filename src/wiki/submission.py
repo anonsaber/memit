@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -21,7 +22,14 @@ from wiki.auth import (
     resolve_page_policy_state,
     visibility_changed_by_metadata,
 )
-from wiki.contract import extract_all_block_ids, validate_page, validate_page_transition
+from wiki.contract import (
+    BLOCK_ARRAY_KINDS,
+    FIELD_SPECS_BY_NAME,
+    extract_all_block_ids,
+    iter_all_blocks,
+    validate_page,
+    validate_page_transition,
+)
 from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
 from wiki.storage import ReviewLogEntry, StoredPageState, VersionConflictError, WikiStorage
@@ -554,8 +562,24 @@ async def read_wiki_page(
     source_ip: str | None,
     page_id: str,
     revision: int | None,
+    fields: Sequence[str] | None = None,
 ) -> OperationResult:
-    """Read the latest or historical Wiki version while enforcing Action.READ."""
+    """Read the latest or historical Wiki version with optional flat top-level field projection."""
+    selected_fields: list[str] | None = None
+    if fields is not None:
+        cleaned = list(dict.fromkeys(str(f).strip() for f in fields if str(f).strip()))
+        if cleaned:
+            invalid = sorted(f for f in cleaned if f not in FIELD_SPECS_BY_NAME)
+            if invalid:
+                return OperationResult(
+                    False,
+                    "validation_failed",
+                    422,
+                    f"Unknown projection field(s): {invalid}.",
+                    {"invalid_fields": invalid},
+                )
+            selected_fields = cleaned
+
     state = await storage.get_page_state(page_id)
     if state is None or state.deleted_at is not None:
         return OperationResult(False, "not_found", 404, f"Page {page_id!r} not found.", {})
@@ -577,15 +601,27 @@ async def read_wiki_page(
         )
 
     is_historical_view = revision is not None and target_revision < state.current_revision
-    resolved_inclusions = await resolve_page_inclusions(
-        storage=storage,
-        rules=rules,
-        principal=principal,
-        source_ip=source_ip,
-        page=payload,
-        is_historical_view=is_historical_view,
+    should_resolve_inclusions = (
+        selected_fields is None or "inclusion_blocks" in selected_fields
+    )
+    resolved_inclusions = (
+        await resolve_page_inclusions(
+            storage=storage,
+            rules=rules,
+            principal=principal,
+            source_ip=source_ip,
+            page=payload,
+            is_historical_view=is_historical_view,
+        )
+        if should_resolve_inclusions
+        else []
     )
     today = datetime.now(UTC).strftime("%Y-%m-%d")
+    projected_page = (
+        {k: payload[k] for k in selected_fields if k in payload}
+        if selected_fields is not None
+        else payload
+    )
 
     return OperationResult(
         ok=True,
@@ -593,7 +629,8 @@ async def read_wiki_page(
         http_status=200,
         message=f"Loaded {page_id} revision {target_revision}.",
         data={
-            "page": payload,
+            "page": projected_page,
+            "projected_fields": selected_fields,
             "current_revision": state.current_revision,
             "requested_revision": target_revision,
             "is_historical_view": is_historical_view,
@@ -602,6 +639,83 @@ async def read_wiki_page(
             "read_restricted": state.read_restricted,
             "locked_by": state.locked_by,
             "resolved_inclusions": resolved_inclusions,
+        },
+    )
+
+
+async def diff_wiki_revisions(
+    storage: WikiStorage,
+    principal: Principal,
+    source_ip: str | None,
+    page_id: str,
+    from_revision: int,
+    to_revision: int,
+) -> OperationResult:
+    """Compute a flat top-level field, tag, and block-ID diff between two revisions of a page.
+
+    # [ACCEPTANCE]: 5. Every formal update retains a version with its rationale. Stable fragment references resolve appropriately after source changes. Historical views preserve the referenced historical source version. Missing anchors or applicability conflicts are reported.
+    """
+    state = await storage.get_page_state(page_id)
+    if state is None or state.deleted_at is not None:
+        return OperationResult(False, "not_found", 404, f"Page {page_id!r} not found.", {})
+
+    rules = await storage.list_access_rules()
+    decision = evaluate_access(rules, principal, Action.READ, _context_from_state(state), source_ip)
+    if not decision.allowed:
+        return OperationResult(False, "forbidden", 403, f"Forbidden: {decision.reason}", {})
+
+    rev_a = await storage.get_revision(page_id, from_revision)
+    rev_b = await storage.get_revision(page_id, to_revision)
+    if rev_a is None or rev_b is None:
+        missing = from_revision if rev_a is None else to_revision
+        return OperationResult(
+            False,
+            "not_found",
+            404,
+            f"Revision {missing} for page {page_id!r} not found.",
+            {},
+        )
+
+    block_array_names = {name for name, _ in BLOCK_ARRAY_KINDS}
+    changed_fields = sorted(
+        key for key in (set(rev_a) | set(rev_b)) if rev_a.get(key) != rev_b.get(key)
+    )
+    field_diffs = {
+        key: {"before": rev_a.get(key), "after": rev_b.get(key)}
+        for key in changed_fields
+        if key not in block_array_names
+    }
+
+    tags_a = {str(t) for t in rev_a.get("tags", [])}
+    tags_b = {str(t) for t in rev_b.get("tags", [])}
+
+    blocks_a = {str(b["id"]): b for b in iter_all_blocks(rev_a)}
+    blocks_b = {str(b["id"]): b for b in iter_all_blocks(rev_b)}
+    added_blocks = sorted(set(blocks_b) - set(blocks_a))
+    removed_blocks = sorted(set(blocks_a) - set(blocks_b))
+    modified_blocks = sorted(
+        bid for bid in (set(blocks_a) & set(blocks_b)) if blocks_a[bid] != blocks_b[bid]
+    )
+
+    return OperationResult(
+        ok=True,
+        status="ok",
+        http_status=200,
+        message=f"Diffed {page_id} from revision {from_revision} to {to_revision}.",
+        data={
+            "page_id": page_id,
+            "from_revision": from_revision,
+            "to_revision": to_revision,
+            "from_change_note": rev_a.get("change_note"),
+            "to_change_note": rev_b.get("change_note"),
+            "to_update_reason": rev_b.get("update_reason"),
+            "changed_fields": changed_fields,
+            "added_tags": sorted(tags_b - tags_a),
+            "removed_tags": sorted(tags_a - tags_b),
+            "added_blocks": added_blocks,
+            "modified_blocks": modified_blocks,
+            "removed_blocks": removed_blocks,
+            "field_diffs": field_diffs,
         },
     )
 

@@ -237,6 +237,24 @@ class SqliteWikiStorage:
                         (page_id, str(tag), saved_at),
                     )
 
+                self._conn.execute("DELETE FROM page_sources WHERE page_id = ?", (page_id,))
+                for src in page.get("sources", []):
+                    self._conn.execute(
+                        """
+                        INSERT OR REPLACE INTO page_sources (
+                            page_id, source_id, source_kind, source_ref, source_locator, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            page_id,
+                            str(src["id"]),
+                            str(src["kind"]),
+                            str(src["ref"]),
+                            str(src["locator"]),
+                            saved_at,
+                        ),
+                    )
+
                 self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
                 self._conn.execute(
                     """
@@ -288,6 +306,7 @@ class SqliteWikiStorage:
             )
             if cursor.rowcount == 1:
                 self._conn.execute("DELETE FROM page_tags WHERE page_id = ?", (page_id,))
+                self._conn.execute("DELETE FROM page_sources WHERE page_id = ?", (page_id,))
                 self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
         return cursor.rowcount == 1
 

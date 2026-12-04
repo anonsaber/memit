@@ -17,7 +17,7 @@ Memit is designed for AI agents and both technical and non-technical knowledge w
 ## Endpoints and Versioning
 
 - **External MCP (Streamable HTTP, auto-latest)**: `POST /mcp` — stable unversioned entrypoint that always serves and auto-advertises the latest active API version, `schema_version`, dynamic `field_count`, and full contract during `initialize`, `tools/list`, and `get_wiki_contract`.
-- **Internal HTTP API (explicitly versioned)**: `/api/v1/*` (including `GET /api/v1/tags` and `GET /api/v1/tags/pages?tags=jenkins,jdk&match=all`).
+- **Internal HTTP API (explicitly versioned)**: `/api/v1/*` (including `GET /api/v1/pages/{page_id}?fields=...`, `GET /api/v1/pages/{page_id}/diff?from=1&to=2`, `GET /api/v1/pages/{page_id}/impact`, `GET /api/v1/tags`, `GET /api/v1/tags/pages?tags=jenkins,jdk&match=all`, `GET /api/v1/sources/pages?ref=...&locator=...`, and `GET /api/v1/assets/{asset_id}?page_id=...&locator=page+7&extract_page=true`).
 - **Versioned Health Probe**: `GET /v1/health`.
 - **Root Discovery Metadata**: `GET /` (exposes `api_version`, `schema_version`, `field_count`, deployed `build` commit metadata, and all endpoints).
 - Every HTTP response carries `X-Memit-API-Version: v1` and `X-Memit-Schema-Version: 1`.

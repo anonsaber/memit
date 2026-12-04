@@ -16,6 +16,7 @@ from typing import Any
 
 from wiki.auth import Action, PageAccessContext, Principal, evaluate_access
 from wiki.blobs import BlobStore
+from wiki.pdf_extract import extract_pdf_pages
 from wiki.review import ContentReviewer
 from wiki.storage import (
     EmailAssetStore,
@@ -569,8 +570,9 @@ async def retrieve_original_asset_authorized(
     asset_id: str,
     citing_page_id: str | None,
     locator: str | None,
+    extract_page: bool = False,
 ) -> OperationResult:
-    """Retrieve a retained original asset after enforcing read permissions.
+    """Retrieve a retained original asset (or single extracted PDF page) with read permissions.
 
     # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
     """
@@ -606,6 +608,58 @@ async def retrieve_original_asset_authorized(
             False, "not_found", 404, f"Blob payload for asset {asset_id!r} not found.", {}
         )
 
+    if extract_page:
+        if asset.media_type != "application/pdf":
+            return OperationResult(
+                False,
+                "pdf_extract_failed",
+                422,
+                f"Page extraction requires application/pdf, got {asset.media_type!r}.",
+                {},
+            )
+        if not locator:
+            return OperationResult(
+                False,
+                "pdf_extract_failed",
+                422,
+                "locator (e.g. 'page 7' or '第7页') is required when extract_page=True.",
+                {},
+            )
+        try:
+            extracted = extract_pdf_pages(blob.data, locator)
+        except Exception as exc:  # noqa: BLE001
+            return OperationResult(
+                False,
+                "pdf_extract_failed",
+                422,
+                f"Failed to extract PDF page(s) for locator {locator!r}: {exc}",
+                {},
+            )
+        return OperationResult(
+            ok=True,
+            status="ok",
+            http_status=200,
+            message=(
+                f"Extracted page(s) {extracted.start_page}-{extracted.end_page} "
+                f"of {extracted.total_pages} from PDF asset {asset_id!r}."
+            ),
+            data={
+                "asset_id": asset.asset_id,
+                "filename": asset.filename,
+                "media_type": asset.media_type,
+                "extracted": True,
+                "extracted_pages": list(range(extracted.start_page, extracted.end_page + 1)),
+                "original_page_count": extracted.total_pages,
+                "extracted_text": extracted.extracted_text,
+                "sha256": _sha256_hex(extracted.extracted_pdf_bytes),
+                "original_sha256": asset.sha256,
+                "size_bytes": len(extracted.extracted_pdf_bytes),
+                "original_size_bytes": asset.size_bytes,
+                "locator": locator,
+                "content_base64": base64.b64encode(extracted.extracted_pdf_bytes).decode("ascii"),
+            },
+        )
+
     return OperationResult(
         ok=True,
         status="ok",
@@ -615,6 +669,7 @@ async def retrieve_original_asset_authorized(
             "asset_id": asset.asset_id,
             "filename": asset.filename,
             "media_type": asset.media_type,
+            "extracted": False,
             "sha256": asset.sha256,
             "size_bytes": asset.size_bytes,
             "locator": locator or "全文",

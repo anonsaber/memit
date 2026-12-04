@@ -9,9 +9,8 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any, Literal
-
-from jsonschema import Draft202012Validator, FormatChecker
 
 Schema = dict[str, Any]
 ValidationIssue = dict[str, str]
@@ -107,7 +106,6 @@ _PLACEHOLDER_TOKENS: frozenset[str] = frozenset(
     }
 )
 
-_CITED_TAIL_RE = re.compile(r"^(?P<body>.+?)\s*\[\^(?P<refs>[^\]]+)\]\s*$", re.DOTALL)
 _ANCHOR_PREFIX_RE = re.compile(r"^#(?P<block_id>[A-Za-z0-9_.:-]+)\s+(?P<rest>.+)$", re.DOTALL)
 _BRACKET_PREFIX_RE = re.compile(r"^\[(?P<tag>[^\]]+)\]\s+(?P<rest>.+)$", re.DOTALL)
 _UNKNOWN_PREFIX_RE = re.compile(r"^unknown\s*:\s*(?P<detail>.+)$", re.IGNORECASE | re.DOTALL)
@@ -341,12 +339,200 @@ EMPTY_ALLOWED_ARRAY_FIELDS: tuple[str, ...] = tuple(
     }
 )
 
-validator = Draft202012Validator(PAGE_SCHEMA, format_checker=FormatChecker())
+_ENTITY_SCHEMAS: dict[str, tuple[int, dict[str, str]]] = {
+    "sources": (1, {"id": "str", "kind": "source_kind", "ref": "str", "locator": "str"}),
+    "attachments": (0, {"asset_id": "str", "media_type": "str", "caption": "str"}),
+    "text_blocks": (
+        0,
+        {"id": "str", "position": "pos_int", "role": "block_role", "text": "str", "source_ids": "refs"},
+    ),
+    "code_blocks": (
+        0,
+        {"id": "str", "position": "pos_int", "language": "str", "code": "str", "source_ids": "refs"},
+    ),
+    "asset_blocks": (
+        0,
+        {"id": "str", "position": "pos_int", "asset_id": "str", "source_ids": "refs"},
+    ),
+    "inclusion_blocks": (
+        0,
+        {
+            "id": "str",
+            "position": "pos_int",
+            "target_page_id": "str",
+            "target_block_id": "str",
+            "target_revision": "pos_int",
+            "source_ids": "refs",
+        },
+    ),
+}
+_SOURCE_KINDS_SET: frozenset[str] = frozenset(SOURCE_KINDS)
+_BLOCK_ROLES_SET: frozenset[str] = frozenset(BLOCK_ROLES)
+
+
+def _is_non_blank_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_pos_int(value: Any) -> bool:
+    return type(value) is int and value >= 1
+
+
+def _is_valid_timestamp(value: Any) -> bool:
+    if not isinstance(value, str) or not (value.endswith("Z") or value.endswith("+00:00")):
+        return False
+    try:
+        datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_valid_date(value: Any) -> bool:
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        date.fromisoformat(value)
+        return True
+    except ValueError:
+        return False
+
+
+def _validate_entity_list(
+    field_name: str,
+    val: Any,
+    issues: list[ValidationIssue],
+) -> None:
+    """Fast O(N) structural validator for strictly 1-level flat entity arrays."""
+    min_items, expected_props = _ENTITY_SCHEMAS[field_name]
+    if not isinstance(val, list):
+        issues.append(_issue(f"$.{field_name}", f"Expected array for $.{field_name}."))
+        return
+    if len(val) < min_items:
+        issues.append(_issue(f"$.{field_name}", f"$.{field_name} must contain at least {min_items} item(s)."))
+        return
+    expected_keys = set(expected_props)
+    for idx, item in enumerate(val):
+        base_path = f"$.{field_name}[{idx}]"
+        if not isinstance(item, dict):
+            issues.append(_issue(base_path, "Entity item must be an object."))
+            continue
+        item_keys = set(item)
+        for missing in sorted(expected_keys - item_keys):
+            issues.append(_issue(base_path, f"{missing!r} is a required property."))
+        for extra in sorted(item_keys - expected_keys):
+            issues.append(_issue(base_path, f"Additional properties are not allowed ({extra!r} was unexpected)."))
+        for prop, prop_kind in expected_props.items():
+            if prop not in item:
+                continue
+            pv = item[prop]
+            ppath = f"{base_path}.{prop}"
+            if prop_kind == "str":
+                if not _is_non_blank_str(pv):
+                    issues.append(_issue(ppath, f"Expected non-blank string at {ppath}."))
+            elif prop_kind == "pos_int":
+                if not _is_pos_int(pv):
+                    issues.append(_issue(ppath, f"Expected positive integer at {ppath}."))
+            elif prop_kind == "source_kind":
+                if not isinstance(pv, str) or pv not in _SOURCE_KINDS_SET:
+                    issues.append(_issue(ppath, f"Invalid source kind {pv!r}; expected one of {list(SOURCE_KINDS)}."))
+            elif prop_kind == "block_role":
+                if not isinstance(pv, str) or pv not in _BLOCK_ROLES_SET:
+                    issues.append(_issue(ppath, f"Invalid block role {pv!r}; expected one of {list(BLOCK_ROLES)}."))
+            elif prop_kind == "refs" and (
+                not isinstance(pv, list)
+                or len(pv) < 1
+                or not all(_is_non_blank_str(x) for x in pv)
+                or len(pv) != len(set(pv))
+            ):
+                issues.append(_issue(ppath, f"Expected non-empty array of unique non-blank strings at {ppath}."))
+
+
+def _validate_structure_fast(page: Any) -> list[ValidationIssue]:
+    """Compiled O(N) flat validator driven directly by FIELD_REGISTRY (zero jsonschema runtime overhead)."""
+    if not isinstance(page, dict):
+        return [_issue("$", "Wiki page payload must be a JSON object.")]
+
+    issues: list[ValidationIssue] = []
+    present_keys = set(page)
+    for spec in FIELD_REGISTRY:
+        if spec.name not in present_keys:
+            issues.append(_issue("$", f"{spec.name!r} is a required property."))
+    for extra in sorted(present_keys - set(FIELD_SPECS_BY_NAME)):
+        issues.append(_issue("$", f"Additional properties are not allowed ({extra!r} was unexpected)."))
+
+    for spec in FIELD_REGISTRY:
+        if spec.name not in present_keys:
+            continue
+        val = page[spec.name]
+        path = f"$.{spec.name}"
+        if spec.kind == "const_int":
+            if type(val) is not int or val != SCHEMA_VERSION:
+                issues.append(_issue(path, f"Expected integer constant {SCHEMA_VERSION}."))
+        elif spec.kind == "positive_int":
+            if not _is_pos_int(val):
+                issues.append(_issue(path, "Expected positive integer >= 1."))
+        elif spec.kind == "timestamp":
+            if not _is_valid_timestamp(val):
+                issues.append(_issue(path, "Expected UTC ISO-8601 timestamp ending with 'Z' or '+00:00'."))
+        elif spec.kind == "date":
+            if not _is_valid_date(val):
+                issues.append(_issue(path, "Expected ISO date string 'YYYY-MM-DD'."))
+        elif spec.kind == "enum":
+            if not isinstance(val, str) or val not in spec.enum_values:
+                issues.append(_issue(path, f"Expected one of {list(spec.enum_values)}."))
+        elif spec.kind in {"scalar_str", "cited_str"}:
+            if not _is_non_blank_str(val):
+                issues.append(_issue(path, f"Expected non-blank string at {path}."))
+        elif spec.kind == "tag_list":
+            min_items = 0 if spec.allow_empty else 1
+            if not isinstance(val, list):
+                issues.append(_issue(path, f"Expected array of canonical tags at {path}."))
+            elif len(val) < min_items:
+                issues.append(_issue(path, f"{path} requires at least {min_items} canonical tag(s)."))
+            else:
+                for idx, item in enumerate(val):
+                    if not isinstance(item, str) or not is_canonical_tag(item):
+                        issues.append(
+                            _issue(
+                                f"{path}[{idx}]",
+                                f"Invalid canonical tag {item!r}: must match {CANONICAL_TAG_PATTERN} (1..{TAG_MAX_LENGTH} chars).",
+                            )
+                        )
+                if spec.unique_items and len(val) != len(set(val)):
+                    issues.append(_issue(path, f"Duplicate items are not allowed in {path}."))
+        elif spec.kind in {
+            "str_list",
+            "cited_list",
+            "anchored_step_list",
+            "verification_list",
+            "claim_list",
+            "conflict_list",
+            "relation_list",
+        }:
+            min_items = 0 if spec.allow_empty else 1
+            if not isinstance(val, list):
+                issues.append(_issue(path, f"Expected array of strings at {path}."))
+            elif len(val) < min_items:
+                issues.append(_issue(path, f"{path} requires at least {min_items} item(s)."))
+            else:
+                for idx, item in enumerate(val):
+                    if not _is_non_blank_str(item):
+                        issues.append(_issue(f"{path}[{idx}]", f"Expected non-blank string at {path}[{idx}]."))
+                if spec.unique_items and len(val) != len(set(val)):
+                    issues.append(_issue(path, f"Duplicate items are not allowed in {path}."))
+        elif spec.kind == "entity_list":
+            _validate_entity_list(spec.name, val, issues)
+
+    return issues
 
 
 def _is_bare_placeholder(value: str) -> bool:
     """Return True when text is a bare unsupported unknown or filler placeholder."""
-    normalized = " ".join(value.strip().lower().split())
+    stripped = value.strip()
+    if len(stripped) > 24:
+        return False
+    normalized = " ".join(stripped.lower().split())
     return normalized in _PLACEHOLDER_TOKENS
 
 
@@ -356,11 +542,17 @@ def _issue(path: str, reason: str) -> ValidationIssue:
 
 def parse_cited_entry(raw: str) -> tuple[str, tuple[str, ...]] | None:
     """Parse '<body text> [^src-1,src-2]' into (body, unique_source_ids), or None if malformed."""
-    match = _CITED_TAIL_RE.match(raw.strip())
-    if not match:
+    stripped = raw.strip()
+    if not stripped.endswith("]"):
         return None
-    body = match.group("body").strip()
-    refs_raw = [r.strip() for r in match.group("refs").split(",") if r.strip()]
+    marker_idx = stripped.rfind("[^")
+    if marker_idx <= 0:
+        return None
+    refs_segment = stripped[marker_idx + 2 : -1]
+    if "[" in refs_segment or "]" in refs_segment:
+        return None
+    body = stripped[:marker_idx].rstrip()
+    refs_raw = [r.strip() for r in refs_segment.split(",") if r.strip()]
     if not body or not refs_raw or len(refs_raw) != len(set(refs_raw)):
         return None
     return body, tuple(refs_raw)
@@ -806,7 +998,7 @@ def _validate_cross_references(page: Mapping[str, Any]) -> list[ValidationIssue]
 
 def validate_page(page: Any) -> list[ValidationIssue]:
     """Collect all structural, citation, and cross-reference errors for a flat v1 Wiki payload."""
-    schema_errors = [_issue(error.json_path, error.message) for error in validator.iter_errors(page)]
+    schema_errors = _validate_structure_fast(page)
     if schema_errors:
         return schema_errors
     return _validate_cross_references(page)

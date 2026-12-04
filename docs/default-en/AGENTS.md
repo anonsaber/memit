@@ -10,11 +10,11 @@ Before every state-changing tool invocation, quote the relevant rules from this 
 2. Develop incrementally using small TDD steps and automated regression tests.
 3. Before editing, inspect the repository and list target files and a short plan.
 4. Search the repository first when uncertain. Never invent APIs, paths, or commands.
-5. Read the active AGENTS.md and docs/default-en/ACCEPTANCE.md before making assumptions.
+5. Read the active AGENTS.md, docs/default-en/FIRST_PRINCIPLES.md, and docs/default-en/ACCEPTANCE.md before making assumptions. All designs, code, and documents must strictly obey docs/default-en/FIRST_PRINCIPLES.md without exception.
 6. Follow docs/default-en/ACCEPTANCE.md and docs/default-en/PLANS.md. Annotate logic with `# [ACCEPTANCE]: <original text>` and `# [PLANS]: <original text>`.
 7. Before each coding session, check via Git whether acceptance and plans changed. Adjust existing code when needed.
 8. Place behavioral constraints in AGENTS.md and synchronize them under Documentation Rules.
-9. Enforce flat-first design ("big-flat"): never introduce nested structures (data schemas, APIs, configurations, or hierarchies) unless there is strictly no viable flat alternative; if nesting is genuinely unavoidable, obtain the user's explicit personal approval before introducing it.
+9. Enforce zero-nesting, flat-first design ("big-flat"): default to zero nesting across data schemas, APIs, configurations, and hierarchies; never introduce nested structures unless there is strictly no viable flat alternative, and if nesting is genuinely unavoidable, obtain the user's explicit personal approval before introducing it.
 
 ## Code Style
 
@@ -91,6 +91,7 @@ Before every state-changing tool invocation, quote the relevant rules from this 
 
 ### Documentation Path Mapping
 
+- FIRST_PRINCIPLES.md → docs/default-en/FIRST_PRINCIPLES.md
 - docs/ACCEPTANCE.md → docs/default-en/ACCEPTANCE.md
 - docs/DEPRECATED.md → docs/default-en/DEPRECATED.md
 - PLANS.md → docs/default-en/PLANS.md

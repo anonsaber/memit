@@ -98,6 +98,15 @@ class QueryStore(Protocol):
         """Retrieve active pages matching canonical tags via the dedicated page_tags index."""
         ...
 
+    async def find_active_pages_by_source(
+        self,
+        source_ref: str,
+        locator_prefix: str | None,
+        limit: int,
+    ) -> list[StoredPageState]:
+        """Retrieve active pages citing a given source_ref (and optional locator prefix)."""
+        ...
+
     async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:
         """Persist a scheduled or manual maintenance health-scan run."""
         ...
@@ -200,6 +209,45 @@ class SqliteQueryStore:
                 LIMIT ?
             """
             params = (*clean_tags, bounded)
+        rows = [dict(row) for row in self._conn.execute(sql, params).fetchall()]
+        return _rows_to_page_states(rows, {})
+
+    async def find_active_pages_by_source(
+        self,
+        source_ref: str,
+        locator_prefix: str | None,
+        limit: int,
+    ) -> list[StoredPageState]:
+        """Retrieve active pages citing source_ref using the indexed page_sources table."""
+        clean_ref = source_ref.strip()
+        if not clean_ref:
+            return []
+        bounded = max(1, min(limit, 200))
+        clean_loc = (locator_prefix or "").strip()
+        if clean_loc:
+            sql = """
+                SELECT DISTINCT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_sources s ON s.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND s.source_ref = ? AND s.source_locator LIKE ?
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            params: tuple[Any, ...] = (clean_ref, f"{clean_loc}%", bounded)
+        else:
+            sql = """
+                SELECT DISTINCT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_sources s ON s.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND s.source_ref = ?
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            params = (clean_ref, bounded)
         rows = [dict(row) for row in self._conn.execute(sql, params).fetchall()]
         return _rows_to_page_states(rows, {})
 
@@ -341,6 +389,46 @@ class D1QueryStore:
             """
             bind_args = (*clean_tags, bounded)
         rows = _extract_rows(await self._db.prepare(sql).bind(*bind_args).all())
+        return _rows_to_page_states(rows, {})
+
+    async def find_active_pages_by_source(
+        self,
+        source_ref: str,
+        locator_prefix: str | None,
+        limit: int,
+    ) -> list[StoredPageState]:
+        """Retrieve active pages citing source_ref from Cloudflare D1 page_sources index."""
+        clean_ref = source_ref.strip()
+        if not clean_ref:
+            return []
+        bounded = max(1, min(limit, 200))
+        clean_loc = (locator_prefix or "").strip()
+        if clean_loc:
+            sql = """
+                SELECT DISTINCT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_sources s ON s.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND s.source_ref = ? AND s.source_locator LIKE ?
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            rows = _extract_rows(
+                await self._db.prepare(sql).bind(clean_ref, f"{clean_loc}%", bounded).all()
+            )
+        else:
+            sql = """
+                SELECT DISTINCT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_sources s ON s.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND s.source_ref = ?
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            rows = _extract_rows(await self._db.prepare(sql).bind(clean_ref, bounded).all())
         return _rows_to_page_states(rows, {})
 
     async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:

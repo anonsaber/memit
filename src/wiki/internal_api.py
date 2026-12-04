@@ -25,6 +25,8 @@ from wiki.email_ingest import (
 from wiki.maintenance import inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
+    analyze_page_impact,
+    find_pages_by_source,
     find_pages_by_tags,
     find_similar_wiki_pages,
     list_wiki_tags,
@@ -34,6 +36,7 @@ from wiki.search_graph import (
 from wiki.storage import EmailAssetStore, QueryStore, WikiStorage
 from wiki.submission import (
     delete_wiki_page,
+    diff_wiki_revisions,
     list_wiki_revisions,
     lock_wiki_page,
     read_wiki_page,
@@ -114,7 +117,7 @@ def build_internal_api_routes(
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
     async def read_handler(request: Request) -> JSONResponse:
-        """Read latest or historical revision of a Wiki page."""
+        """Read latest or historical revision of a Wiki page with optional flat fields projection."""
         page_id = request.path_params["page_id"]
         rev_param = request.query_params.get("revision")
         revision: int | None = None
@@ -126,9 +129,48 @@ def build_internal_api_routes(
                     {"ok": False, "status": "validation_failed", "message": "revision must be int"},
                     status_code=400,
                 )
+        raw_fields = request.query_params.get("fields")
+        fields = [f.strip() for f in raw_fields.split(",") if f.strip()] if raw_fields else None
         sec = get_current_security_state()
-        result = await read_wiki_page(storage, sec.principal, sec.source_ip, page_id, revision)
+        result = await read_wiki_page(
+            storage, sec.principal, sec.source_ip, page_id, revision, fields=fields
+        )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def diff_handler(request: Request) -> JSONResponse:
+        """Diff two revisions of a readable Wiki page."""
+        page_id = request.path_params["page_id"]
+        try:
+            from_rev = int(request.query_params["from"])
+            to_rev = int(request.query_params["to"])
+        except (KeyError, ValueError):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "validation_failed",
+                    "message": "Integer query parameters 'from' and 'to' are required.",
+                },
+                status_code=400,
+            )
+        sec = get_current_security_state()
+        result = await diff_wiki_revisions(
+            storage, sec.principal, sec.source_ip, page_id, from_rev, to_rev
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def impact_handler(request: Request) -> JSONResponse:
+        """Analyze 4-dimensional cross-page impact for a readable Wiki page."""
+        page_id = request.path_params["page_id"]
+        sec = get_current_security_state()
+        impact = await analyze_page_impact(
+            storage, query_store, sec.principal, sec.source_ip, page_id
+        )
+        if impact is None:
+            return JSONResponse(
+                {"ok": False, "status": "not_found", "message": f"Page {page_id!r} not found."},
+                status_code=404,
+            )
+        return JSONResponse(impact, status_code=200)
 
     async def revisions_handler(request: Request) -> JSONResponse:
         """List timeline revisions for a Wiki page."""
@@ -198,10 +240,11 @@ def build_internal_api_routes(
         )
 
     async def get_asset_handler(request: Request) -> JSONResponse:
-        """Retrieve a retained original asset after enforcing read permissions."""
+        """Retrieve a retained original asset (or extracted PDF page) after enforcing read perms."""
         asset_id = request.path_params["asset_id"]
         citing_page_id = request.query_params.get("page_id")
         locator = request.query_params.get("locator")
+        extract_page = request.query_params.get("extract_page", "false").strip().lower() == "true"
         sec = get_current_security_state()
         result = await retrieve_original_asset_authorized(
             storage=storage,
@@ -212,6 +255,7 @@ def build_internal_api_routes(
             asset_id=asset_id,
             citing_page_id=citing_page_id,
             locator=locator,
+            extract_page=extract_page,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -272,6 +316,20 @@ def build_internal_api_routes(
         sec = get_current_security_state()
         data = await find_pages_by_tags(
             storage, query_store, sec.principal, sec.source_ip, tags, match_mode, limit
+        )
+        return JSONResponse(data, status_code=200)
+
+    async def find_pages_by_source_handler(request: Request) -> JSONResponse:
+        """Reverse-lookup readable pages citing a given source_ref and optional locator prefix."""
+        source_ref = request.query_params.get("ref") or ""
+        locator_prefix = request.query_params.get("locator")
+        try:
+            limit = int(request.query_params.get("limit", "50"))
+        except ValueError:
+            limit = 50
+        sec = get_current_security_state()
+        data = await find_pages_by_source(
+            storage, query_store, sec.principal, sec.source_ip, source_ref, locator_prefix, limit
         )
         return JSONResponse(data, status_code=200)
 
@@ -366,6 +424,8 @@ def build_internal_api_routes(
         Route("/api/v1/pages/submit", submit_handler, methods=["POST"]),
         Route("/api/v1/pages/{page_id}", read_handler, methods=["GET"]),
         Route("/api/v1/pages/{page_id}/revisions", revisions_handler, methods=["GET"]),
+        Route("/api/v1/pages/{page_id}/diff", diff_handler, methods=["GET"]),
+        Route("/api/v1/pages/{page_id}/impact", impact_handler, methods=["GET"]),
         Route("/api/v1/pages/{page_id}/lock", lock_handler, methods=["POST"]),
         Route("/api/v1/pages/{page_id}/unlock", unlock_handler, methods=["POST"]),
         Route("/api/v1/pages/{page_id}", delete_handler, methods=["DELETE"]),
@@ -375,6 +435,7 @@ def build_internal_api_routes(
         Route("/api/v1/search/similar", similar_handler, methods=["POST"]),
         Route("/api/v1/tags", list_tags_handler, methods=["GET"]),
         Route("/api/v1/tags/pages", find_pages_by_tags_handler, methods=["GET"]),
+        Route("/api/v1/sources/pages", find_pages_by_source_handler, methods=["GET"]),
         Route("/api/v1/graph", graph_handler, methods=["GET"]),
         Route("/api/v1/maintenance/health", maintenance_health_handler, methods=["GET"]),
         Route("/api/v1/maintenance/runs", maintenance_runs_handler, methods=["GET"]),

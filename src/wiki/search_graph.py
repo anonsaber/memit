@@ -461,3 +461,164 @@ async def query_wiki_graph(
         if edge["from_page_id"] in included_ids and edge["to_page_id"] in included_ids
     ]
     return {"root_page_id": root_page_id, "nodes": nodes, "edges": edges}
+
+
+async def find_pages_by_source(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    source_ref: str,
+    locator_prefix: str | None,
+    limit: int,
+) -> dict[str, Any]:
+    """Reverse-lookup all readable pages citing a given source_ref (e.g. PDF asset_id or URL).
+
+    # [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    clean_ref = source_ref.strip()
+    clean_loc = (locator_prefix or "").strip()
+    if not clean_ref:
+        return {"source_ref": "", "locator_prefix": clean_loc, "count": 0, "pages": []}
+
+    bounded = max(1, min(limit, 100))
+    rules = await storage.list_access_rules()
+    candidates = await query_store.find_active_pages_by_source(
+        clean_ref, clean_loc or None, bounded * 4
+    )
+    readable = _filter_readable_pages(candidates, rules, principal, source_ip)[:bounded]
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+
+    pages_out: list[dict[str, Any]] = []
+    for state in readable:
+        payload = state.latest_payload
+        matched_sources = [
+            dict(src)
+            for src in payload.get("sources", [])
+            if str(src.get("ref", "")) == clean_ref
+            and (not clean_loc or str(src.get("locator", "")).startswith(clean_loc))
+        ]
+        pages_out.append(
+            {
+                "page_id": state.page_id,
+                "revision": state.current_revision,
+                "title": state.title,
+                "page_kind": state.page_kind,
+                "tags": [str(t) for t in payload.get("tags", [])],
+                "review_by": payload["review_by"],
+                "review_by_reached": str(payload["review_by"]) <= today,
+                "matched_sources": matched_sources,
+            }
+        )
+
+    return {
+        "source_ref": clean_ref,
+        "locator_prefix": clean_loc,
+        "count": len(pages_out),
+        "pages": pages_out,
+    }
+
+
+async def analyze_page_impact(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    page_id: str,
+) -> dict[str, Any] | None:
+    """Analyze 4-dimensional cross-page impact (inclusions, relations, tags, sources) for a page.
+
+    Returns None when page_id does not exist or caller lacks Action.READ on it.
+    # [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
+    # [ACCEPTANCE]: 5. Every formal update retains a version with its rationale. Stable fragment references resolve appropriately after source changes. Historical views preserve the referenced historical source version. Missing anchors or applicability conflicts are reported.
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    rules = await storage.list_access_rules()
+    readable = _filter_readable_pages(
+        await query_store.list_active_pages(), rules, principal, source_ip
+    )
+    readable_by_id = {state.page_id: state for state in readable}
+    target_state = readable_by_id.get(page_id)
+    if target_state is None:
+        return None
+
+    target_payload = target_state.latest_payload
+    target_tags = {str(t) for t in target_payload.get("tags", [])}
+    target_source_refs = {str(s["ref"]) for s in target_payload.get("sources", [])}
+
+    citing_inclusion_pages: list[dict[str, Any]] = []
+    inbound_relation_pages: list[dict[str, Any]] = []
+    shared_tag_pages: list[dict[str, Any]] = []
+    shared_source_pages: list[dict[str, Any]] = []
+    impacted_ids: set[str] = set()
+
+    for other in readable:
+        if other.page_id == page_id:
+            continue
+        p = other.latest_payload
+
+        inc_matches = [
+            blk
+            for blk in p.get("inclusion_blocks", [])
+            if str(blk.get("target_page_id", "")) == page_id
+        ]
+        if inc_matches:
+            impacted_ids.add(other.page_id)
+            citing_inclusion_pages.append(
+                {
+                    "page_id": other.page_id,
+                    "title": other.title,
+                    "target_block_ids": sorted({str(b["target_block_id"]) for b in inc_matches}),
+                    "pinned_revisions": sorted({int(b["target_revision"]) for b in inc_matches}),
+                }
+            )
+
+        rel_types = sorted(
+            {rel_type for rel_type, target in extract_all_relations(p) if target == page_id}
+        )
+        if rel_types:
+            impacted_ids.add(other.page_id)
+            inbound_relation_pages.append(
+                {
+                    "page_id": other.page_id,
+                    "title": other.title,
+                    "relation_types": rel_types,
+                }
+            )
+
+        overlap_tags = sorted(target_tags & {str(t) for t in p.get("tags", [])})
+        if overlap_tags:
+            impacted_ids.add(other.page_id)
+            shared_tag_pages.append(
+                {
+                    "page_id": other.page_id,
+                    "title": other.title,
+                    "shared_tags": overlap_tags,
+                }
+            )
+
+        overlap_refs = sorted(
+            target_source_refs & {str(s["ref"]) for s in p.get("sources", [])}
+        )
+        if overlap_refs:
+            impacted_ids.add(other.page_id)
+            shared_source_pages.append(
+                {
+                    "page_id": other.page_id,
+                    "title": other.title,
+                    "shared_source_refs": overlap_refs,
+                }
+            )
+
+    return {
+        "page_id": page_id,
+        "title": target_state.title,
+        "current_revision": target_state.current_revision,
+        "total_impacted_page_count": len(impacted_ids),
+        "impacted_page_ids": sorted(impacted_ids),
+        "citing_inclusion_pages": citing_inclusion_pages,
+        "inbound_relation_pages": inbound_relation_pages,
+        "shared_tag_pages": shared_tag_pages,
+        "shared_source_pages": shared_source_pages,
+    }

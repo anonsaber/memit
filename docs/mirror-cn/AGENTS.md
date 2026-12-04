@@ -10,11 +10,11 @@
 2. 采用增量开发和小步测试驱动开发，优先使用自动回归测试。
 3. 修改前检查仓库，列出目标文件和简短计划。
 4. 不确定时先搜索仓库，不得编造接口、路径或命令。
-5. 假设之前阅读生效的 AGENTS.md 和 docs/default-en/ACCEPTANCE.md。
+5. 假设之前阅读生效的 AGENTS.md、docs/default-en/FIRST_PRINCIPLES.md 和 docs/default-en/ACCEPTANCE.md。所有设计、代码与文档必须绝对遵守 docs/default-en/FIRST_PRINCIPLES.md，不得例外。
 6. 按 docs/default-en/ACCEPTANCE.md 和 docs/default-en/PLANS.md 编写代码，使用 `# [ACCEPTANCE]: <原文>` 和 `# [PLANS]: <原文>` 标注逻辑。
 7. 每次编码前通过 Git 检查验收标准和计划是否变化，必要时调整现有代码。
 8. 行为约束写入 AGENTS.md，并按文档规则同步。
-9. 坚持大扁平设计第一性原理：除非绝对没有可行的扁平替代方案，否则绝不在数据结构、接口、配置或层级中引入嵌套；若确有必要引入嵌套，必须先获得用户的亲自同意。
+9. 坚持“0嵌套”大扁平第一性原理：数据结构、接口、配置与层级默认保持 0 嵌套；除非绝对没有可行的扁平替代方案，否则绝不引入嵌套；若确有必要引入嵌套，必须先获得用户的亲自同意。
 
 ## 代码风格
 
@@ -91,6 +91,7 @@
 
 ### 文档路径映射
 
+- FIRST_PRINCIPLES.md → docs/default-en/FIRST_PRINCIPLES.md
 - docs/ACCEPTANCE.md → docs/default-en/ACCEPTANCE.md
 - docs/DEPRECATED.md → docs/default-en/DEPRECATED.md
 - PLANS.md → docs/default-en/PLANS.md

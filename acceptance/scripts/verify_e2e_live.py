@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 import sys
@@ -18,6 +19,17 @@ from email.message import EmailMessage
 from typing import Any
 
 import httpx
+from pypdf import PdfReader, PdfWriter
+
+
+def _build_real_multipage_pdf(page_count: int) -> bytes:
+    """Create a valid multi-page PDF so both full archival retrieval and page-7 extraction run live."""
+    writer = PdfWriter()
+    for _ in range(page_count):
+        writer.add_blank_page(width=595, height=842)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
 
 
 def _build_pdf_email(run_tag: str, pdf_bytes: bytes) -> bytes:
@@ -202,9 +214,7 @@ def run_live_acceptance(
 
     run_tag = uuid.uuid4().hex[:8]
     page_id = f"page-e2e-epel-{run_tag}"
-    pdf_bytes = (
-        f"%PDF-1.4\n% E2E run {run_tag} page 7: sudo dnf install -y epel-release\n%%EOF\n"
-    ).encode()
+    pdf_bytes = _build_real_multipage_pdf(10)
     raw_eml = _build_pdf_email(run_tag, pdf_bytes)
 
     # 1. Ingest PDF email into live Cloudflare D1 + R2.
@@ -280,12 +290,21 @@ def run_live_acceptance(
         print(f"[e2e] FAIL: clear_pending_email failed: {clr_res}")
         return 1
 
-    # 7. Exercise REAL MCP READ (public/anonymous) and RETRIEVE CITED ORIGINAL PDF PAGE 7!
+    # 7. Exercise REAL MCP READ (full + flat field projection) and RETRIEVE CITED ORIGINAL PDF PAGE 7!
     read_res, read_ms = _post_mcp(base_url, "read_wiki_page", {"page_id": page_id}, None)
     if read_res.get("isError"):
         print(f"[e2e] FAIL: read_wiki_page failed: {read_res}")
         return 1
     read_data = json.loads(read_res["content"][0]["text"])
+
+    proj_res, proj_ms = _post_mcp(
+        base_url,
+        "read_wiki_page",
+        {"page_id": page_id, "fields": ["title", "tags", "review_by"]},
+        None,
+    )
+    proj_data = json.loads(proj_res["content"][0]["text"])
+    projection_ok = set(proj_data["page"].keys()) == {"title", "tags", "review_by"}
 
     asset_res, asset_ms = _post_mcp(
         base_url,
@@ -300,7 +319,31 @@ def run_live_acceptance(
     retrieved_bytes = base64.b64decode(asset_data["content_base64"])
     pdf_sha_match = retrieved_bytes == pdf_bytes and asset_data["sha256"] == hashlib.sha256(pdf_bytes).hexdigest()
 
-    # 8. Exercise permission-aware MCP search & vertical tag correlation (page_tags index).
+    # 7b. Exercise single-page PDF extraction on live Cloudflare Workers (pypdf).
+    ext_res, extract_ms = _post_mcp(
+        base_url,
+        "get_original_asset",
+        {
+            "asset_id": pdf_asset_id,
+            "citing_page_id": page_id,
+            "locator": "page 7",
+            "extract_page": True,
+        },
+        None,
+    )
+    if ext_res.get("isError"):
+        print(f"[e2e] FAIL: get_original_asset(extract_page=True) failed: {ext_res}")
+        return 1
+    ext_data = json.loads(ext_res["content"][0]["text"])
+    ext_pdf_bytes = base64.b64decode(ext_data["content_base64"])
+    pdf_page7_extracted_ok = (
+        ext_data.get("extracted") is True
+        and ext_data.get("extracted_pages") == [7]
+        and ext_data.get("original_page_count") == 10
+        and len(PdfReader(io.BytesIO(ext_pdf_bytes)).pages) == 1
+    )
+
+    # 8. Exercise permission-aware MCP search, vertical tag correlation, and reverse source lookup!
     search_res, search_ms = _post_mcp(base_url, "search_wiki", {"query": f"EPEL {page_id}"}, None)
     search_data = json.loads(search_res["content"][0]["text"])
     found_in_search = any(r["page_id"] == page_id for r in search_data["results"])
@@ -309,6 +352,15 @@ def run_live_acceptance(
     tag_data = json.loads(tag_res["content"][0]["text"])
     found_by_tag = any(p["page_id"] == page_id for p in tag_data["pages"])
     related_tag_names = {r["tag"] for r in tag_data.get("related_tags", [])}
+
+    src_res, src_ms = _post_mcp(
+        base_url,
+        "find_pages_by_source",
+        {"source_ref": pdf_asset_id, "locator_prefix": "page 7"},
+        None,
+    )
+    src_data = json.loads(src_res["content"][0]["text"])
+    found_by_source = any(p["page_id"] == page_id for p in src_data["pages"])
 
     rej_usage = rej_data.get("review", {}).get("usage", {})
     ok_usage = ok_data.get("review", {}).get("usage", {})
@@ -332,9 +384,12 @@ def run_live_acceptance(
             "retried_submission_idempotent_no_duplicate": True,
             "pending_cleared_cleanly": True,
             "public_mcp_read_succeeded": read_data["review_by"] == "2027-06-04",
+            "flat_field_projection_succeeded": projection_ok,
             "cited_pdf_page7_retrieved_byte_exact": pdf_sha_match and asset_data["locator"] == "page 7",
+            "cited_pdf_page7_single_page_extracted": pdf_page7_extracted_ok,
             "permission_aware_search_found_page": found_in_search,
             "vertical_tag_correlation_found_page": found_by_tag and "rocky-linux-9" in related_tag_names,
+            "reverse_source_lookup_found_page": found_by_source,
         },
         "metrics_ms": {
             "email_ingest_e2e_ms": round(ingest_ms, 2),
@@ -344,9 +399,12 @@ def run_live_acceptance(
             "mcp_idempotent_retry_e2e_ms": round(retry_ms, 2),
             "mcp_clear_pending_e2e_ms": round(clear_ms, 2),
             "mcp_read_e2e_ms": round(read_ms, 2),
+            "mcp_projected_read_e2e_ms": round(proj_ms, 2),
             "mcp_original_pdf_retrieve_e2e_ms": round(asset_ms, 2),
+            "mcp_pdf_page7_extract_e2e_ms": round(extract_ms, 2),
             "mcp_search_e2e_ms": round(search_ms, 2),
             "mcp_tag_correlation_e2e_ms": round(tag_ms, 2),
+            "mcp_reverse_source_lookup_e2e_ms": round(src_ms, 2),
         },
         "model_usage_and_cost": {
             "model": ok_data.get("review", {}).get("model"),
