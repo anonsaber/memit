@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 from collections import Counter, deque
 from collections.abc import Mapping, Sequence
@@ -15,6 +17,17 @@ from typing import Any, Literal
 from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
 from wiki.contract import extract_all_relations, iter_all_blocks
 from wiki.storage import PageSummary, QueryStore, StoredPageState, WikiStorage
+from wiki.vector_index import (
+    COSINE_FLOOR,
+    SIMILAR_COSINE_FLOOR,
+    SIMILAR_VECTOR_WEIGHT,
+    VectorIndex,
+    VectorMatch,
+    classify_query,
+    rrf_merge,
+)
+
+logger = logging.getLogger(__name__)
 
 _WORD_RE = re.compile(r"[a-z0-9_./:-]+|[\u4e00-\u9fff]+", re.IGNORECASE)
 
@@ -142,23 +155,24 @@ def _score_page_against_query(
     return round(score, 3), matched_fields
 
 
-async def search_wiki_pages(
-    storage: WikiStorage,
+async def _fts_search_branch(
     query_store: QueryStore,
+    rules: Sequence[AccessRule],
     principal: Principal,
     source_ip: str | None,
-    query: str,
+    clean_query: str,
     limit: int,
-) -> dict[str, Any]:
-    """Search readable Wiki records by symptoms, errors, or task descriptions.
+) -> tuple[
+    list[tuple[float, StoredPageState, list[str]]],
+    dict[str, dict[str, tuple[str, set[str]]]],
+    list[StoredPageState],
+]:
+    """FTS5 branch: candidates -> readable -> token scoring.
 
-    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    Returns (token-scored states, per-page field data for every readable
+    page, readable states). Field data covers all readable pages because
+    the similar-pages pass needs it for every one of them.
     """
-    clean_query = query.strip()
-    if not clean_query:
-        return {"query": "", "count": 0, "results": []}
-
-    rules = await storage.list_access_rules()
     fts_candidates = await query_store.search_active_pages_fts(clean_query, max(limit * 4, 25))
     candidate_pages = fts_candidates if fts_candidates else await query_store.list_active_pages()
     readable = _filter_readable_pages(candidate_pages, rules, principal, source_ip)
@@ -181,36 +195,230 @@ async def search_wiki_pages(
             scored.append((score, state, matched))
 
     scored.sort(key=lambda item: (-item[0], item[1].page_id))
-    top_scored = scored[: max(1, min(limit, 50))]
+    return scored, field_data_by_id, readable
+
+
+async def _safe_query_text(
+    vector_index: VectorIndex, text: str
+) -> list[VectorMatch]:
+    """Vector query that degrades to no matches instead of failing the call.
+
+    A dead vector channel must never kill search or similarity lookup —
+    FTS5 alone is the safe fallback.
+    """
+    try:
+        return await vector_index.query_text(text)
+    except Exception as exc:  # noqa: BLE001 - see docstring
+        logger.warning("Vector query failed, continuing without it: %s", exc)
+        return []
+
+
+async def _vector_search_branch(
+    query_store: QueryStore,
+    rules: Sequence[AccessRule],
+    principal: Principal,
+    source_ip: str | None,
+    clean_query: str,
+    vector_index: VectorIndex,
+) -> tuple[
+    dict[str, VectorMatch],
+    dict[str, tuple[str, int, str, str, str]],
+    dict[str, tuple[set[str], set[str]]],
+]:
+    """Vector branch: embed + query, filtered by read access from D1.
+
+    Returns (matches by page id, display fields by page id, similarity
+    signals by page id). Display is (title, revision, page_kind, summary,
+    review_by); signals are (lowercased tags, title/symptom/phrase tokens)
+    for the similar-pages pass. Readability is always computed from D1 —
+    never from Vectorize metadata — and from the FULL readable set, not
+    the FTS candidate subset, so a vector-only hit is never dropped.
+    """
+    raw = await _safe_query_text(vector_index, clean_query)
+    kept = [match for match in raw if match.score >= COSINE_FLOOR]
+    if not kept:
+        return {}, {}, {}
+
+    display: dict[str, tuple[str, int, str, str, str]] = {}
+    signals: dict[str, tuple[set[str], set[str]]] = {}
+    if _needs_full_pages(rules):
+        readable = _filter_readable_pages(
+            await query_store.list_active_pages(), rules, principal, source_ip
+        )
+        readable_ids = {state.page_id for state in readable}
+        for state in readable:
+            payload = state.latest_payload
+            display[state.page_id] = (
+                state.title,
+                state.current_revision,
+                state.page_kind,
+                payload["summary"],
+                payload["review_by"],
+            )
+            signals[state.page_id] = (
+                {str(t).lower() for t in payload["tags"]},
+                _similar_tokens(_extract_field_data(payload)),
+            )
+    else:
+        summaries = await query_store.list_active_page_summaries()
+        readable_ids = set()
+        for summary in summaries:
+            if evaluate_access(
+                rules, principal, Action.READ, _summary_context(summary), source_ip
+            ).allowed:
+                readable_ids.add(summary.page_id)
+                display[summary.page_id] = (
+                    summary.title,
+                    summary.current_revision,
+                    summary.page_kind,
+                    summary.summary,
+                    summary.review_by,
+                )
+                signals[summary.page_id] = (
+                    {str(t).lower() for t in summary.tags},
+                    tokenize_text(summary.title)
+                    | tokenize_text(summary.symptoms_text)
+                    | tokenize_text(summary.phrases_text),
+                )
+
+    matches = {match.page_id: match for match in kept if match.page_id in readable_ids}
+    return (
+        matches,
+        {page_id: display[page_id] for page_id in matches},
+        {page_id: signals[page_id] for page_id in matches},
+    )
+
+
+async def search_wiki_pages(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    query: str,
+    limit: int,
+    vector_index: VectorIndex | None = None,
+) -> dict[str, Any]:
+    """Search readable Wiki records by symptoms, errors, or task descriptions.
+
+    Hybrid retrieval: the query is routed by shape — exact lookups
+    (CVE numbers, versions, paths, single tokens) run FTS5 only; natural
+    language questions run the vector channel only; ambiguous queries run
+    both and merge with reciprocal rank fusion. A semantic query whose
+    vector channel returns nothing falls back to FTS5, so an empty or
+    not-yet-backfilled index degrades to plain FTS5 search. With no
+    vector_index (local dev, bindings missing) this is exactly the old
+    FTS5-only path: same queries, same scores, zero extra cost.
+
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    clean_query = query.strip()
+    if not clean_query:
+        return {"query": "", "count": 0, "results": []}
+
+    rules = await storage.list_access_rules()
+    route = classify_query(clean_query) if vector_index is not None else "exact"
+
+    fts_scored: list[tuple[float, StoredPageState, list[str]]] = []
+    field_data_by_id: dict[str, dict[str, tuple[str, set[str]]]] = {}
+    readable: list[StoredPageState] = []
+    vector_by_id: dict[str, VectorMatch] = {}
+    vector_display: dict[str, tuple[str, int, str, str, str]] = {}
+    vector_signals: dict[str, tuple[set[str], set[str]]] = {}
+
+    if route == "both" and vector_index is not None:
+        # FTS and vector are independent: run them concurrently.
+        (fts_scored, field_data_by_id, readable), (
+            vector_by_id,
+            vector_display,
+            vector_signals,
+        ) = await asyncio.gather(
+            _fts_search_branch(query_store, rules, principal, source_ip, clean_query, limit),
+            _vector_search_branch(
+                query_store, rules, principal, source_ip, clean_query, vector_index
+            ),
+        )
+    elif route == "semantic" and vector_index is not None:
+        vector_by_id, vector_display, vector_signals = await _vector_search_branch(
+            query_store, rules, principal, source_ip, clean_query, vector_index
+        )
+        if not vector_by_id:
+            # Empty index or no semantic hit: fall back to FTS5.
+            fts_scored, field_data_by_id, readable = await _fts_search_branch(
+                query_store, rules, principal, source_ip, clean_query, limit
+            )
+            route = "exact"
+    else:
+        fts_scored, field_data_by_id, readable = await _fts_search_branch(
+            query_store, rules, principal, source_ip, clean_query, limit
+        )
+
+    fts_by_id = {state.page_id: state for _, state, _ in fts_scored}
+    fts_matched = {state.page_id: matched for _, state, matched in fts_scored}
+    fts_ids = [state.page_id for _, state, _ in fts_scored]
+    vec_ids = sorted(vector_by_id, key=lambda pid: (-vector_by_id[pid].score, pid))
+    if fts_scored and vector_by_id:
+        merged = rrf_merge([fts_ids, vec_ids])
+        ordered_ids = [page_id for page_id, _ in merged]
+        scores = {page_id: round(score, 4) for page_id, score in merged}
+    elif vector_by_id:
+        ordered_ids = vec_ids
+        scores = {page_id: round(vector_by_id[page_id].score, 4) for page_id in vec_ids}
+    else:
+        ordered_ids = fts_ids
+        scores = {state.page_id: score for score, state, _ in fts_scored}
+
+    # Similarity universe: every readable page from either channel, with
+    # (lowercased tags, similarity tokens) per page. The exact-only path
+    # keeps the original universe (FTS candidates) and therefore the
+    # original similar_page_ids.
+    universe: dict[str, tuple[set[str], set[str]]] = {}
+    for state in readable:
+        universe[state.page_id] = (
+            {str(t).lower() for t in state.latest_payload["tags"]},
+            _similar_tokens(field_data_by_id[state.page_id]),
+        )
+    for page_id, (tags, tokens) in vector_signals.items():
+        universe.setdefault(page_id, (tags, tokens))
 
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     results: list[dict[str, Any]] = []
-    for score, state, matched_fields in top_scored:
-        payload = state.latest_payload
+    for page_id in ordered_ids[: max(1, min(limit, 50))]:
+        if page_id in fts_by_id:
+            state = fts_by_id[page_id]
+            payload = state.latest_payload
+            title = state.title
+            revision = state.current_revision
+            page_kind = state.page_kind
+            summary = payload["summary"]
+            review_by = payload["review_by"]
+            matched_fields = list(fts_matched[page_id])
+        else:
+            title, revision, page_kind, summary, review_by = vector_display[page_id]
+            matched_fields = []
+        if page_id in vector_by_id:
+            matched_fields = [*matched_fields, "semantic"]
+
         # Indicate similar readable records sharing tags or overlapping title/symptom tokens.
-        page_tokens = _similar_tokens(field_data_by_id[state.page_id])
-        similar_ids: list[str] = []
-        for other in readable:
-            if other.page_id == state.page_id:
-                continue
-            other_p = other.latest_payload
-            other_tokens = _similar_tokens(field_data_by_id[other.page_id])
-            shared_tags = set(payload["tags"]) & set(other_p["tags"])
-            if shared_tags or len(page_tokens & other_tokens) >= 2:
-                similar_ids.append(other.page_id)
+        page_tags, page_tokens = universe[page_id]
+        similar_ids = sorted(
+            other
+            for other, (other_tags, other_tokens) in universe.items()
+            if other != page_id
+            and (page_tags & other_tags or len(page_tokens & other_tokens) >= 2)
+        )
 
         results.append(
             {
-                "page_id": state.page_id,
-                "revision": state.current_revision,
-                "title": state.title,
-                "page_kind": state.page_kind,
-                "summary": payload["summary"],
-                "review_by": payload["review_by"],
-                "review_by_reached": str(payload["review_by"]) <= today,
-                "score": score,
+                "page_id": page_id,
+                "revision": revision,
+                "title": title,
+                "page_kind": page_kind,
+                "summary": summary,
+                "review_by": review_by,
+                "review_by_reached": str(review_by) <= today,
+                "score": scores[page_id],
                 "matched_fields": matched_fields,
-                "similar_page_ids": sorted(similar_ids),
+                "similar_page_ids": similar_ids,
             }
         )
 
@@ -285,10 +493,16 @@ async def find_similar_wiki_pages(
     search_phrases: Sequence[str],
     tags: Sequence[str],
     limit: int,
+    vector_index: VectorIndex | None = None,
 ) -> dict[str, Any]:
     """Surface existing readable pages similar to a proposed submission with reasons.
 
     Helps agents decide whether to amend an existing record or create a new page.
+    With a vector index, the semantic channel runs alongside token scoring:
+    a page whose wording differs but whose meaning matches (cosine at or
+    above the floor) is added with a "Semantic similarity" reason, and a
+    page matching on both channels is boosted. Vector scores only ever
+    apply to pages the caller can already read.
     # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
     """
     rules = await storage.list_access_rules()
@@ -297,15 +511,27 @@ async def find_similar_wiki_pages(
     candidate_phrase_tokens = tokenize_text(" ".join(search_phrases))
     candidate_tags = {t.strip().lower() for t in tags if t.strip()}
 
+    # The vector query needs nothing from D1, so it runs concurrently with
+    # the candidate fetch in either branch below.
+    similar_query_text = "\n".join(
+        part for part in (title, " ".join(symptoms), " ".join(search_phrases)) if part.strip()
+    )
+
     # Score against the payload-free summaries (title/symptoms/phrases/tags from
     # the FTS row): the full payload JSON is never loaded, so this stays cheap
     # no matter how large the wiki grows. The signals are exactly the ones the
     # scorer reads, so recall is unchanged. When a rule conditions on page
     # categories — which only the payload carries — fall back to full pages.
+    raw_vector: list[VectorMatch] = []
     if _needs_full_pages(rules):
-        readable = _filter_readable_pages(
-            await query_store.list_active_pages(), rules, principal, source_ip
-        )
+        if vector_index is not None:
+            candidate_pages, raw_vector = await asyncio.gather(
+                query_store.list_active_pages(),
+                _safe_query_text(vector_index, similar_query_text),
+            )
+        else:
+            candidate_pages = await query_store.list_active_pages()
+        readable = _filter_readable_pages(candidate_pages, rules, principal, source_ip)
         scored_inputs = [
             (
                 state.page_id,
@@ -319,7 +545,13 @@ async def find_similar_wiki_pages(
             for state in readable
         ]
     else:
-        summaries = await query_store.list_active_page_summaries()
+        if vector_index is not None:
+            summaries, raw_vector = await asyncio.gather(
+                query_store.list_active_page_summaries(),
+                _safe_query_text(vector_index, similar_query_text),
+            )
+        else:
+            summaries = await query_store.list_active_page_summaries()
         readable_summaries = [
             summary
             for summary in summaries
@@ -339,6 +571,16 @@ async def find_similar_wiki_pages(
             )
             for summary in readable_summaries
         ]
+
+    # Semantic channel: only pages the caller can already read, and only
+    # matches at or above the cosine floor. A vector-only match surfaces
+    # with a "Semantic similarity" reason; a both-channels match is boosted.
+    readable_ids = {row[0] for row in scored_inputs}
+    vector_scores = {
+        match.page_id: match.score
+        for match in raw_vector
+        if match.page_id in readable_ids and match.score >= SIMILAR_COSINE_FLOOR
+    }
 
     matches: list[dict[str, Any]] = []
     for (
@@ -360,6 +602,10 @@ async def find_similar_wiki_pages(
             sig_phrases,
             sig_tags,
         )
+        vector_score = vector_scores.get(page_id)
+        if vector_score is not None:
+            score += SIMILAR_VECTOR_WEIGHT * (vector_score - SIMILAR_COSINE_FLOOR)
+            reasons.append(f"Semantic similarity: {vector_score:.2f}")
         if score > 0:
             matches.append(
                 {

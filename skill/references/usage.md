@@ -26,8 +26,8 @@ Anonymous callers can read public pages but cannot submit.
 
 | Tool | Purpose |
 | --- | --- |
-| `search_wiki` | Full-text (FTS5) search by question or task description. |
-| `find_similar_pages` | Given a draft title/summary, returns existing pages that may already cover it. Call this before creating a page. |
+| `search_wiki` | Hybrid search: exact lookups (CVE numbers, versions, paths, commands, single tokens) run FTS5; natural-language questions run the vector channel; ambiguous queries run both and merge (reciprocal rank fusion). Vector hits carry `matched_fields: ["semantic"]`. |
+| `find_similar_pages` | Given a draft title/summary, returns existing pages that may already cover it. Call this before creating a page. Token matches and semantic matches (same meaning, different words) both surface, the latter with a "Semantic similarity" reason. |
 | `find_pages_by_tags` | Pages sharing tags; `match=all` requires every tag. |
 | `list_wiki_tags` | All tags in use, with co-occurring `related_tags`. |
 | `find_pages_by_source` | Pages citing a given source (`ref` + `locator`). |
@@ -101,14 +101,19 @@ agents may also run it on demand:
 
 - `inspect_wiki_health` — scan report: pages past `review_by`, broken
   inclusions, isolated pages (no page links to them), and contradictions
-  the scan could see.
+  the scan could see. The report's `vector_coverage` section also says
+  how many pages' vectors were missing or stale and repaired by the scan.
 - `run_maintenance_update` — apply an unattended update (content, tags,
   or relations). Factual changes require new evidence and go through the
   same review pipeline as a manual submission.
 - `list_maintenance_runs` — history of maintenance runs.
+- `backfill_vector_index` — (re-)embed active pages into the vector index.
+  Use for the initial load (after creating the index) or after an
+  embedding-model change. Requires authentication.
 
 HTTP equivalents: `GET /api/v1/maintenance/health`,
-`POST /api/v1/maintenance/update`, `GET /api/v1/maintenance/runs`.
+`POST /api/v1/maintenance/update`, `GET /api/v1/maintenance/runs`,
+`POST /api/v1/maintenance/backfill-vectors`.
 
 ## 6. Common mistakes
 

@@ -60,6 +60,12 @@ from wiki.storage import (
     SqliteWikiStorage,
     WikiStorage,
 )
+from wiki.vector_index import (
+    CloudflareVectorIndex,
+    NullVectorIndex,
+    VectorIndex,
+    WorkersAiEmbeddingProvider,
+)
 
 CLOUDFLARE_TRUSTED_IP_HEADERS: tuple[str, ...] = ("CF-Connecting-IP",)
 # Media type for the distributable agent skill package. The Worker builds
@@ -168,9 +174,13 @@ def build_asgi_app(
     blobs: BlobStore,
     reviewer: ContentReviewer,
     trusted_ip_headers: Sequence[str],
+    vector_index: VectorIndex | None = None,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
-    mcp_server = create_wiki_mcp_server(storage, email_store, query_store, blobs, reviewer)
+    vector_index = vector_index if vector_index is not None else NullVectorIndex()
+    mcp_server = create_wiki_mcp_server(
+        storage, email_store, query_store, blobs, reviewer, vector_index=vector_index
+    )
 
     @mcp_server.custom_route("/", methods=["GET"])
     async def root_handler(request: Request) -> JSONResponse:
@@ -244,7 +254,9 @@ def build_asgi_app(
         json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    for route in build_internal_api_routes(storage, email_store, query_store, blobs, reviewer):
+    for route in build_internal_api_routes(
+        storage, email_store, query_store, blobs, reviewer, vector_index=vector_index
+    ):
         app.router.routes.append(route)
 
     app.user_middleware.insert(
@@ -282,6 +294,22 @@ def create_asgi_app() -> Starlette:
         blobs=blobs,
         reviewer=reviewer,
         trusted_ip_headers=CLOUDFLARE_TRUSTED_IP_HEADERS,
+        vector_index=NullVectorIndex(),
+    )
+
+
+def _create_worker_vector_index(env: Any) -> VectorIndex:
+    """Build the live vector index from the AI + Vectorize bindings.
+
+    Both bindings must exist; a deployment without them (local dev, or
+    before the index is created) gets the null index and pure FTS5.
+    """
+    ai_binding = getattr(env, "AI", None)
+    vectorize_binding = getattr(env, "VECTORIZE", None)
+    if ai_binding is None or vectorize_binding is None:
+        return NullVectorIndex()
+    return CloudflareVectorIndex(
+        WorkersAiEmbeddingProvider(ai_binding), vectorize_binding
     )
 
 
@@ -328,6 +356,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         blobs=blobs,
         reviewer=reviewer,
         trusted_ip_headers=CLOUDFLARE_TRUSTED_IP_HEADERS,
+        vector_index=_create_worker_vector_index(env),
     )
 
 
@@ -364,6 +393,7 @@ class Default(WorkerEntrypoint):
             source_ip=None,
             trigger_source="cron",
             as_of_date=None,
+            vector_index=_create_worker_vector_index(env or self.env),
         )
         logger.info(
             "Scheduled health scan %s persisted: scanned=%d past_review=%d broken=%d isolated=%d",

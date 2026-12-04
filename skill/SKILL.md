@@ -15,8 +15,9 @@ Key facts (verify against the live instance; the contract is the source of
 truth, not this file):
 
 - Runtime: Cloudflare Python Workers. Storage: D1 (relational) + R2
-  (attachments). No Vectorize, no Redis, no Docker/Kubernetes in the
-  reference deployment.
+  (attachments) + Vectorize (one vector per page, bge-m3 via Workers AI,
+  for semantic search). No Redis, no Docker/Kubernetes in the reference
+  deployment.
 - Contract: flat v1, 36 required top-level fields, zero nesting. Schema
   version 1. Field count may grow; always discover it live.
 - LLM review is server-side over an OpenAI-compatible endpoint. The

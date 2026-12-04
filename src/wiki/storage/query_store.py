@@ -100,11 +100,12 @@ def _rows_to_page_states(
 class PageSummary:
     """Lightweight active-page metadata for tag counting and similarity signals.
 
-    Title/symptoms/search_phrases/tags/review_by come from the FTS index row
-    and the revision metadata, so callers can count tags or score similarity
-    without loading any payload JSON. Categories live only in the payload, so
-    callers that need category-based authorization must fall back to
-    `list_active_pages` whenever any rule carries a category condition.
+    Title/summary/page_kind/symptoms/search_phrases/tags/review_by come from
+    the FTS index row and the revision metadata, so callers can count tags,
+    score similarity, or display search results without loading any payload
+    JSON. Categories live only in the payload, so callers that need
+    category-based authorization must fall back to `list_active_pages`
+    whenever any rule carries a category condition.
     """
 
     page_id: str
@@ -112,6 +113,8 @@ class PageSummary:
     read_restricted: bool
     title: str
     current_revision: int
+    summary: str
+    page_kind: str
     symptoms_text: str
     phrases_text: str
     review_by: str
@@ -198,7 +201,7 @@ class SqliteQueryStore:
             for row in self._conn.execute(
                 """
                 SELECT p.page_id, p.policy_ref, p.read_restricted,
-                       f.title, f.symptoms, f.search_phrases, r.review_by,
+                       f.title, f.summary, p.page_kind, f.symptoms, f.search_phrases, r.review_by,
                        p.current_revision,
                        GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
                 FROM pages p
@@ -219,6 +222,8 @@ class SqliteQueryStore:
                 read_restricted=bool(row["read_restricted"]),
                 title=str(row["title"] or ""),
                 current_revision=int(row["current_revision"]),
+                summary=str(row["summary"] or ""),
+                page_kind=str(row["page_kind"] or ""),
                 symptoms_text=str(row["symptoms"] or ""),
                 phrases_text=str(row["search_phrases"] or ""),
                 review_by=str(row["review_by"] or ""),
@@ -412,7 +417,7 @@ class D1QueryStore:
             await self._db.prepare(
                 """
                 SELECT p.page_id, p.policy_ref, p.read_restricted,
-                       f.title, f.symptoms, f.search_phrases, r.review_by,
+                       f.title, f.summary, p.page_kind, f.symptoms, f.search_phrases, r.review_by,
                        p.current_revision,
                        GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
                 FROM pages p
@@ -433,6 +438,8 @@ class D1QueryStore:
                 read_restricted=bool(row["read_restricted"]),
                 title=str(row.get("title") or ""),
                 current_revision=int(row["current_revision"]),
+                summary=str(row.get("summary") or ""),
+                page_kind=str(row.get("page_kind") or ""),
                 symptoms_text=str(row.get("symptoms") or ""),
                 phrases_text=str(row.get("search_phrases") or ""),
                 review_by=str(row.get("review_by") or ""),

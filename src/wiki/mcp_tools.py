@@ -42,7 +42,7 @@ from wiki.email_ingest import (
     retrieve_original_asset_authorized,
     submit_from_pending_email,
 )
-from wiki.maintenance import inspect_wiki_health, run_maintenance_update
+from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
     analyze_page_impact,
@@ -63,6 +63,7 @@ from wiki.submission import (
     submit_wiki_version,
     unlock_wiki_page,
 )
+from wiki.vector_index import VectorIndex
 
 POLICY_ADMIN_RESOURCE = PageAccessContext(
     page_id="__policy__",
@@ -206,6 +207,7 @@ def build_wiki_tools(
     query_store: QueryStore,
     blobs: BlobStore,
     reviewer: ContentReviewer,
+    vector_index: VectorIndex | None = None,
 ) -> list[Tool]:
     """Construct MCP Tool instances for contract discovery, submission, read, and authorization."""
     validate_tool = Tool.from_function(
@@ -230,6 +232,7 @@ def build_wiki_tools(
             page=page,
             base_revision=base_revision,
             requested_read_restricted=read_restricted,
+            vector_index=vector_index,
         )
         return result.to_dict()
 
@@ -295,7 +298,9 @@ def build_wiki_tools(
     async def delete_wiki_page_handler(page_id: str) -> dict[str, Any]:
         """Soft-delete a page while retaining history (requires independent delete permission)."""
         sec = get_current_security_state()
-        result = await delete_wiki_page(storage, sec.principal, sec.source_ip, page_id)
+        result = await delete_wiki_page(
+            storage, sec.principal, sec.source_ip, page_id, vector_index=vector_index
+        )
         if not result.ok:
             raise ToolError(f"{result.status}: {result.message}")
         return result.to_dict()
@@ -445,7 +450,13 @@ def build_wiki_tools(
         """Search readable Wiki pages by symptoms, error messages, or task descriptions."""
         sec = get_current_security_state()
         return await search_wiki_pages(
-            storage, query_store, sec.principal, sec.source_ip, query, limit
+            storage,
+            query_store,
+            sec.principal,
+            sec.source_ip,
+            query,
+            limit,
+            vector_index=vector_index,
         )
 
     async def find_similar_pages_handler(
@@ -458,7 +469,16 @@ def build_wiki_tools(
         """Surface similar existing readable pages with reasons before creating a new page."""
         sec = get_current_security_state()
         return await find_similar_wiki_pages(
-            storage, query_store, sec.principal, sec.source_ip, title, symptoms, search_phrases, tags, limit
+            storage,
+            query_store,
+            sec.principal,
+            sec.source_ip,
+            title,
+            symptoms,
+            search_phrases,
+            tags,
+            limit,
+            vector_index=vector_index,
         )
 
     async def find_pages_by_tags_handler(
@@ -525,7 +545,25 @@ def build_wiki_tools(
         """Scan readable pages for validity expiry, broken anchors, and graph/tag issues."""
         sec = get_current_security_state()
         return await inspect_wiki_health(
-            storage, query_store, sec.principal, sec.source_ip, as_of_date
+            storage,
+            query_store,
+            sec.principal,
+            sec.source_ip,
+            as_of_date,
+            vector_index=vector_index,
+        )
+
+    async def backfill_vector_index_handler(limit: int = 100) -> dict[str, Any]:
+        """(Re-)embed active pages into the vector index (initial load, model change)."""
+        sec = get_current_security_state()
+        if vector_index is None:
+            return {
+                "ok": False,
+                "status": "vector_index_unavailable",
+                "message": "No vector index is configured on this deployment.",
+            }
+        return await backfill_vector_index(
+            storage, query_store, vector_index, sec.principal, sec.source_ip, limit
         )
 
     async def run_maintenance_update_handler(
@@ -675,6 +713,16 @@ def build_wiki_tools(
             ),
         ),
         Tool.from_function(
+            backfill_vector_index_handler,
+            name="backfill_vector_index",
+            title="Backfill Vector Index",
+            description=(
+                "(Re-)embed active pages into the vector index for semantic search. "
+                "Use for the initial load or after an embedding-model change. "
+                "Requires authentication."
+            ),
+        ),
+        Tool.from_function(
             list_maintenance_runs_handler,
             name="list_maintenance_runs",
             title="List Scheduled Maintenance Runs",
@@ -782,10 +830,13 @@ def create_wiki_mcp_server(
     query_store: QueryStore,
     blobs: BlobStore,
     reviewer: ContentReviewer,
+    vector_index: VectorIndex | None = None,
 ) -> MCPServer[Any]:
     """Create the stateless official MCP SDK server with all Wiki tools."""
     return MCPServer(
         name="memit",
         instructions=MCP_CONTRACT_INSTRUCTIONS,
-        tools=build_wiki_tools(storage, email_store, query_store, blobs, reviewer),
+        tools=build_wiki_tools(
+            storage, email_store, query_store, blobs, reviewer, vector_index=vector_index
+        ),
     )

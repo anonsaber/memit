@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -33,6 +34,9 @@ from wiki.contract import (
 from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
 from wiki.storage import ReviewLogEntry, StoredPageState, VersionConflictError, WikiStorage
+from wiki.vector_index import VectorIndex, VectorPageInput, build_page_embedding_text
+
+logger = logging.getLogger(__name__)
 
 SubmissionStatus = Literal[
     "saved",
@@ -238,6 +242,7 @@ async def submit_wiki_version(
     page: dict[str, Any],
     base_revision: int | None,
     requested_read_restricted: bool | None,
+    vector_index: VectorIndex | None = None,
 ) -> SubmissionResult:
     """Execute the complete authorized submission pipeline shared by MCP and internal API.
 
@@ -542,6 +547,23 @@ async def submit_wiki_version(
             review_meta,
         )
 
+    # 6. Best-effort vector indexing, AFTER the save. A failed upsert must
+    # never fail the submission: the daily health scan re-embeds any page
+    # whose vector is missing or stale.
+    if vector_index is not None:
+        try:
+            await vector_index.index_page(
+                VectorPageInput(
+                    page_id=saved.page_id,
+                    title=saved.title,
+                    revision=saved.current_revision,
+                    page_kind=saved.page_kind,
+                    text=build_page_embedding_text(page),
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - see step 6 comment
+            logger.warning("Vector indexing failed for page %s: %s", saved.page_id, exc)
+
     return SubmissionResult(
         ok=True,
         status="saved",
@@ -814,6 +836,7 @@ async def delete_wiki_page(
     principal: Principal,
     source_ip: str | None,
     page_id: str,
+    vector_index: VectorIndex | None = None,
 ) -> OperationResult:
     """Soft-delete a page while retaining historical evidence (requires Action.DELETE)."""
     if not principal.authenticated or not principal.actor_id:
@@ -834,6 +857,11 @@ async def delete_wiki_page(
 
     deleted_at = _utc_now_iso()
     await storage.soft_delete(page_id, deleted_at)
+    if vector_index is not None:
+        try:
+            await vector_index.delete_by_ids([page_id])
+        except Exception as exc:  # noqa: BLE001 - index cleanup must never fail the delete
+            logger.warning("Vector delete failed for page %s: %s", page_id, exc)
     return OperationResult(
         ok=True,
         status="deleted",

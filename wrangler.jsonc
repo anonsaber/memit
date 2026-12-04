@@ -27,5 +27,14 @@
       "binding": "WIKI_BLOBS",
       "bucket_name": "memit-wiki-blobs"
     }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "vectorize": [
+    {
+      "binding": "VECTORIZE",
+      "index_name": "memit-vectors"
+    }
   ]
 }

@@ -22,7 +22,7 @@ from wiki.email_ingest import (
     ingest_raw_email,
     retrieve_original_asset_authorized,
 )
-from wiki.maintenance import inspect_wiki_health, run_maintenance_update
+from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
     analyze_page_impact,
@@ -43,6 +43,7 @@ from wiki.submission import (
     submit_wiki_version,
     unlock_wiki_page,
 )
+from wiki.vector_index import VectorIndex
 
 
 def build_internal_api_routes(
@@ -51,6 +52,7 @@ def build_internal_api_routes(
     query_store: QueryStore,
     blobs: BlobStore,
     reviewer: ContentReviewer,
+    vector_index: VectorIndex | None = None,
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
@@ -113,6 +115,7 @@ def build_internal_api_routes(
             page=body["page"],
             base_revision=base_revision,
             requested_read_restricted=requested_restricted,
+            vector_index=vector_index,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -197,7 +200,9 @@ def build_internal_api_routes(
         """Soft-delete a page while retaining timeline history."""
         page_id = request.path_params["page_id"]
         sec = get_current_security_state()
-        result = await delete_wiki_page(storage, sec.principal, sec.source_ip, page_id)
+        result = await delete_wiki_page(
+            storage, sec.principal, sec.source_ip, page_id, vector_index=vector_index
+        )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
     async def ingest_email_handler(request: Request) -> JSONResponse:
@@ -269,7 +274,13 @@ def build_internal_api_routes(
             limit = 10
         sec = get_current_security_state()
         data = await search_wiki_pages(
-            storage, query_store, sec.principal, sec.source_ip, query, limit
+            storage,
+            query_store,
+            sec.principal,
+            sec.source_ip,
+            query,
+            limit,
+            vector_index=vector_index,
         )
         return JSONResponse(data, status_code=200)
 
@@ -287,6 +298,7 @@ def build_internal_api_routes(
             search_phrases=[str(x) for x in body.get("search_phrases", [])],
             tags=[str(x) for x in body.get("tags", [])],
             limit=int(body.get("limit", 10)),
+            vector_index=vector_index,
         )
         return JSONResponse(data, status_code=200)
 
@@ -360,9 +372,36 @@ def build_internal_api_routes(
         as_of = request.query_params.get("as_of_date")
         sec = get_current_security_state()
         data = await inspect_wiki_health(
-            storage, query_store, sec.principal, sec.source_ip, as_of
+            storage,
+            query_store,
+            sec.principal,
+            sec.source_ip,
+            as_of,
+            vector_index=vector_index,
         )
         return JSONResponse(data, status_code=200)
+
+    async def maintenance_backfill_vectors_handler(request: Request) -> JSONResponse:
+        """(Re-)embed active pages into the vector index (initial load, model change)."""
+        try:
+            limit = int(request.query_params.get("limit", "100"))
+        except ValueError:
+            limit = 100
+        sec = get_current_security_state()
+        if vector_index is None:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "vector_index_unavailable",
+                    "message": "No vector index is configured on this deployment.",
+                },
+                status_code=503,
+            )
+        data = await backfill_vector_index(
+            storage, query_store, vector_index, sec.principal, sec.source_ip, limit
+        )
+        status = 200 if data.get("ok") else 401
+        return JSONResponse(data, status_code=status)
 
     async def maintenance_update_handler(request: Request) -> JSONResponse:
         """Execute an unattended background maintenance update through shared review rules."""
@@ -440,4 +479,9 @@ def build_internal_api_routes(
         Route("/api/v1/maintenance/health", maintenance_health_handler, methods=["GET"]),
         Route("/api/v1/maintenance/runs", maintenance_runs_handler, methods=["GET"]),
         Route("/api/v1/maintenance/update", maintenance_update_handler, methods=["POST"]),
+        Route(
+            "/api/v1/maintenance/backfill-vectors",
+            maintenance_backfill_vectors_handler,
+            methods=["POST"],
+        ),
     ]

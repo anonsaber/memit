@@ -45,6 +45,11 @@ wrangler login
 wrangler d1 create memit-wiki
 # Copy the returned database_id into wrangler.jsonc (d1_databases[0]).
 wrangler r2 bucket create memit-wiki-blobs
+# Semantic search needs the Vectorize index BEFORE the first deploy that
+# includes the vectorize binding in wrangler.jsonc — deploy fails while
+# the index is missing. The preset pins 1024 dimensions + cosine, which
+# is what the bge-m3 embedding model produces.
+wrangler vectorize create memit-vectors --preset @cf/baai/bge-m3
 ```
 
 Apply the migrations (they live in `migrations/`, numbered `0001` to

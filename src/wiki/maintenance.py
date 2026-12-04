@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -18,6 +19,9 @@ from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
 from wiki.storage import MaintenanceRunRecord, QueryStore, StoredPageState, WikiStorage
 from wiki.submission import SubmissionResult, submit_wiki_version
+from wiki.vector_index import VectorIndex, VectorPageInput, build_page_embedding_text
+
+logger = logging.getLogger(__name__)
 
 METADATA_ONLY_FIELDS: frozenset[str] = frozenset(
     {
@@ -72,19 +76,21 @@ async def inspect_wiki_health(
     principal: Principal,
     source_ip: str | None,
     as_of_date: str | None,
+    vector_index: VectorIndex | None = None,
 ) -> dict[str, Any]:
     """Run an unattended read-authorized health scan across active Wiki pages.
 
     Identifies pages past review_by, broken/conflicting fragment anchors, isolated graph nodes,
-    inconsistent tag casings, and open source conflicts.
+    inconsistent tag casings, and open source conflicts. When a vector index is
+    wired in, the scan also repairs missing or stale vectors (see
+    _check_vector_coverage).
     # [ACCEPTANCE]: 7. Background maintenance supports unattended updates of content, tags and relationships. Factual changes require evidence and automated review. The validity date is presented to readers without requiring reminders.
     """
     check_date = as_of_date or datetime.now(UTC).strftime("%Y-%m-%d")
     rules = await storage.list_access_rules()
+    all_active = await query_store.list_active_pages()
     readable = [
-        state
-        for state in await query_store.list_active_pages()
-        if _is_readable(state, rules, principal, source_ip)
+        state for state in all_active if _is_readable(state, rules, principal, source_ip)
     ]
 
     connected_ids: set[str] = set()
@@ -164,6 +170,17 @@ async def inspect_wiki_health(
         if len(variants) > 1
     }
 
+    # Vector coverage: repair missing/stale vectors so a failed upsert at
+    # submit time (or a model change) self-heals within one daily scan.
+    # Runs on all active pages regardless of the scan principal — the
+    # index stores no readable content and access is enforced at query
+    # time, exactly like the FTS5 rows. A failure here never fails the
+    # health scan.
+    if vector_index is not None:
+        vector_coverage = await _check_vector_coverage(query_store, vector_index, all_active)
+    else:
+        vector_coverage = {"enabled": False}
+
     return {
         "as_of_date": check_date,
         "scanned_page_count": len(readable),
@@ -173,6 +190,81 @@ async def inspect_wiki_health(
         "inconsistent_tags": inconsistent_tags,
         "open_conflicts": open_conflicts,
         "pages_missing_registry_fields": pages_missing_registry_fields,
+        "vector_coverage": vector_coverage,
+    }
+
+
+async def _check_vector_coverage(
+    query_store: QueryStore,
+    vector_index: VectorIndex,
+    all_active: list[StoredPageState],
+) -> dict[str, Any]:
+    """Compare the vector index against D1 and re-embed missing/stale pages."""
+    try:
+        stored = await vector_index.get_by_ids([state.page_id for state in all_active])
+    except Exception as exc:  # noqa: BLE001 - a dead vector channel must not fail the scan
+        logger.warning("Vector coverage check failed: %s", exc)
+        return {"enabled": True, "scanned": len(all_active), "error": str(exc)}
+    indexed_revision = {record.page_id: record.metadata.get("revision") for record in stored}
+    to_repair = [
+        VectorPageInput(
+            page_id=state.page_id,
+            title=state.title,
+            revision=state.current_revision,
+            page_kind=state.page_kind,
+            text=build_page_embedding_text(state.latest_payload),
+        )
+        for state in all_active
+        if indexed_revision.get(state.page_id) != state.current_revision
+    ]
+    failed: list[str] = []
+    if to_repair:
+        failed = await vector_index.index_pages(to_repair)
+    return {
+        "enabled": True,
+        "scanned": len(all_active),
+        "indexed": len(all_active) - len(to_repair),
+        "repaired": len(to_repair) - len(failed),
+        "failed": sorted(failed),
+    }
+
+
+async def backfill_vector_index(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    vector_index: VectorIndex,
+    principal: Principal,
+    source_ip: str | None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """(Re-)embed active pages into the vector index. Authenticated callers only.
+
+    Used for the initial load and after an embedding-model change (vectors
+    embed with a fixed model; changing the model makes every stored vector
+    stale). Indexing spends Workers AI quota, so anonymous callers are
+    rejected; read access is enforced at query time, not here.
+    """
+    if not principal.authenticated or not principal.actor_id:
+        return {"ok": False, "status": "unauthenticated", "message": "Authentication required."}
+    targets = (await query_store.list_active_pages())[: max(1, min(limit, 1000))]
+    failed = await vector_index.index_pages(
+        [
+            VectorPageInput(
+                page_id=state.page_id,
+                title=state.title,
+                revision=state.current_revision,
+                page_kind=state.page_kind,
+                text=build_page_embedding_text(state.latest_payload),
+            )
+            for state in targets
+        ]
+    )
+    return {
+        "ok": True,
+        "status": "backfilled",
+        "scanned": len(targets),
+        "indexed": len(targets) - len(failed),
+        "failed": sorted(failed),
     }
 
 
@@ -183,9 +275,12 @@ async def run_and_record_health_scan(
     source_ip: str | None,
     trigger_source: str,
     as_of_date: str | None,
+    vector_index: VectorIndex | None = None,
 ) -> MaintenanceRunRecord:
     """Execute a health scan and persist an auditable maintenance_runs record."""
-    report = await inspect_wiki_health(storage, query_store, principal, source_ip, as_of_date)
+    report = await inspect_wiki_health(
+        storage, query_store, principal, source_ip, as_of_date, vector_index=vector_index
+    )
     now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     record = MaintenanceRunRecord(
         run_id=f"maint-{uuid.uuid4().hex[:16]}",
