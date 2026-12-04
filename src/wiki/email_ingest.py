@@ -1,0 +1,601 @@
+"""Email ingestion, pending queue workflow, idempotent retries, and original asset retrieval.
+
+# [PLANS]: 5. Add original email and attachment storage, pending processing, safe retries and evidence retention.
+# [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from email import policy as email_policy
+from email.parser import BytesParser
+from typing import Any
+
+from wiki.auth import Action, PageAccessContext, Principal, evaluate_access
+from wiki.blobs import BlobStore
+from wiki.review import ContentReviewer
+from wiki.storage import (
+    EmailAssetStore,
+    IdempotencyRecord,
+    PendingEmailRecord,
+    StoredAsset,
+    WikiStorage,
+)
+from wiki.submission import OperationResult, SubmissionResult, submit_wiki_version
+
+PENDING_QUEUE_RESOURCE = PageAccessContext(
+    page_id="__pending__",
+    policy_ref="policy-pending-queue",
+    categories=frozenset({"__system__"}),
+    tags=frozenset({"__pending__"}),
+    read_restricted=True,
+)
+
+
+@dataclass(frozen=True)
+class ParsedAttachment:
+    """Single MIME attachment extracted from a raw email."""
+
+    filename: str
+    media_type: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class ParsedEmail:
+    """Structured fields extracted from a raw RFC-5322 MIME email."""
+
+    message_id: str
+    sender: str
+    recipient: str
+    subject: str
+    text_body: str
+    attachments: tuple[ParsedAttachment, ...]
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def parse_raw_email(
+    raw_bytes: bytes,
+    envelope_from: str,
+    envelope_to: str,
+) -> ParsedEmail:
+    """Parse a raw RFC-5322 MIME email into headers, plain text body, and attachments."""
+    msg = BytesParser(policy=email_policy.default).parsebytes(raw_bytes)
+    raw_msg_id = str(msg.get("Message-ID") or "").strip()
+    message_id = raw_msg_id or f"<sha256-{_sha256_hex(raw_bytes)[:24]}@memit.local>"
+    sender = str(msg.get("From") or envelope_from or "unknown-sender").strip()
+    recipient = str(msg.get("To") or envelope_to or "unknown-recipient").strip()
+    subject = str(msg.get("Subject") or "(no subject)").strip()
+
+    text_parts: list[str] = []
+    attachments: list[ParsedAttachment] = []
+
+    if msg.is_multipart():
+        for part in msg.walk():
+            if part.is_multipart():
+                continue
+            disposition = str(part.get_content_disposition() or "").lower()
+            filename = part.get_filename()
+            media_type = part.get_content_type()
+            payload = part.get_payload(decode=True)
+            raw_part = bytes(payload) if isinstance(payload, bytes) else b""
+
+            if disposition == "attachment" or filename:
+                attachments.append(
+                    ParsedAttachment(
+                        filename=str(filename or f"attachment-{len(attachments) + 1}"),
+                        media_type=media_type,
+                        data=raw_part,
+                    )
+                )
+            elif media_type == "text/plain":
+                charset = part.get_content_charset() or "utf-8"
+                text_parts.append(raw_part.decode(charset, errors="replace"))
+    else:
+        payload = msg.get_payload(decode=True)
+        raw_part = bytes(payload) if isinstance(payload, bytes) else b""
+        charset = msg.get_content_charset() or "utf-8"
+        text_parts.append(raw_part.decode(charset, errors="replace"))
+
+    return ParsedEmail(
+        message_id=message_id,
+        sender=sender,
+        recipient=recipient,
+        subject=subject,
+        text_body="\n\n".join(p.strip() for p in text_parts if p.strip()),
+        attachments=tuple(attachments),
+    )
+
+
+async def _store_immutable_asset(
+    email_store: EmailAssetStore,
+    blobs: BlobStore,
+    data: bytes,
+    media_type: str,
+    filename: str,
+    source_email_id: str,
+    now_iso: str,
+) -> StoredAsset:
+    """Content-address and persist immutable original bytes in BlobStore and SQL."""
+    digest = _sha256_hex(data)
+    asset_id = f"asset-{digest[:16]}"
+    blob_key = f"originals/{digest}"
+    if not await blobs.exists(blob_key):
+        await blobs.put(blob_key, data, media_type)
+    asset = StoredAsset(
+        asset_id=asset_id,
+        sha256=digest,
+        blob_key=blob_key,
+        media_type=media_type,
+        filename=filename,
+        size_bytes=len(data),
+        source_email_id=source_email_id,
+        created_at=now_iso,
+    )
+    return await email_store.save_asset(asset)
+
+
+async def ingest_raw_email(
+    email_store: EmailAssetStore,
+    blobs: BlobStore,
+    raw_eml: bytes,
+    envelope_from: str,
+    envelope_to: str,
+) -> PendingEmailRecord:
+    """Preserve raw email and all attachments in immutable storage and enqueue pending record.
+
+    Idempotent on Message-ID so retried email deliveries never duplicate pending records.
+    # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
+    """
+    parsed = parse_raw_email(raw_eml, envelope_from, envelope_to)
+    now_iso = _utc_now_iso()
+    email_id = f"email-{_sha256_hex(parsed.message_id.encode('utf-8'))[:16]}"
+
+    raw_asset = await _store_immutable_asset(
+        email_store=email_store,
+        blobs=blobs,
+        data=raw_eml,
+        media_type="message/rfc822",
+        filename=f"{email_id}.eml",
+        source_email_id=email_id,
+        now_iso=now_iso,
+    )
+
+    attachment_refs: list[dict[str, Any]] = []
+    for att in parsed.attachments:
+        stored_att = await _store_immutable_asset(
+            email_store=email_store,
+            blobs=blobs,
+            data=att.data,
+            media_type=att.media_type,
+            filename=att.filename,
+            source_email_id=email_id,
+            now_iso=now_iso,
+        )
+        attachment_refs.append(
+            {
+                "asset_id": stored_att.asset_id,
+                "filename": stored_att.filename,
+                "media_type": stored_att.media_type,
+                "size_bytes": stored_att.size_bytes,
+                "sha256": stored_att.sha256,
+            }
+        )
+
+    pending = PendingEmailRecord(
+        email_id=email_id,
+        message_id=parsed.message_id,
+        sender=parsed.sender,
+        recipient=parsed.recipient,
+        subject=parsed.subject,
+        received_at=now_iso,
+        raw_asset_id=raw_asset.asset_id,
+        text_body=parsed.text_body,
+        attachments=tuple(attachment_refs),
+        status="pending",
+        claimed_by=None,
+        claimed_at=None,
+        submitted_page_id=None,
+        submitted_revision=None,
+        idempotency_key=None,
+        cleared_at=None,
+    )
+    return await email_store.save_pending_email(pending)
+
+
+def _serialize_pending(record: PendingEmailRecord) -> dict[str, Any]:
+    return {
+        "email_id": record.email_id,
+        "message_id": record.message_id,
+        "sender": record.sender,
+        "recipient": record.recipient,
+        "subject": record.subject,
+        "received_at": record.received_at,
+        "raw_asset_id": record.raw_asset_id,
+        "text_body": record.text_body,
+        "attachments": list(record.attachments),
+        "status": record.status,
+        "claimed_by": record.claimed_by,
+        "claimed_at": record.claimed_at,
+        "submitted_page_id": record.submitted_page_id,
+        "submitted_revision": record.submitted_revision,
+        "idempotency_key": record.idempotency_key,
+        "cleared_at": record.cleared_at,
+    }
+
+
+async def _authorize_pending_queue(
+    storage: WikiStorage,
+    principal: Principal,
+    source_ip: str | None,
+    action: Action,
+) -> OperationResult | None:
+    if not principal.authenticated or not principal.actor_id:
+        return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    rules = await storage.list_access_rules()
+    decision = evaluate_access(rules, principal, action, PENDING_QUEUE_RESOURCE, source_ip)
+    if not decision.allowed:
+        return OperationResult(
+            False, "forbidden", 403, f"Forbidden ({action.value} pending): {decision.reason}", {}
+        )
+    return None
+
+
+async def list_pending_emails_authorized(
+    storage: WikiStorage,
+    email_store: EmailAssetStore,
+    principal: Principal,
+    source_ip: str | None,
+    include_cleared: bool,
+) -> OperationResult:
+    """List pending emails for an authorized processing agent."""
+    denied = await _authorize_pending_queue(storage, principal, source_ip, Action.READ)
+    if denied is not None:
+        return denied
+    records = await email_store.list_pending_emails(include_cleared=include_cleared)
+    return OperationResult(
+        ok=True,
+        status="ok",
+        http_status=200,
+        message=f"Found {len(records)} pending email(s).",
+        data={"emails": [_serialize_pending(r) for r in records]},
+    )
+
+
+async def claim_pending_email_authorized(
+    storage: WikiStorage,
+    email_store: EmailAssetStore,
+    principal: Principal,
+    source_ip: str | None,
+    email_id: str,
+) -> OperationResult:
+    """Idempotently claim a pending email for an authorized agent."""
+    denied = await _authorize_pending_queue(storage, principal, source_ip, Action.WRITE)
+    if denied is not None:
+        return denied
+
+    existing = await email_store.get_pending_email(email_id)
+    if existing is None:
+        return OperationResult(False, "not_found", 404, f"Pending email {email_id!r} not found.", {})
+    if existing.status == "cleared":
+        return OperationResult(
+            False, "already_cleared", 409, f"Pending email {email_id!r} is already cleared.", {}
+        )
+    if existing.status == "submitted":
+        return OperationResult(
+            ok=True,
+            status="already_submitted",
+            http_status=200,
+            message=f"Pending email {email_id!r} already produced formal version {existing.submitted_page_id} rev {existing.submitted_revision}.",
+            data={"email": _serialize_pending(existing)},
+        )
+
+    assert principal.actor_id is not None
+    claimed = await email_store.claim_pending_email(email_id, principal.actor_id, _utc_now_iso())
+    if claimed is None:
+        return OperationResult(
+            False,
+            "claim_conflict",
+            409,
+            f"Pending email {email_id!r} is currently claimed by {existing.claimed_by!r}.",
+            {},
+        )
+    return OperationResult(
+        ok=True,
+        status="claimed",
+        http_status=200,
+        message=f"Claimed pending email {email_id!r}.",
+        data={"email": _serialize_pending(claimed)},
+    )
+
+
+async def submit_from_pending_email(
+    storage: WikiStorage,
+    email_store: EmailAssetStore,
+    reviewer: ContentReviewer,
+    principal: Principal,
+    source_ip: str | None,
+    email_id: str,
+    page: dict[str, Any],
+    base_revision: int | None,
+    requested_read_restricted: bool | None,
+    idempotency_key: str,
+) -> SubmissionResult:
+    """Submit a formal Wiki version from a pending email with strict idempotency.
+
+    Failed validation or LLM review leaves the pending email intact. Retried submissions
+    using the same idempotency_key return the already-saved version without duplicates.
+    # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
+    """
+    clean_key = idempotency_key.strip()
+    if not clean_key:
+        return SubmissionResult(
+            ok=False,
+            status="validation_failed",
+            http_status=422,
+            message="idempotency_key is required when submitting from a pending email.",
+            page_id=None,
+            revision=None,
+            read_restricted=None,
+            review_by=None,
+            issues=({"path": "$.idempotency_key", "reason": "Must be a non-empty string."},),
+            review=None,
+        )
+
+    # 1. Check idempotency record first to guarantee retried calls never duplicate versions.
+    prior = await email_store.get_idempotency_record(clean_key)
+    if prior is not None:
+        return SubmissionResult(
+            ok=True,
+            status="saved",
+            http_status=200,
+            message=(
+                f"Idempotent replay: already saved {prior.page_id} revision {prior.revision}."
+            ),
+            page_id=prior.page_id,
+            revision=prior.revision,
+            read_restricted=None,
+            review_by=None,
+            issues=(),
+            review={"idempotent_replay": True},
+        )
+
+    pending = await email_store.get_pending_email(email_id)
+    if pending is None:
+        return SubmissionResult(
+            ok=False,
+            status="validation_failed",
+            http_status=404,
+            message=f"Pending email {email_id!r} not found.",
+            page_id=None,
+            revision=None,
+            read_restricted=None,
+            review_by=None,
+            issues=({"path": "$.email_id", "reason": f"Pending email {email_id!r} not found."},),
+            review=None,
+        )
+
+    if pending.submitted_page_id is not None and pending.submitted_revision is not None:
+        return SubmissionResult(
+            ok=True,
+            status="saved",
+            http_status=200,
+            message=(
+                f"Pending email {email_id!r} was already submitted as "
+                f"{pending.submitted_page_id} revision {pending.submitted_revision}."
+            ),
+            page_id=pending.submitted_page_id,
+            revision=pending.submitted_revision,
+            read_restricted=None,
+            review_by=None,
+            issues=(),
+            review={"idempotent_replay": True},
+        )
+
+    # 2. Run the exact shared formal submission pipeline (auth, 46-field checks, LLM review, save).
+    result = await submit_wiki_version(
+        storage=storage,
+        reviewer=reviewer,
+        principal=principal,
+        source_ip=source_ip,
+        page=page,
+        base_revision=base_revision,
+        requested_read_restricted=requested_read_restricted,
+    )
+    if not result.ok or result.page_id is None or result.revision is None:
+        # Failure retains pending data untouched.
+        return result
+
+    assert principal.actor_id is not None
+    await email_store.record_idempotency(
+        IdempotencyRecord(
+            idempotency_key=clean_key,
+            page_id=result.page_id,
+            revision=result.revision,
+            actor_id=principal.actor_id,
+            created_at=_utc_now_iso(),
+        )
+    )
+    await email_store.mark_pending_submitted(
+        email_id=email_id,
+        page_id=result.page_id,
+        revision=result.revision,
+        idempotency_key=clean_key,
+    )
+    return result
+
+
+async def clear_pending_email_authorized(
+    storage: WikiStorage,
+    email_store: EmailAssetStore,
+    blobs: BlobStore,
+    principal: Principal,
+    source_ip: str | None,
+    email_id: str,
+) -> OperationResult:
+    """Clear a pending email ONLY after formal version save and evidence retrievability checks.
+
+    Idempotent on retries; never deletes cited original assets or R2 blobs.
+    # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
+    """
+    denied = await _authorize_pending_queue(storage, principal, source_ip, Action.WRITE)
+    if denied is not None:
+        return denied
+
+    pending = await email_store.get_pending_email(email_id)
+    if pending is None:
+        return OperationResult(False, "not_found", 404, f"Pending email {email_id!r} not found.", {})
+
+    if pending.status == "cleared":
+        return OperationResult(
+            ok=True,
+            status="cleared",
+            http_status=200,
+            message=f"Pending email {email_id!r} already cleared; cited originals remain retained.",
+            data={
+                "email_id": email_id,
+                "submitted_page_id": pending.submitted_page_id,
+                "submitted_revision": pending.submitted_revision,
+                "retained_asset_ids": [
+                    pending.raw_asset_id,
+                    *(att["asset_id"] for att in pending.attachments),
+                ],
+            },
+        )
+
+    if pending.submitted_page_id is None or pending.submitted_revision is None:
+        return OperationResult(
+            False,
+            "not_submitted",
+            409,
+            (
+                f"Cannot clear pending email {email_id!r}: no formal Wiki version has been "
+                "saved from it yet."
+            ),
+            {},
+        )
+
+    saved_page = await storage.get_revision(pending.submitted_page_id, pending.submitted_revision)
+    if saved_page is None:
+        return OperationResult(
+            False,
+            "missing_version",
+            409,
+            "Cannot clear pending email: linked formal revision is missing.",
+            {},
+        )
+
+    # Verify every cited asset in the saved version and raw email is independently retrievable.
+    cited_asset_ids: set[str] = {pending.raw_asset_id}
+    for att in saved_page.get("attachments", []):
+        cited_asset_ids.add(str(att["asset_id"]))
+    for src in saved_page.get("sources", []):
+        if src.get("kind") in {"file", "email"} and str(src.get("ref", "")).startswith("asset-"):
+            cited_asset_ids.add(str(src["ref"]))
+
+    missing_assets: list[str] = []
+    for aid in sorted(cited_asset_ids):
+        meta = await email_store.get_asset(aid)
+        if meta is None or not await blobs.exists(meta.blob_key):
+            missing_assets.append(aid)
+
+    if missing_assets:
+        return OperationResult(
+            False,
+            "evidence_unretrievable",
+            409,
+            f"Cannot clear pending email {email_id!r}: cited originals missing: {missing_assets}.",
+            {"missing_asset_ids": missing_assets},
+        )
+
+    cleared_at = _utc_now_iso()
+    await email_store.mark_pending_cleared(email_id, cleared_at)
+    return OperationResult(
+        ok=True,
+        status="cleared",
+        http_status=200,
+        message=(
+            f"Cleared pending email {email_id!r}; {len(cited_asset_ids)} cited original(s) "
+            "verified and retained."
+        ),
+        data={
+            "email_id": email_id,
+            "cleared_at": cleared_at,
+            "submitted_page_id": pending.submitted_page_id,
+            "submitted_revision": pending.submitted_revision,
+            "retained_asset_ids": sorted(cited_asset_ids),
+        },
+    )
+
+
+async def retrieve_original_asset_authorized(
+    storage: WikiStorage,
+    email_store: EmailAssetStore,
+    blobs: BlobStore,
+    principal: Principal,
+    source_ip: str | None,
+    asset_id: str,
+    citing_page_id: str | None,
+    locator: str | None,
+) -> OperationResult:
+    """Retrieve a retained original asset after enforcing read permissions.
+
+    # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
+    """
+    rules = await storage.list_access_rules()
+    if citing_page_id:
+        page_state = await storage.get_page_state(citing_page_id)
+        if page_state is None or page_state.deleted_at is not None:
+            return OperationResult(
+                False, "not_found", 404, f"Citing page {citing_page_id!r} not found.", {}
+            )
+        ctx = PageAccessContext(
+            page_id=page_state.page_id,
+            policy_ref=page_state.policy_ref,
+            categories=frozenset(str(c) for c in page_state.latest_payload["categories"]),
+            tags=frozenset(str(t) for t in page_state.latest_payload["tags"]),
+            read_restricted=page_state.read_restricted,
+        )
+        decision = evaluate_access(rules, principal, Action.READ, ctx, source_ip)
+        if not decision.allowed:
+            return OperationResult(False, "forbidden", 403, f"Forbidden: {decision.reason}", {})
+    else:
+        denied = await _authorize_pending_queue(storage, principal, source_ip, Action.READ)
+        if denied is not None:
+            return denied
+
+    asset = await email_store.get_asset(asset_id)
+    if asset is None:
+        return OperationResult(False, "not_found", 404, f"Asset {asset_id!r} not found.", {})
+
+    blob = await blobs.get(asset.blob_key)
+    if blob is None:
+        return OperationResult(
+            False, "not_found", 404, f"Blob payload for asset {asset_id!r} not found.", {}
+        )
+
+    return OperationResult(
+        ok=True,
+        status="ok",
+        http_status=200,
+        message=f"Retrieved original asset {asset_id!r}.",
+        data={
+            "asset_id": asset.asset_id,
+            "filename": asset.filename,
+            "media_type": asset.media_type,
+            "sha256": asset.sha256,
+            "size_bytes": asset.size_bytes,
+            "locator": locator or "全文",
+            "content_base64": base64.b64encode(blob.data).decode("ascii"),
+        },
+    )

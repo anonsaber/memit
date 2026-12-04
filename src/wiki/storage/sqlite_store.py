@@ -14,7 +14,7 @@ from typing import Any
 from wiki.auth import AccessRule, deserialize_rule, serialize_rule
 from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError
 
-MIGRATION_0001 = Path(__file__).resolve().parents[3] / "migrations" / "0001_initial_schema.sql"
+MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
 
 
 class SqliteWikiStorage:
@@ -25,18 +25,23 @@ class SqliteWikiStorage:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON;")
 
+    @property
+    def connection(self) -> sqlite3.Connection:
+        """Expose underlying SQLite connection for co-located repository modules."""
+        return self._conn
+
     @classmethod
     def in_memory(cls) -> SqliteWikiStorage:
-        """Create a fresh in-memory SQLite database initialized with 0001_initial_schema.sql."""
+        """Create a fresh in-memory SQLite database initialized with all migrations."""
         conn = sqlite3.connect(":memory:")
         storage = cls(conn)
         storage.apply_migrations()
         return storage
 
     def apply_migrations(self) -> None:
-        """Execute repository SQL migrations idempotently."""
-        sql = MIGRATION_0001.read_text(encoding="utf-8")
-        self._conn.executescript(sql)
+        """Execute all repository SQL migrations in lexical order."""
+        for migration_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
+            self._conn.executescript(migration_file.read_text(encoding="utf-8"))
 
     async def get_page_state(self, page_id: str) -> StoredPageState | None:
         """Load page metadata, latest 46-field JSON payload, and retired block IDs."""

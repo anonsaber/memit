@@ -47,8 +47,9 @@ from wiki.auth import (  # noqa: E402
     Principal,
     StaticTokenIdentityAdapter,
 )
+from wiki.blobs import MemoryBlobStore  # noqa: E402
 from wiki.review import OpenAiContentReviewer  # noqa: E402
-from wiki.storage import SqliteWikiStorage  # noqa: E402
+from wiki.storage import SqliteEmailAssetStore, SqliteWikiStorage  # noqa: E402
 
 
 class ScriptedHttpPoster:
@@ -177,7 +178,14 @@ async def _setup_app(
         max_retries=2,
         timeout_seconds=10.0,
     )
-    app = build_asgi_app(identity, storage, reviewer, ("CF-Connecting-IP",))
+    app = build_asgi_app(
+        identity,
+        storage,
+        SqliteEmailAssetStore(storage.connection),
+        MemoryBlobStore(),
+        reviewer,
+        ("CF-Connecting-IP",),
+    )
     return app, storage, poster
 
 

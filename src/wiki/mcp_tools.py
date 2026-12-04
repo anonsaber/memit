@@ -26,14 +26,22 @@ from wiki.auth import (
     get_current_security_state,
     serialize_rule,
 )
+from wiki.blobs import BlobStore
 from wiki.contract import (
     MCP_CONTRACT_INSTRUCTIONS,
     PAGE_SCHEMA,
     build_contract_document,
     validate_page,
 )
+from wiki.email_ingest import (
+    claim_pending_email_authorized,
+    clear_pending_email_authorized,
+    list_pending_emails_authorized,
+    retrieve_original_asset_authorized,
+    submit_from_pending_email,
+)
 from wiki.review import ContentReviewer
-from wiki.storage import WikiStorage
+from wiki.storage import EmailAssetStore, WikiStorage
 from wiki.submission import (
     delete_wiki_page,
     list_wiki_revisions,
@@ -157,8 +165,30 @@ async def _require_permission_management(storage: WikiStorage) -> None:
         raise ToolError(f"Forbidden: {decision.reason}")
 
 
+def build_submit_pending_input_schema() -> dict[str, Any]:
+    """Build the MCP submit_from_pending_email inputSchema embedding PAGE_SCHEMA."""
+    return {
+        "type": "object",
+        "properties": {
+            "email_id": {"type": "string", "minLength": 1},
+            "idempotency_key": {"type": "string", "minLength": 1},
+            "page": PAGE_SCHEMA,
+            "base_revision": {"type": ["integer", "null"], "minimum": 1},
+            "read_restricted": {"type": ["boolean", "null"]},
+        },
+        "required": ["email_id", "idempotency_key", "page"],
+        "additionalProperties": False,
+        "description": (
+            f"{SUBMIT_TOOL_DESCRIPTION} Links the saved version to email_id idempotently "
+            "using idempotency_key; failed reviews retain pending data."
+        ),
+    }
+
+
 def build_wiki_tools(
     storage: WikiStorage,
+    email_store: EmailAssetStore,
+    blobs: BlobStore,
     reviewer: ContentReviewer,
 ) -> list[Tool]:
     """Construct MCP Tool instances for contract discovery, submission, read, and authorization."""
@@ -293,9 +323,93 @@ def build_wiki_tools(
         deleted = await storage.delete_access_rule(rule_id)
         return {"deleted": deleted, "rule_id": rule_id}
 
+    async def list_pending_emails_handler(include_cleared: bool = False) -> dict[str, Any]:
+        """List pending emails awaiting agent processing."""
+        sec = get_current_security_state()
+        result = await list_pending_emails_authorized(
+            storage, email_store, sec.principal, sec.source_ip, include_cleared
+        )
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def claim_pending_email_handler(email_id: str) -> dict[str, Any]:
+        """Idempotently claim a pending email for processing."""
+        sec = get_current_security_state()
+        result = await claim_pending_email_authorized(
+            storage, email_store, sec.principal, sec.source_ip, email_id
+        )
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def submit_from_pending_email_handler(
+        email_id: str,
+        idempotency_key: str,
+        page: dict[str, Any],
+        base_revision: int | None = None,
+        read_restricted: bool | None = None,
+    ) -> dict[str, Any]:
+        """Submit a formal version from a claimed pending email with idempotent retries."""
+        sec = get_current_security_state()
+        result = await submit_from_pending_email(
+            storage=storage,
+            email_store=email_store,
+            reviewer=reviewer,
+            principal=sec.principal,
+            source_ip=sec.source_ip,
+            email_id=email_id,
+            page=page,
+            base_revision=base_revision,
+            requested_read_restricted=read_restricted,
+            idempotency_key=idempotency_key,
+        )
+        return result.to_dict()
+
+    submit_pending_tool = Tool.from_function(
+        submit_from_pending_email_handler,
+        name="submit_from_pending_email",
+        title="Submit Formal Version From Pending Email",
+        description=(
+            f"{SUBMIT_TOOL_DESCRIPTION} Idempotent on idempotency_key; failed reviews retain pending."
+        ),
+    ).model_copy(update={"parameters": build_submit_pending_input_schema()})
+
+    async def clear_pending_email_handler(email_id: str) -> dict[str, Any]:
+        """Clear a submitted pending email only after confirming cited originals remain retrievable."""
+        sec = get_current_security_state()
+        result = await clear_pending_email_authorized(
+            storage, email_store, blobs, sec.principal, sec.source_ip, email_id
+        )
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
+    async def get_original_asset_handler(
+        asset_id: str,
+        citing_page_id: str | None = None,
+        locator: str | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve a retained original email or PDF attachment with read authorization."""
+        sec = get_current_security_state()
+        result = await retrieve_original_asset_authorized(
+            storage=storage,
+            email_store=email_store,
+            blobs=blobs,
+            principal=sec.principal,
+            source_ip=sec.source_ip,
+            asset_id=asset_id,
+            citing_page_id=citing_page_id,
+            locator=locator,
+        )
+        if not result.ok:
+            raise ToolError(f"{result.status}: {result.message}")
+        return result.to_dict()
+
     return [
         validate_tool,
         submit_tool,
+        submit_pending_tool,
         Tool.from_function(
             get_wiki_contract_handler,
             name="get_wiki_contract",
@@ -334,6 +448,36 @@ def build_wiki_tools(
             name="delete_wiki_page",
             title="Delete Wiki Page",
             description="Soft-delete a Wiki page while preserving timeline history. Requires delete permission.",
+        ),
+        Tool.from_function(
+            list_pending_emails_handler,
+            name="list_pending_emails",
+            title="List Pending Emails",
+            description="List raw emails and attachments preserved in pending for authorized agents.",
+        ),
+        Tool.from_function(
+            claim_pending_email_handler,
+            name="claim_pending_email",
+            title="Claim Pending Email",
+            description="Idempotently claim a pending email for organization and formal submission.",
+        ),
+        Tool.from_function(
+            clear_pending_email_handler,
+            name="clear_pending_email",
+            title="Clear Submitted Pending Email",
+            description=(
+                "Clear pending email after formal version save and verification that cited "
+                "originals remain independently retrievable."
+            ),
+        ),
+        Tool.from_function(
+            get_original_asset_handler,
+            name="get_original_asset",
+            title="Retrieve Retained Original Asset",
+            description=(
+                "Retrieve an immutable retained original email or PDF attachment (with locator) "
+                "enforcing read permissions on the citing page or pending queue."
+            ),
         ),
         Tool.from_function(
             whoami_handler,
@@ -376,11 +520,13 @@ def build_wiki_tools(
 
 def create_wiki_mcp_server(
     storage: WikiStorage,
+    email_store: EmailAssetStore,
+    blobs: BlobStore,
     reviewer: ContentReviewer,
 ) -> MCPServer[Any]:
-    """Create the stateless official MCP SDK server with contract, submission, and policy tools."""
+    """Create the stateless official MCP SDK server with contract, submission, email, and policy tools."""
     return MCPServer(
         name="memit",
         instructions=MCP_CONTRACT_INSTRUCTIONS,
-        tools=build_wiki_tools(storage, reviewer),
+        tools=build_wiki_tools(storage, email_store, blobs, reviewer),
     )
