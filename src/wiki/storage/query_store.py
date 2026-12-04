@@ -1,24 +1,99 @@
-"""Read-side query adapters for search, graph traversal, and maintenance scans.
+"""Read-side query adapters with FTS5 candidate lookup, N+1-free listing, and maintenance logs.
 
 # [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
+# [PLANS]: 7. Add unattended agent maintenance and measure the end-to-end scenarios described in ACCEPTANCE.md.
 # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+# [ACCEPTANCE]: 7. Background maintenance supports unattended updates of content, tags and relationships. Factual changes require evidence and automated review. The validity date is presented to readers without requiring reminders.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from wiki.storage.base import StoredPageState
 from wiki.storage.d1_store import _extract_rows
 
+_FTS_TERM_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+")
+
+
+@dataclass(frozen=True)
+class MaintenanceRunRecord:
+    """Persisted record of an unattended or manual health-scan run."""
+
+    run_id: str
+    trigger_source: str
+    as_of_date: str
+    scanned_page_count: int
+    past_review_by_count: int
+    broken_inclusion_count: int
+    isolated_page_count: int
+    report: dict[str, Any]
+    created_at: str
+
+
+def build_safe_fts_query(raw_query: str) -> str | None:
+    """Convert arbitrary user search text into a safe FTS5 OR prefix query."""
+    terms = _FTS_TERM_RE.findall(raw_query.strip())
+    if not terms:
+        return None
+    quoted = [f'"{term}"*' for term in terms[:12]]
+    return " OR ".join(quoted)
+
+
+def _group_retired_blocks(rows: list[dict[str, Any]]) -> dict[str, frozenset[str]]:
+    """Group retired block rows by page_id in a single pass (eliminates N+1 queries)."""
+    grouped: dict[str, set[str]] = {}
+    for row in rows:
+        grouped.setdefault(str(row["page_id"]), set()).add(str(row["block_id"]))
+    return {pid: frozenset(ids) for pid, ids in grouped.items()}
+
+
+def _rows_to_page_states(
+    page_rows: list[dict[str, Any]],
+    retired_by_page: dict[str, frozenset[str]],
+) -> list[StoredPageState]:
+    """Hydrate StoredPageState objects from joined pages + page_revisions rows."""
+    return [
+        StoredPageState(
+            page_id=str(row["page_id"]),
+            current_revision=int(row["current_revision"]),
+            title=str(row["title"]),
+            page_kind=str(row["page_kind"]),
+            policy_ref=str(row["policy_ref"]),
+            read_restricted=bool(row["read_restricted"]),
+            locked_by=row.get("locked_by"),
+            locked_at=row.get("locked_at"),
+            deleted_at=row.get("deleted_at"),
+            created_at=str(row["created_at"]),
+            updated_at=str(row["updated_at"]),
+            latest_payload=json.loads(str(row["payload_json"])),
+            retired_block_ids=retired_by_page.get(str(row["page_id"]), frozenset()),
+        )
+        for row in page_rows
+    ]
+
 
 class QueryStore(Protocol):
-    """Replaceable read-side repository listing active pages and graph relations."""
+    """Replaceable read-side repository for FTS5 search, graph listing, and maintenance logs."""
 
     async def list_active_pages(self) -> list[StoredPageState]:
         """Return all non-deleted pages with their latest 46-field payloads."""
+        ...
+
+    async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
+        """Retrieve candidate active pages via SQLite/D1 FTS5 index."""
+        ...
+
+    async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:
+        """Persist a scheduled or manual maintenance health-scan run."""
+        ...
+
+    async def list_maintenance_runs(self, limit: int) -> list[MaintenanceRunRecord]:
+        """List recent maintenance health-scan runs ordered newest first."""
         ...
 
 
@@ -29,52 +104,109 @@ class SqliteQueryStore:
         self._conn = conn
 
     async def list_active_pages(self) -> list[StoredPageState]:
-        """Load all non-deleted pages and their latest revision payloads from SQLite."""
-        rows = self._conn.execute(
-            """
-            SELECT p.*, r.payload_json
-            FROM pages p
-            JOIN page_revisions r
-              ON r.page_id = p.page_id AND r.revision = p.current_revision
-            WHERE p.deleted_at IS NULL
-            ORDER BY p.updated_at DESC
-            """
-        ).fetchall()
-        results: list[StoredPageState] = []
-        for row in rows:
-            retired_rows = self._conn.execute(
-                "SELECT block_id FROM retired_block_ids WHERE page_id = ?",
-                (row["page_id"],),
+        """Load all non-deleted pages without N+1 queries."""
+        page_rows = [
+            dict(row)
+            for row in self._conn.execute(
+                """
+                SELECT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                WHERE p.deleted_at IS NULL
+                ORDER BY p.updated_at DESC
+                """
             ).fetchall()
-            results.append(
-                StoredPageState(
-                    page_id=str(row["page_id"]),
-                    current_revision=int(row["current_revision"]),
-                    title=str(row["title"]),
-                    page_kind=str(row["page_kind"]),
-                    policy_ref=str(row["policy_ref"]),
-                    read_restricted=bool(row["read_restricted"]),
-                    locked_by=row["locked_by"],
-                    locked_at=row["locked_at"],
-                    deleted_at=row["deleted_at"],
-                    created_at=str(row["created_at"]),
-                    updated_at=str(row["updated_at"]),
-                    latest_payload=json.loads(str(row["payload_json"])),
-                    retired_block_ids=frozenset(str(r["block_id"]) for r in retired_rows),
-                )
+        ]
+        if not page_rows:
+            return []
+        retired_rows = [
+            dict(row)
+            for row in self._conn.execute("SELECT page_id, block_id FROM retired_block_ids").fetchall()
+        ]
+        return _rows_to_page_states(page_rows, _group_retired_blocks(retired_rows))
+
+    async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
+        """Use pages_fts MATCH for scalable candidate retrieval in SQLite."""
+        fts_query = build_safe_fts_query(raw_query)
+        if not fts_query:
+            return []
+        try:
+            rows = [
+                dict(row)
+                for row in self._conn.execute(
+                    """
+                    SELECT p.*, r.payload_json
+                    FROM pages_fts f
+                    JOIN pages p ON p.page_id = f.page_id
+                    JOIN page_revisions r
+                      ON r.page_id = p.page_id AND r.revision = p.current_revision
+                    WHERE p.deleted_at IS NULL AND pages_fts MATCH ?
+                    ORDER BY bm25(pages_fts) ASC
+                    LIMIT ?
+                    """,
+                    (fts_query, max(1, min(limit, 100))),
+                ).fetchall()
+            ]
+        except sqlite3.OperationalError:
+            return []
+        return _rows_to_page_states(rows, {})
+
+    async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:
+        """Persist a maintenance health-scan record in SQLite."""
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO maintenance_runs (
+                    run_id, trigger_source, as_of_date, scanned_page_count,
+                    past_review_by_count, broken_inclusion_count, isolated_page_count,
+                    report_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.run_id,
+                    record.trigger_source,
+                    record.as_of_date,
+                    record.scanned_page_count,
+                    record.past_review_by_count,
+                    record.broken_inclusion_count,
+                    record.isolated_page_count,
+                    json.dumps(record.report, ensure_ascii=False),
+                    record.created_at,
+                ),
             )
-        return results
+
+    async def list_maintenance_runs(self, limit: int) -> list[MaintenanceRunRecord]:
+        """List recent maintenance runs ordered newest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM maintenance_runs ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(limit, 50)),),
+        ).fetchall()
+        return [
+            MaintenanceRunRecord(
+                run_id=str(row["run_id"]),
+                trigger_source=str(row["trigger_source"]),
+                as_of_date=str(row["as_of_date"]),
+                scanned_page_count=int(row["scanned_page_count"]),
+                past_review_by_count=int(row["past_review_by_count"]),
+                broken_inclusion_count=int(row["broken_inclusion_count"]),
+                isolated_page_count=int(row["isolated_page_count"]),
+                report=json.loads(str(row["report_json"])),
+                created_at=str(row["created_at"]),
+            )
+            for row in rows
+        ]
 
 
 class D1QueryStore:
-    """Cloudflare D1 QueryStore listing active pages with latest payloads."""
+    """Cloudflare D1 QueryStore with FTS5 candidate lookup and single-pass hydration."""
 
     def __init__(self, db: Any) -> None:
         self._db = db
 
     async def list_active_pages(self) -> list[StoredPageState]:
-        """Load all non-deleted pages and latest revision payloads from D1."""
-        rows = _extract_rows(
+        """Load all non-deleted pages from D1 in two flat queries (zero N+1)."""
+        page_rows = _extract_rows(
             await self._db.prepare(
                 """
                 SELECT p.*, r.payload_json
@@ -86,30 +218,81 @@ class D1QueryStore:
                 """
             ).all()
         )
-        results: list[StoredPageState] = []
-        for row in rows:
-            retired_rows = _extract_rows(
+        if not page_rows:
+            return []
+        retired_rows = _extract_rows(
+            await self._db.prepare("SELECT page_id, block_id FROM retired_block_ids").all()
+        )
+        return _rows_to_page_states(page_rows, _group_retired_blocks(retired_rows))
+
+    async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
+        """Query Cloudflare D1 pages_fts FTS5 virtual table for candidate pages."""
+        fts_query = build_safe_fts_query(raw_query)
+        if not fts_query:
+            return []
+        try:
+            rows = _extract_rows(
                 await self._db.prepare(
-                    "SELECT block_id FROM retired_block_ids WHERE page_id = ?"
+                    """
+                    SELECT p.*, r.payload_json
+                    FROM pages_fts f
+                    JOIN pages p ON p.page_id = f.page_id
+                    JOIN page_revisions r
+                      ON r.page_id = p.page_id AND r.revision = p.current_revision
+                    WHERE p.deleted_at IS NULL AND pages_fts MATCH ?
+                    ORDER BY bm25(pages_fts) ASC
+                    LIMIT ?
+                    """
                 )
-                .bind(str(row["page_id"]))
+                .bind(fts_query, max(1, min(limit, 100)))
                 .all()
             )
-            results.append(
-                StoredPageState(
-                    page_id=str(row["page_id"]),
-                    current_revision=int(row["current_revision"]),
-                    title=str(row["title"]),
-                    page_kind=str(row["page_kind"]),
-                    policy_ref=str(row["policy_ref"]),
-                    read_restricted=bool(row["read_restricted"]),
-                    locked_by=row.get("locked_by"),
-                    locked_at=row.get("locked_at"),
-                    deleted_at=row.get("deleted_at"),
-                    created_at=str(row["created_at"]),
-                    updated_at=str(row["updated_at"]),
-                    latest_payload=json.loads(str(row["payload_json"])),
-                    retired_block_ids=frozenset(str(r["block_id"]) for r in retired_rows),
-                )
+        except Exception:  # noqa: BLE001
+            return []
+        return _rows_to_page_states(rows, {})
+
+    async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:
+        """Persist a maintenance health-scan run into D1."""
+        await self._db.prepare(
+            """
+            INSERT INTO maintenance_runs (
+                run_id, trigger_source, as_of_date, scanned_page_count,
+                past_review_by_count, broken_inclusion_count, isolated_page_count,
+                report_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+        ).bind(
+            record.run_id,
+            record.trigger_source,
+            record.as_of_date,
+            record.scanned_page_count,
+            record.past_review_by_count,
+            record.broken_inclusion_count,
+            record.isolated_page_count,
+            json.dumps(record.report, ensure_ascii=False),
+            record.created_at,
+        ).run()
+
+    async def list_maintenance_runs(self, limit: int) -> list[MaintenanceRunRecord]:
+        """List recent maintenance runs from D1 ordered newest first."""
+        rows = _extract_rows(
+            await self._db.prepare(
+                "SELECT * FROM maintenance_runs ORDER BY created_at DESC LIMIT ?"
             )
-        return results
+            .bind(max(1, min(limit, 50)))
+            .all()
+        )
+        return [
+            MaintenanceRunRecord(
+                run_id=str(row["run_id"]),
+                trigger_source=str(row["trigger_source"]),
+                as_of_date=str(row["as_of_date"]),
+                scanned_page_count=int(row["scanned_page_count"]),
+                past_review_by_count=int(row["past_review_by_count"]),
+                broken_inclusion_count=int(row["broken_inclusion_count"]),
+                isolated_page_count=int(row["isolated_page_count"]),
+                report=json.loads(str(row["report_json"])),
+                created_at=str(row["created_at"]),
+            )
+            for row in rows
+        ]

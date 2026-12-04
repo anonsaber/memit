@@ -385,6 +385,28 @@ async def submit_from_pending_email(
             review=None,
         )
 
+    if pending.claimed_by is not None and pending.claimed_by != principal.actor_id:
+        return SubmissionResult(
+            ok=False,
+            status="forbidden",
+            http_status=403,
+            message=(
+                f"Pending email {email_id!r} is claimed by {pending.claimed_by!r}; "
+                f"caller {principal.actor_id!r} cannot submit it."
+            ),
+            page_id=None,
+            revision=None,
+            read_restricted=None,
+            review_by=None,
+            issues=(
+                {
+                    "path": "$.email_id",
+                    "reason": f"Email is currently claimed by {pending.claimed_by!r}.",
+                },
+            ),
+            review=None,
+        )
+
     if pending.submitted_page_id is not None and pending.submitted_revision is not None:
         return SubmissionResult(
             ok=True,

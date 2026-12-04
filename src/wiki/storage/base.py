@@ -7,12 +7,34 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from wiki.auth import AccessRule
 
 ReviewStatus = Literal["approved", "rejected", "unavailable"]
+
+
+def build_fts_row(page: Mapping[str, Any]) -> tuple[str, str, str, str, str, str, str, str, str, str]:
+    """Extract normalized FTS5 index columns from a validated 46-field Wiki version."""
+    body_text = " ".join(
+        str(b["value"].get("text") or b["value"].get("code") or "")
+        for b in page.get("blocks", [])
+        if b.get("kind") in {"text", "code"}
+    )
+    return (
+        str(page["page_id"]),
+        str(page["title"]),
+        str(page["summary"]),
+        str(page["purpose"]),
+        " ".join(str(x) for x in page.get("aliases", [])),
+        " ".join(str(x) for x in page.get("search_phrases", [])),
+        " ".join(str(item["text"]) for item in page.get("symptoms", [])),
+        " ".join(str(item["text"]) for item in page.get("error_messages", [])),
+        " ".join(str(x) for x in page.get("tags", [])),
+        body_text,
+    )
 
 
 class VersionConflictError(RuntimeError):

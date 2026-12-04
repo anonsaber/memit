@@ -140,8 +140,9 @@ async def search_wiki_pages(
         return {"query": "", "count": 0, "results": []}
 
     rules = await storage.list_access_rules()
-    all_pages = await query_store.list_active_pages()
-    readable = _filter_readable_pages(all_pages, rules, principal, source_ip)
+    fts_candidates = await query_store.search_active_pages_fts(clean_query, max(limit * 4, 25))
+    candidate_pages = fts_candidates if fts_candidates else await query_store.list_active_pages()
+    readable = _filter_readable_pages(candidate_pages, rules, principal, source_ip)
 
     query_tokens = tokenize_text(clean_query)
     raw_lower = clean_query.lower()

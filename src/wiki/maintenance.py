@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 from wiki.auth import Action, PageAccessContext, Principal, evaluate_access
 from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
-from wiki.storage import QueryStore, StoredPageState, WikiStorage
+from wiki.storage import MaintenanceRunRecord, QueryStore, StoredPageState, WikiStorage
 from wiki.submission import SubmissionResult, submit_wiki_version
 
 METADATA_ONLY_FIELDS: frozenset[str] = frozenset(
@@ -143,6 +144,32 @@ async def inspect_wiki_health(
         "inconsistent_tags": inconsistent_tags,
         "open_conflicts": open_conflicts,
     }
+
+
+async def run_and_record_health_scan(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    trigger_source: str,
+    as_of_date: str | None,
+) -> MaintenanceRunRecord:
+    """Execute a health scan and persist an auditable maintenance_runs record."""
+    report = await inspect_wiki_health(storage, query_store, principal, source_ip, as_of_date)
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    record = MaintenanceRunRecord(
+        run_id=f"maint-{uuid.uuid4().hex[:16]}",
+        trigger_source=trigger_source,
+        as_of_date=str(report["as_of_date"]),
+        scanned_page_count=int(report["scanned_page_count"]),
+        past_review_by_count=len(report["past_review_by_pages"]),
+        broken_inclusion_count=len(report["broken_inclusions"]),
+        isolated_page_count=len(report["isolated_pages"]),
+        report=report,
+        created_at=now_iso,
+    )
+    await query_store.record_maintenance_run(record)
+    return record
 
 
 async def run_maintenance_update(

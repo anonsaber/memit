@@ -1,0 +1,32 @@
+# [PLANS]: 3. Implement decoupled identity and authorization, including public-read defaults, explicit restrictions, page/user/IP conditions and separate operations.
+# Local development and acceptance OpenID Connect (Dex) configuration.
+# NOT for production secrets; test credentials are scoped to local LAN validation only.
+issuer: http://172.16.10.180:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  passwordConnector: local
+  grantTypes:
+    - authorization_code
+    - refresh_token
+    - password
+
+staticClients:
+  - id: memit-wiki
+    redirectURIs:
+      - http://172.16.10.180:8787/callback
+    name: Memit Wiki OIDC Client
+    secret: memit-local-oidc-client-secret
+
+enablePasswordDB: true
+staticPasswords:
+  - email: alice@motofans.club
+    # Standard Dex dev bcrypt hash for "password"
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: alice
+    userID: "user-alice-oidc"

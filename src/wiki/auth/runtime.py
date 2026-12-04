@@ -89,7 +89,7 @@ class AuthMiddleware:
             source_ip=source_ip,
             headers=headers,
         )
-        principal = self._identity_adapter.authenticate(auth_ctx)
+        principal = await self._identity_adapter.authenticate_async(auth_ctx)
         token = _SECURITY_STATE.set(RequestSecurityState(principal=principal, source_ip=source_ip))
         try:
             await self._app(scope, receive, send)

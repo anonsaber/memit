@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from wiki.auth import AccessRule, deserialize_rule, serialize_rule
-from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError
+from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError, build_fts_row
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
 
@@ -228,6 +228,17 @@ class SqliteWikiStorage:
                         """,
                         (page_id, retired_id, revision),
                     )
+
+                self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
+                self._conn.execute(
+                    """
+                    INSERT INTO pages_fts (
+                        page_id, title, summary, purpose, aliases,
+                        search_phrases, symptoms, error_messages, tags, body_text
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    build_fts_row(page),
+                )
         except sqlite3.IntegrityError as exc:
             raise VersionConflictError(
                 f"Version persistence conflict for {page_id!r} revision {revision}: {exc}"
@@ -267,6 +278,8 @@ class SqliteWikiStorage:
                 """,
                 (deleted_at, deleted_at, page_id),
             )
+            if cursor.rowcount == 1:
+                self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
         return cursor.rowcount == 1
 
     async def list_access_rules(self) -> tuple[AccessRule, ...]:

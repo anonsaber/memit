@@ -1,0 +1,12 @@
+# [PLANS]: 3. Implement decoupled identity and authorization, including public-read defaults, explicit restrictions, page/user/IP conditions and separate operations.
+# Uses designated proxy image repo-home.motofans.club/dockerhub/dexidp/dex:latest
+services:
+  dex:
+    image: repo-home.motofans.club/dockerhub/dexidp/dex:latest
+    container_name: memit-dex-oidc
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    ports:
+      - "5556:5556"
+    volumes:
+      - ./config/dex.yaml:/etc/dex/config.yaml:ro
+    restart: unless-stopped

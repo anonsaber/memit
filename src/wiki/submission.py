@@ -133,6 +133,98 @@ def _reject_submission(
     )
 
 
+async def _validate_submission_inclusions(
+    storage: WikiStorage,
+    rules: tuple[Any, ...],
+    principal: Principal,
+    source_ip: str | None,
+    page: dict[str, Any],
+) -> SubmissionResult | None:
+    """Verify every inclusion block references an existing, readable target page and anchor.
+
+    # [ACCEPTANCE]: 5. Every formal update retains a version with its rationale. Stable fragment references resolve appropriately after source changes. Historical views preserve the referenced historical source version. Missing anchors or applicability conflicts are reported.
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    forbidden_issues: list[dict[str, str]] = []
+    missing_issues: list[dict[str, str]] = []
+
+    for idx, blk in enumerate(page.get("blocks", [])):
+        if blk.get("kind") != "inclusion":
+            continue
+        val = blk["value"]
+        target_page_id = str(val["page_id"])
+        target_block_id = str(val["block_id"])
+        target_rev = int(val["revision"])
+        path = f"$.blocks[{idx}].value"
+
+        target_state = await storage.get_page_state(target_page_id)
+        if target_state is None or target_state.deleted_at is not None:
+            missing_issues.append(
+                {
+                    "path": path,
+                    "reason": f"Inclusion target page {target_page_id!r} does not exist or was deleted.",
+                }
+            )
+            continue
+
+        target_ctx = _context_from_state(target_state)
+        read_decision = evaluate_access(rules, principal, Action.READ, target_ctx, source_ip)
+        if not read_decision.allowed:
+            forbidden_issues.append(
+                {
+                    "path": path,
+                    "reason": (
+                        f"Read permission denied for inclusion target page {target_page_id!r}: "
+                        f"{read_decision.reason}"
+                    ),
+                }
+            )
+            continue
+
+        target_payload = await storage.get_revision(target_page_id, target_rev)
+        if target_payload is None:
+            missing_issues.append(
+                {
+                    "path": path,
+                    "reason": (
+                        f"Inclusion target revision {target_rev} not found on page {target_page_id!r}."
+                    ),
+                }
+            )
+            continue
+
+        if not any(b.get("id") == target_block_id for b in target_payload.get("blocks", [])):
+            missing_issues.append(
+                {
+                    "path": path,
+                    "reason": (
+                        f"Inclusion target anchor {target_block_id!r} not found in "
+                        f"{target_page_id!r} revision {target_rev}."
+                    ),
+                }
+            )
+
+    if forbidden_issues:
+        return _reject_submission(
+            "forbidden",
+            403,
+            "Forbidden: inclusion references target page(s) without read permission.",
+            str(page["page_id"]),
+            forbidden_issues + missing_issues,
+            None,
+        )
+    if missing_issues:
+        return _reject_submission(
+            "validation_failed",
+            422,
+            f"Inclusion target validation failed ({len(missing_issues)} error(s)).",
+            str(page["page_id"]),
+            missing_issues,
+            None,
+        )
+    return None
+
+
 async def submit_wiki_version(
     storage: WikiStorage,
     reviewer: ContentReviewer,
@@ -358,6 +450,13 @@ async def submit_wiki_version(
         prev_block_ids = {blk["id"] for blk in existing.latest_payload["blocks"]}
         curr_block_ids = {blk["id"] for blk in page["blocks"]}
         newly_retired = frozenset(prev_block_ids - curr_block_ids)
+
+    # 3b. Validate all inclusion block targets exist and are readable by the submitter.
+    inclusion_error = await _validate_submission_inclusions(
+        storage, rules, principal, source_ip, page
+    )
+    if inclusion_error is not None:
+        return inclusion_error
 
     # 4. Invoke automated server-side LLM content review and log the result.
     outcome = await reviewer.review(page, previous_payload)

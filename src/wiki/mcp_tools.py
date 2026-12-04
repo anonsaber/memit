@@ -468,6 +468,26 @@ def build_wiki_tools(
         )
         return result.to_dict()
 
+    async def list_maintenance_runs_handler(limit: int = 10) -> dict[str, Any]:
+        """List recent persisted unattended maintenance health-scan records."""
+        runs = await query_store.list_maintenance_runs(limit)
+        return {
+            "count": len(runs),
+            "runs": [
+                {
+                    "run_id": r.run_id,
+                    "trigger_source": r.trigger_source,
+                    "as_of_date": r.as_of_date,
+                    "scanned_page_count": r.scanned_page_count,
+                    "past_review_by_count": r.past_review_by_count,
+                    "broken_inclusion_count": r.broken_inclusion_count,
+                    "isolated_page_count": r.isolated_page_count,
+                    "created_at": r.created_at,
+                }
+                for r in runs
+            ],
+        }
+
     return [
         validate_tool,
         submit_tool,
@@ -525,6 +545,12 @@ def build_wiki_tools(
                 "Identify pages past review_by, broken/conflicting fragment anchors, isolated "
                 "nodes, inconsistent tag casings, and open conflicts."
             ),
+        ),
+        Tool.from_function(
+            list_maintenance_runs_handler,
+            name="list_maintenance_runs",
+            title="List Scheduled Maintenance Runs",
+            description="List persisted unattended health-scan run summaries.",
         ),
         Tool.from_function(
             run_maintenance_update_handler,

@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from wiki.auth import AccessRule, deserialize_rule, serialize_rule
-from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError
+from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError, build_fts_row
 
 
 def _to_py(value: Any) -> Any:
@@ -244,6 +244,20 @@ class D1WikiStorage:
                 ).bind(page_id, retired_id, revision)
             )
 
+        statements.append(
+            self._db.prepare("DELETE FROM pages_fts WHERE page_id = ?").bind(page_id)
+        )
+        statements.append(
+            self._db.prepare(
+                """
+                INSERT INTO pages_fts (
+                    page_id, title, summary, purpose, aliases,
+                    search_phrases, symptoms, error_messages, tags, body_text
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """
+            ).bind(*build_fts_row(page))
+        )
+
         try:
             await self._db.batch(statements)
         except Exception as exc:  # noqa: BLE001
@@ -271,11 +285,14 @@ class D1WikiStorage:
         return _extract_changes(res) == 1
 
     async def soft_delete(self, page_id: str, deleted_at: str) -> bool:
-        """Soft-delete an active page in D1."""
+        """Soft-delete an active page in D1 and remove it from FTS5 index."""
         res = await self._db.prepare(
             "UPDATE pages SET deleted_at = ?, updated_at = ? WHERE page_id = ? AND deleted_at IS NULL"
         ).bind(deleted_at, deleted_at, page_id).run()
-        return _extract_changes(res) == 1
+        changed = _extract_changes(res) == 1
+        if changed:
+            await self._db.prepare("DELETE FROM pages_fts WHERE page_id = ?").bind(page_id).run()
+        return changed
 
     async def list_access_rules(self) -> tuple[AccessRule, ...]:
         """List all persisted authorization rules from D1."""

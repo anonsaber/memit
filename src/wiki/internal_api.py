@@ -295,6 +295,33 @@ def build_internal_api_routes(
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
+    async def maintenance_runs_handler(request: Request) -> JSONResponse:
+        """List persisted unattended maintenance health-scan runs."""
+        try:
+            limit = int(request.query_params.get("limit", "10"))
+        except ValueError:
+            limit = 10
+        runs = await query_store.list_maintenance_runs(limit)
+        return JSONResponse(
+            {
+                "count": len(runs),
+                "runs": [
+                    {
+                        "run_id": r.run_id,
+                        "trigger_source": r.trigger_source,
+                        "as_of_date": r.as_of_date,
+                        "scanned_page_count": r.scanned_page_count,
+                        "past_review_by_count": r.past_review_by_count,
+                        "broken_inclusion_count": r.broken_inclusion_count,
+                        "isolated_page_count": r.isolated_page_count,
+                        "created_at": r.created_at,
+                    }
+                    for r in runs
+                ],
+            },
+            status_code=200,
+        )
+
     return [
         Route("/api/v1/pages/submit", submit_handler, methods=["POST"]),
         Route("/api/v1/pages/{page_id}", read_handler, methods=["GET"]),
@@ -308,5 +335,6 @@ def build_internal_api_routes(
         Route("/api/v1/search/similar", similar_handler, methods=["POST"]),
         Route("/api/v1/graph", graph_handler, methods=["GET"]),
         Route("/api/v1/maintenance/health", maintenance_health_handler, methods=["GET"]),
+        Route("/api/v1/maintenance/runs", maintenance_runs_handler, methods=["GET"]),
         Route("/api/v1/maintenance/update", maintenance_update_handler, methods=["POST"]),
     ]

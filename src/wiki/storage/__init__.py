@@ -17,7 +17,12 @@ from wiki.storage.email_store import (
     SqliteEmailAssetStore,
     StoredAsset,
 )
-from wiki.storage.query_store import D1QueryStore, QueryStore, SqliteQueryStore
+from wiki.storage.query_store import (
+    D1QueryStore,
+    MaintenanceRunRecord,
+    QueryStore,
+    SqliteQueryStore,
+)
 from wiki.storage.sqlite_store import SqliteWikiStorage
 
 __all__ = [
@@ -26,6 +31,7 @@ __all__ = [
     "D1WikiStorage",
     "EmailAssetStore",
     "IdempotencyRecord",
+    "MaintenanceRunRecord",
     "PendingEmailRecord",
     "PendingStatus",
     "QueryStore",

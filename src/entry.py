@@ -26,18 +26,21 @@ from workers import WorkerEntrypoint, asgi
 
 from wiki.auth import (
     ANONYMOUS_PRINCIPAL,
+    AsyncIdentityAdapter,
     AuthMiddleware,
     ChainIdentityAdapter,
     IdentityAdapter,
+    OidcJwksIdentityAdapter,
     Principal,
     StaticTokenIdentityAdapter,
+    WorkersFetchJsonGetter,
 )
 from wiki.blobs import BlobStore, MemoryBlobStore, R2BlobStore
 from wiki.build_info import BUILD_INFO
 from wiki.contract import PAGE_SCHEMA, validate_page
 from wiki.email_ingest import ingest_raw_email
 from wiki.internal_api import build_internal_api_routes
-from wiki.maintenance import inspect_wiki_health
+from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
 from wiki.review import (
     ContentReviewer,
@@ -72,8 +75,8 @@ def _read_env_str(env: Any, key: str) -> str:
 
 
 def _build_identity_adapter_from_env(env: Any) -> ChainIdentityAdapter:
-    """Construct replaceable identity adapters from Worker runtime secrets."""
-    adapters: list[IdentityAdapter] = []
+    """Construct replaceable static-token and OIDC JWKS identity adapters from Worker env."""
+    adapters: list[IdentityAdapter | AsyncIdentityAdapter] = []
     raw_tokens = _read_env_str(env, "AUTH_TOKENS_JSON")
     if raw_tokens:
         parsed = json.loads(raw_tokens)
@@ -90,6 +93,26 @@ def _build_identity_adapter_from_env(env: Any) -> ChainIdentityAdapter:
             )
         if token_map:
             adapters.append(StaticTokenIdentityAdapter(token_map))
+
+    oidc_issuer = _read_env_str(env, "OIDC_ISSUER")
+    oidc_audience = _read_env_str(env, "OIDC_AUDIENCE")
+    if oidc_issuer and oidc_audience:
+        raw_algs = _read_env_str(env, "OIDC_ALGORITHMS") or "RS256,ES256,PS256"
+        algorithms = tuple(a.strip() for a in raw_algs.split(",") if a.strip())
+        adapters.append(
+            OidcJwksIdentityAdapter(
+                issuer=oidc_issuer,
+                audience=oidc_audience,
+                jwks_url=_read_env_str(env, "OIDC_JWKS_URL") or None,
+                getter=WorkersFetchJsonGetter(),
+                algorithms=algorithms,
+                actor_claim=_read_env_str(env, "OIDC_ACTOR_CLAIM") or "sub",
+                roles_claim=_read_env_str(env, "OIDC_ROLES_CLAIM") or "groups",
+                provider_name=_read_env_str(env, "OIDC_PROVIDER_NAME") or "oidc",
+                cache_ttl_seconds=300.0,
+                timeout_seconds=10.0,
+            )
+        )
     return ChainIdentityAdapter(adapters)
 
 
@@ -271,9 +294,21 @@ class Default(WorkerEntrypoint):
         await ingest_raw_email(email_store, blobs, raw_bytes, envelope_from, envelope_to)
 
     async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
-        """Cloudflare Cron Trigger entrypoint for unattended public health scans."""
+        """Cloudflare Cron Trigger entrypoint persisting unattended public health scans."""
         storage, _, query_store, _ = _create_worker_stores(env or self.env)
-        report = await inspect_wiki_health(
-            storage, query_store, ANONYMOUS_PRINCIPAL, None, None
+        record = await run_and_record_health_scan(
+            storage=storage,
+            query_store=query_store,
+            principal=ANONYMOUS_PRINCIPAL,
+            source_ip=None,
+            trigger_source="cron",
+            as_of_date=None,
         )
-        logger.info("Scheduled health scan completed: %s", json.dumps(report, ensure_ascii=False))
+        logger.info(
+            "Scheduled health scan %s persisted: scanned=%d past_review=%d broken=%d isolated=%d",
+            record.run_id,
+            record.scanned_page_count,
+            record.past_review_by_count,
+            record.broken_inclusion_count,
+            record.isolated_page_count,
+        )
