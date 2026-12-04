@@ -117,15 +117,14 @@ def build_page_embedding_text(page: dict[str, Any]) -> str:
     """Build the single text embedded per page.
 
     Mirrors the FTS5 row fields (title, summary, search phrases, symptoms,
-    tags, body) plus purpose, which FTS does not index. The head fields
-    carry the most signal, so truncation only ever drops body text.
+    tags, body). The head fields carry the most signal, so truncation only
+    ever drops body text.
     """
     _row = build_fts_row(page)
     body_text = _row[9]
     parts = [
         str(page.get("title") or ""),
         str(page.get("summary") or ""),
-        str(page.get("purpose") or ""),
         " ".join(str(x) for x in page.get("search_phrases", [])),
         " ".join(str(item) for item in page.get("symptoms", [])),
         " ".join(str(x) for x in page.get("tags", [])),
