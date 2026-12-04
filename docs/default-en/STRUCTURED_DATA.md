@@ -1,114 +1,115 @@
-# Structured Data
+# Structured Data (v1 Horizontal-Vertical Weaving / 连横合纵 Flat Contract)
 
-This draft defines every field of each formal Wiki version. All 46 top-level fields are required. The server rejects missing or extra fields and incorrect types. Raw email follows the pending workflow until an agent prepares a formal version. All fields are supplied and maintained by an AI agent.
+This specification defines the `schema_version = 1` declarative universal flat Wiki version contract.
 
-## Version and permissions
+## Design Philosophy: Horizontal-Vertical Weaving (连横合纵)
+
+Memit is designed for AI agents and both technical and non-technical knowledge workers (operations, engineering, HR, finance, legal, product, and personal knowledge). Its data model follows two complementary principles called **Horizontal-Vertical Weaving (连横合纵)**:
+
+1. **Horizontal Flattening (连横 — Unified Single-Level Plane)**:
+   - Every piece of page metadata and structured evidence sits on a single top-level plane registered in `FIELD_REGISTRY` (currently 51 universal domain-agnostic required fields).
+   - There are no optional fields, no 2nd-level grouping objects, no 3rd-level polymorphic `blocks[].value` wrappers, and no domain-locked (e.g. ops-only) mandatory fields.
+   - Adding a new universal mandatory field requires adding one `FieldSpec` line to `FIELD_REGISTRY`, automatically updating JSON Schema validation, `/mcp` auto-discovery, dynamic field counts, citation checks, FTS5 indexing, and health scans.
+2. **Vertical Weaving (合纵 — Strong Cross-Page Tag & Graph Correlation)**:
+   - `tags` is a special mandatory first-class top-level field: AI agents are free to invent any software, system, business, or domain tag (such as `centos7`, `jenkins`, `jdk`, `rocky-linux-9`, `财务报销`, `入职流程`), as long as every tag obeys one strict canonical slug style (`^[a-z0-9\u4e00-\u9fff]+(?:-[a-z0-9\u4e00-\u9fff]+)*$`, length 1–48, deduplicated, at least 1 tag per page).
+   - Every saved page atomically syncs a dedicated relational `page_tags` index so any agent or user can retrieve **all readable pages sharing a tag** (e.g. every page that uses `jenkins`), discover **co-occurring related tags** (e.g. `jdk`, `centos7`), browse existing canonical tags before inventing new ones (`list_wiki_tags`), and traverse both explicit typed `relations` and automatic `shared_tag` edges in the knowledge graph (`get_wiki_graph`) alongside stable fragment `inclusion_blocks`.
+
+## Endpoints and Versioning
+
+- **External MCP (Streamable HTTP, auto-latest)**: `POST /mcp` — stable unversioned entrypoint that always serves and auto-advertises the latest active API version, `schema_version`, dynamic `field_count`, and full contract during `initialize`, `tools/list`, and `get_wiki_contract`.
+- **Internal HTTP API (explicitly versioned)**: `/api/v1/*` (including `/api/v1/tags` and `/api/v1/tags/pages`).
+- **Versioned Health Probe**: `GET /v1/health`.
+- **Root Discovery Metadata**: `GET /` (exposes `api_version`, `schema_version`, `field_count`, deployed `build` commit metadata, and all endpoints).
+- Every HTTP response carries `X-Memit-API-Version: v1` and `X-Memit-Schema-Version: 1`.
+
+## 1. Version and permissions (7 scalar fields)
 
 | Field | Type | Purpose and constraints |
 | --- | --- | --- |
-| schema_version | integer | Contract version, initially 1, used to interpret history. |
+| schema_version | integer | Contract version (`1`), used to interpret history. |
 | page_id | string | Stable page identifier retained across renames and revisions. |
-| revision | positive integer | Per-page version starting at 1. Updates declare their base version to prevent concurrent overwrites. |
-| recorded_at | timestamp | Agent-declared UTC version timestamp. |
-| actor_id | string | Writer's stable identifier, which must match the authenticated identity. |
-| policy_ref | string | Reference to the authorized permission policy. Historical versions and fragments require authorization too. |
+| revision | positive integer | Per-page version starting at 1. Updates declare `base_revision` to prevent concurrent overwrites. |
+| recorded_at | timestamp | Agent-declared UTC timestamp (`Z` or `+00:00`). |
+| actor_id | string | Writer's stable identifier, matching the authenticated identity. |
+| policy_ref | string | Reference to the authorized permission policy. Historical views, fragments, and tag queries enforce read permissions. |
 | change_note | string | Changes and supporting rationale, or the reason for initial creation. |
 
-## Subject and discovery
+## 2. Subject, discovery, and canonical tags (10 flat fields)
 
 | Field | Type | Purpose and constraints |
 | --- | --- | --- |
 | title | string | Independently recognizable topic title. |
-| page_kind | enum | Primary purpose: 安装, 排障, 配置, 决策, 参考 or 项目记录. |
-| language | string | Primary language tag, such as zh-CN. |
-| purpose | string | Problem addressed and reason for recording. |
-| summary | string | One to three sentences describing the problem and conclusion. |
-| aliases | string array | Previous names, abbreviations and documented alternatives. |
-| search_phrases | string array | User-oriented search questions, at least one. |
-| projects | string array | Applicable or affected projects. |
-| categories | string array | Registered category identifiers. |
-| tags | string array | Canonical, deduplicated tag identifiers. |
+| page_kind | enum | Primary purpose: 安装, 排障, 配置, 决策, 参考, 项目记录, 流程, 指南 or 规范. |
+| language | string | Primary language tag, such as `zh-CN`. |
+| purpose | string | Problem addressed or reason for recording. |
+| summary | string | One to three sentences describing the topic, problem, or conclusion. |
+| aliases | string array | Previous names, abbreviations and documented alternatives (empty array allowed). |
+| search_phrases | string array | User-oriented search questions (deduplicated, at least one). |
+| projects | string array | Applicable or affected projects/initiatives (empty array allowed). |
+| categories | string array | Registered category identifiers (empty array allowed). |
+| tags | canonical tag array | **Special vertical-weaving field**: at least 1 deduplicated canonical free-style tag (e.g. `centos7`, `jenkins`, `jdk`, `财务报销`). Must match `^[a-z0-9\u4e00-\u9fff]+(?:-[a-z0-9\u4e00-\u9fff]+)*$` (lowercase ASCII/digits/CJK, single hyphen separators, length 1–48, no uppercase/spaces/underscores/`#`). Indexed in `page_tags` for cross-page discovery and co-occurrence correlation. |
 
-## Applicability and operations
+## 3. Universal applicability and context conditions (4 flat fields)
+
+These four flat fields work uniformly for technical systems, business workflows, policies, and personal guides without forcing irrelevant domain-specific columns:
+
+| Field | Type | Unknown allowed | Purpose and constraints |
+| --- | --- | --- | --- |
+| applicability_status | enum | yes (`unknown`) | `known` or `unknown`. |
+| applicability_description | string | with evidence | Scope description when `known`; when `unknown`, must identify checked material, source location and why scope cannot be established. |
+| applicability_source_ids | string array | - | At least one unique source ID declared in `sources`. |
+| context_conditions | cited string array | no | General-purpose applicability/environment/scope conditions (`<dimension>: <value> [^src-id]`, e.g. `os: Rocky Linux 9 [^s1]` or `region: China Mainland [^s1]`). Empty array allowed when no specific conditions apply; shared dimensions are compared for fragment applicability conflicts. |
+
+## 4. Flat cited evidence and analysis arrays (18 flat string arrays)
+
+Every entry in these 18 universal top-level `string[]` fields MUST end with one or more declared source citations `[^src-id]` or `[^src-1,src-2]`. Empty arrays `[]` mean the source material records no items in that category.
+
+- **Standard cited facts (13 fields)**:
+  - `symptoms`: Observable phenomena, issue cues, or triggering conditions.
+  - `error_messages`: Verbatim error text, status codes, or exact reference codes/clauses.
+  - `components`: Involved systems, tools, packages, roles, teams, or entities.
+  - `prerequisites`: Conditions required before execution or action.
+  - `dependencies`: Upstream/downstream dependencies, versions, or required input materials.
+  - `required_access`: Permissions, accounts, approvals, or credentials required.
+  - `configuration`: Key settings, parameters, policy rules, or thresholds and their rationale.
+  - `failure_modes`: Common pitfalls, failure modes, and exception behaviors.
+  - `constraints`: Explicit limits, exclusions, and unsupported combinations.
+  - `decisions`: Chosen approaches/policies and their rationale.
+  - `alternatives`: Considered alternatives and tradeoffs.
+  - `open_questions`: Specific unanswered questions remaining in the source material.
+  - `review_triggers`: Events, policy updates, or upstream changes prompting re-verification.
+- **Anchored steps (2 fields)**: `steps`, `rollback` — format `#<block_id> <purpose> [^src-id]`, where `<block_id>` must exist in the version's block arrays.
+- **Verification checks (1 field)**: `verification` — format `[documented|passed|failed] <method> => <expected> [^src-id]`. `passed` and `failed` must cite at least one execution-record source (`observation`, `file`, or `email`).
+- **Claims (1 field)**: `claims` — format `[引文|观察|推断] #<block_id> <statement> [^src-id]`, referencing at least one block ID in this version.
+- **Conflicts (1 field)**: `conflicts` — format `[open|resolved] <description> [^src-1,src-2]`, requiring at least two distinct locatable sources.
+
+## 5. Relationships and maintenance (6 flat fields)
 
 | Field | Type | Purpose and constraints |
 | --- | --- | --- |
-| applicability | object | Applicable environments, versions or prerequisites, as defined below. |
-| symptoms | evidence-item array | Observable symptoms and their conditions. |
-| error_messages | evidence-item array | Original searchable error text or codes. |
-| components | evidence-item array | Services, packages and modules and their roles. |
-| environments | environment-item array | Known OS, architecture, runtime or version constraints. |
-| prerequisites | evidence-item array | Conditions required before execution. |
-| dependencies | evidence-item array | Dependencies and supported version requirements. |
-| required_access | evidence-item array | Access needed in the target environment, separate from Wiki read permissions. |
-| steps | step array | Ordered references to operation blocks. |
-| configuration | evidence-item array | Configuration keys, locations and reasons for values. Use placeholders for credentials. |
-| verification | check-item array | Verification method, expected result and whether it was actually executed. |
-| rollback | step array | Evidence-backed ordered reversal or recovery steps. |
-| failure_modes | evidence-item array | Known failure conditions and symptoms. |
-| constraints | evidence-item array | Explicit restrictions, exceptions and unsupported combinations. |
-
-## Content, sources and analysis
-
-| Field | Type | Purpose and constraints |
-| --- | --- | --- |
-| blocks | array | Ordered content with at least one block. Block IDs are stable reference anchors. |
-| sources | array | At least one source, including raw email, attachment, web page or personal observation. |
-| attachments | array | Associated originals and display purposes. Versions can share attachments. |
-| claims | claim-item array | Independently checkable conclusions linked to blocks and evidence. |
-| decisions | decision-item array | Chosen approach, rationale and evidence. |
-| alternatives | evidence-item array | Alternatives actually considered and their tradeoffs. |
-| conflicts | conflict-item array | Unresolved or explained source disagreements. |
-| open_questions | evidence-item array | Specific questions left by the material and their sources. |
-
-## Relationships and maintenance
-
-| Field | Type | Purpose and constraints |
-| --- | --- | --- |
-| relations | array | Relationships to other pages for graph maintenance. |
-| changed_blocks | string array | Added, changed or removed block IDs. Initial submission lists all blocks. |
+| relations | string array | Flat explicit relation strings `"<registered_type>:<target_page_id>"` (e.g. `"depends_on:page-rocky9-crb"`). Deduplicated; self-relation forbidden. |
+| changed_blocks | string array | Added, changed or removed block IDs (deduplicated). Initial submission (`revision=1`) lists all block IDs; deleted IDs must exist in the previous version. |
 | update_reason | enum | One of 建页, 新资料, 纠错, 环境变化, 关系整理 or 元数据维护. |
 | affected_pages | string array | Pages known to be affected and needing reference checks. |
-| review_by | date | Estimated validity date for readers. |
-| review_basis | string | Reason for the estimate, including version, release cycle or other basis. |
-| review_triggers | evidence-item array | Specific changes that should prompt rechecking, such as upstream ending support. |
+| review_by | date | Estimated validity date (`YYYY-MM-DD`) presented to readers without requiring reminders. |
+| review_basis | string | Reason for the estimate (release cycle, policy review schedule, etc.). |
 
-## Composite fields
+## 6. Flat 1-level core entities (6 arrays, zero multi-level nesting)
 
-All listed keys are required and identifiers are nonempty strings.
+- `sources` (at least 1): `{ id, kind, ref, locator }` — `kind` in `email|file|web|observation|wiki_revision`; unique `id`; use `"全文"` for an entire record.
+- `attachments` (empty allowed): `{ asset_id, media_type, caption }` — unique `asset_id`.
+- `text_blocks`: `{ id, position, role, text, source_ids }` — `role` in `原文|摘要|观察|推断`.
+- `code_blocks`: `{ id, position, language, code, source_ids }`.
+- `asset_blocks`: `{ id, position, asset_id, source_ids }` — `asset_id` must exist in `attachments`.
+- `inclusion_blocks`: `{ id, position, target_page_id, target_block_id, target_revision, source_ids }` — server checks target existence, anchor existence, and caller read permission on both submit and read.
 
-- applicability contains status, description and source_ids. Status is known or unknown. Known describes the scope. Unknown explains locations checked and why the value cannot be determined, with source IDs locating the evidence.
-- Each source contains id, kind, ref and locator. Kind is email, file, web, observation or wiki_revision. Ref identifies a retrievable original, observation or exact revision. Locator identifies the page, section, email paragraph or timestamp. Use “全文” for an entire record. Source IDs in content must refer to this version's sources.
-- Each attachment contains asset_id, media_type and caption. Asset IDs identify retained originals. Evidence also requires a source location.
-- Each block contains id, kind, source_ids and value. Kind is text, code, asset or inclusion. Text value contains role and text, with role 原文, 摘要, 观察 or 推断. Code value contains language and code. Asset value contains asset_id referencing this page's attachment. Inclusion value contains page_id, block_id and revision. The server checks the target and read permissions. A moved block retains its ID, and a removed ID cannot be reused.
-- Each relation contains type and page_id referencing registered relation type and target. External agents update persisted relationships and graphs through MCP, background agents through the internal API.
+Across `text_blocks`, `code_blocks`, `asset_blocks`, and `inclusion_blocks`:
+- At least 1 block total is required.
+- Block `id` values are globally unique across all four arrays; a moved block retains its `id`, and a removed `id` cannot be reused.
+- Block `position` values are positive integers unique within the version, defining reading order.
 
-## Array member keys
+## MCP auto-discovery before the first submission
 
-Every key is required. Unless stated otherwise, text is nonempty. source_ids contains at least one source from this version. block_id and block_ids identify blocks in this version. Deleted changed_blocks IDs must exist in the previous version.
+Connecting to `/mcp` dynamically publishes the latest active API/schema version, `FIELD_REGISTRY` field count, canonical tag style rules (`centos7`, `jenkins`, `jdk`, etc.), flat citation syntax, allowed `unknown` fields, allowed empty arrays, and rejection consequences:
 
-| Member | Keys | Rules |
-| --- | --- | --- |
-| Evidence | text, source_ids | One verifiable fact, condition or question. |
-| Environment | dimension, value, source_ids | Dimension identifies OS, architecture or version; value preserves its precise range. |
-| Step | block_id, purpose, source_ids | Purpose describes the result; commands reside in the block. |
-| Check | method, expected, status, source_ids | Status is documented, passed or failed. Passed and failed must point to an actual execution record. |
-| Decision | choice, reason, source_ids | The chosen approach and rationale. |
-| Claim | statement, basis, block_ids, source_ids | Basis is 引文, 观察 or 推断. At least one block is required. |
-| Conflict | description, status, source_ids | Status is open or resolved. At least two locatable sources are required; resolved descriptions explain the evidence. |
-
-All arrays must be present. Empty arrays mean the material contains no recorded items in that category. Empty rollback does not establish that an operation is reversible or needs no rollback. Agents must not invent operations, results or sources. The server checks types and references and checks whether explicitly documented items were omitted.
-
-## MCP guidance before the first submission
-
-Connection instructions must state that every field is required. Tool discovery repeats that requirement and the rejection consequences, and publishes every top-level and nested required key, types, enums, evidence requirements, empty-array and unknown rules.
-
-Tell the agent: “Submit all 46 top-level fields and every required nested key. Use source-backed facts. Use empty arrays or evidence-backed unknown only where the contract permits. Missing or extra fields, fabricated facts or sources, and filler cause the entire submission to be rejected without creating a formal version. Correct the returned paths and reasons and resubmit.” The count and rules must match the current tool contract.
-
-Acceptance checks whether a newly connected agent can identify required fields, permitted empty values and rejection consequences before its first write. Return all issues discovered in the current pass together.
-
-## Submission and acceptance
-
-Agents create and maintain all 46 fields, including identifiers, timestamps, revision numbers and policy references. External agents submit through MCP; background agents may call the internal API. Both use the same contract, published by MCP. The server updates stored data from agent submissions and automatically authenticates, validates and reviews both paths. Passing submissions are saved without human approval. Missing or invalid fields, content review failure or version conflicts are returned to the agent for correction. Extra keys and blank strings are rejected. Empty attachments, categories, tags or relations are reviewed against source material. Only applicability currently permits an evidence-backed structured unknown.
-
-Accept using an installation note citing page 7 of a PDF. After clearing pending email, the source still locates the original page. After a new revision, the old revision retains its referenced source version. Reject unknown keys, missing keys, dangling references and unsupported unknown values with field paths and reasons.
+> “Submit all <N> top-level fields defined in the active Horizontal-Vertical Weaving (连横合纵) flat v1 contract. Use canonical lowercase/CJK hyphenated free-style tags (at least 1, e.g. centos7, jenkins, jdk; check list_wiki_tags to reuse existing tags). Use source-backed facts with trailing `[^source_id]` citations. Use empty arrays or evidence-backed `unknown` only where the contract permits. Missing or extra fields, malformed tags, dangling references, fabricated facts or sources, and filler cause the entire submission to be rejected without creating a formal version. Correct the returned paths and reasons and resubmit.”

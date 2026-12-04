@@ -1,9 +1,9 @@
-"""MCP tool registration exposing the full 46-field Wiki contract, policy, and submission tools.
+"""MCP tool registration exposing the Horizontal-Vertical Weaving (连横合纵) flat v1 Wiki contract.
 
-# [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
+# [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
 # [PLANS]: 3. Implement decoupled identity and authorization, including public-read defaults, explicit restrictions, page/user/IP conditions and separate operations.
 # [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
-# [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
+# [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
 # [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
 # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -28,6 +28,8 @@ from wiki.auth import (
 )
 from wiki.blobs import BlobStore
 from wiki.contract import (
+    API_VERSION,
+    FIELD_COUNT,
     MCP_CONTRACT_INSTRUCTIONS,
     PAGE_SCHEMA,
     build_contract_document,
@@ -43,7 +45,9 @@ from wiki.email_ingest import (
 from wiki.maintenance import inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
+    find_pages_by_tags,
     find_similar_wiki_pages,
+    list_wiki_tags,
     query_wiki_graph,
     search_wiki_pages,
 )
@@ -67,29 +71,31 @@ POLICY_ADMIN_RESOURCE = PageAccessContext(
 
 VALIDATE_TOOL_DESCRIPTION = (
     f"{MCP_CONTRACT_INSTRUCTIONS} "
-    "This tool validates a complete 46-field Wiki version object against every top-level "
-    "and nested required key, enum, cross-reference, uniqueness, empty-array, and "
-    "applicability-only unknown constraint, returning all discovered paths and reasons together."
+    f"This tool validates a complete {FIELD_COUNT}-field flat {API_VERSION} Wiki version object "
+    "against every registered top-level required field, trailing [^source_id] citation, "
+    "block anchor, uniqueness, empty-array, and evidence-backed unknown constraint, returning "
+    "all discovered paths and reasons together."
 )
 
 SUBMIT_TOOL_DESCRIPTION = (
     f"{MCP_CONTRACT_INSTRUCTIONS} "
-    "Submit a formal 46-field Wiki version over MCP. Enforces authentication, actor_id match, "
-    "independent create/modify/manage_permissions authorization, optimistic concurrency "
-    "(base_revision), structural and cross-reference validation, and automated server-side "
-    "LLM content review before saving. Any failure rejects the submission without creating a version."
+    f"Submit a formal {FIELD_COUNT}-field flat {API_VERSION} Wiki version over versioned MCP. "
+    "Enforces authentication, actor_id match, independent create/modify/manage_permissions "
+    "authorization, optimistic concurrency (base_revision), structural and cross-reference "
+    "validation, and automated server-side LLM content review before saving. Any failure rejects "
+    "the submission without creating a version."
 )
 
 CONTRACT_TOOL_DESCRIPTION = (
-    "Return the complete versioned 46-field Wiki contract, including all top-level and nested "
-    "required keys, enums, registered relation types, permitted empty arrays, applicability-only "
-    "unknown rules, read-output distinctions (original/summary/observation/inference), and "
-    "rejection consequences."
+    f"Return the complete active declarative flat {API_VERSION} Wiki contract "
+    f"({FIELD_COUNT} registered top-level required fields), including all field specs, enums, "
+    "citation syntax, registered relation types, permitted empty arrays, evidence-backed unknown "
+    "rules, and rejection consequences."
 )
 
 
 def build_validate_page_input_schema() -> dict[str, Any]:
-    """Build the MCP tool inputSchema embedding the complete 46-field PAGE_SCHEMA."""
+    """Build the MCP tool inputSchema embedding the complete flat v1 PAGE_SCHEMA."""
     return {
         "type": "object",
         "properties": {
@@ -102,7 +108,7 @@ def build_validate_page_input_schema() -> dict[str, Any]:
 
 
 def build_submit_page_input_schema() -> dict[str, Any]:
-    """Build the MCP submit_wiki_page inputSchema embedding the complete 46-field PAGE_SCHEMA."""
+    """Build the MCP submit_wiki_page inputSchema embedding the complete flat v1 PAGE_SCHEMA."""
     return {
         "type": "object",
         "properties": {
@@ -127,7 +133,7 @@ def build_submit_page_input_schema() -> dict[str, Any]:
 
 
 def validate_wiki_page_handler(page: dict[str, Any]) -> dict[str, Any]:
-    """Validate a 46-field Wiki payload and report all paths, reasons, and timing."""
+    """Validate a flat v1 Wiki payload and report all paths, reasons, and timing."""
     started = time.perf_counter()
     errors = validate_page(page)
     elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -202,7 +208,7 @@ def build_wiki_tools(
     validate_tool = Tool.from_function(
         validate_wiki_page_handler,
         name="validate_wiki_page",
-        title="Validate 46-Field Wiki Version",
+        title=f"Validate {FIELD_COUNT}-Field Flat {API_VERSION} Wiki Version",
         description=VALIDATE_TOOL_DESCRIPTION,
     ).model_copy(update={"parameters": build_validate_page_input_schema()})
 
@@ -211,7 +217,7 @@ def build_wiki_tools(
         base_revision: int | None = None,
         read_restricted: bool | None = None,
     ) -> dict[str, Any]:
-        """Submit a 46-field formal Wiki version through the shared authorized pipeline."""
+        """Submit a flat v1 formal Wiki version through the shared authorized pipeline."""
         sec = get_current_security_state()
         result = await submit_wiki_version(
             storage=storage,
@@ -227,7 +233,7 @@ def build_wiki_tools(
     submit_tool = Tool.from_function(
         submit_wiki_page_handler,
         name="submit_wiki_page",
-        title="Submit 46-Field Formal Wiki Version",
+        title=f"Submit {FIELD_COUNT}-Field Flat {API_VERSION} Formal Wiki Version",
         description=SUBMIT_TOOL_DESCRIPTION,
     ).model_copy(update={"parameters": build_submit_page_input_schema()})
 
@@ -433,14 +439,43 @@ def build_wiki_tools(
             storage, query_store, sec.principal, sec.source_ip, title, symptoms, search_phrases, tags, limit
         )
 
+    async def find_pages_by_tags_handler(
+        tags: list[str],
+        match: str = "all",
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Find all readable pages sharing canonical tag(s) (e.g. ['jenkins']) plus co-occurring tags."""
+        mode: Literal["all", "any"] = "any" if match.strip().lower() == "any" else "all"
+        sec = get_current_security_state()
+        return await find_pages_by_tags(
+            storage, query_store, sec.principal, sec.source_ip, tags, mode, limit
+        )
+
+    async def list_wiki_tags_handler(
+        prefix: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """List existing canonical tags and usage counts across readable pages to aid tag reuse."""
+        sec = get_current_security_state()
+        return await list_wiki_tags(
+            storage, query_store, sec.principal, sec.source_ip, prefix, limit
+        )
+
     async def get_wiki_graph_handler(
         root_page_id: str | None = None,
         depth: int = 2,
+        include_tag_links: bool = True,
     ) -> dict[str, Any]:
-        """Return permission-filtered Wiki knowledge graph nodes and relation edges."""
+        """Return permission-filtered Wiki knowledge graph nodes, explicit relations, and shared_tag links."""
         sec = get_current_security_state()
         return await query_wiki_graph(
-            storage, query_store, sec.principal, sec.source_ip, root_page_id, depth
+            storage,
+            query_store,
+            sec.principal,
+            sec.source_ip,
+            root_page_id,
+            depth,
+            include_tag_links=include_tag_links,
         )
 
     async def inspect_wiki_health_handler(as_of_date: str | None = None) -> dict[str, Any]:
@@ -532,10 +567,32 @@ def build_wiki_tools(
             ),
         ),
         Tool.from_function(
+            find_pages_by_tags_handler,
+            name="find_pages_by_tags",
+            title="Find All Pages Using Canonical Tag(s)",
+            description=(
+                "Vertical-weaving tag correlation: find every readable page using given canonical "
+                "tag(s) (e.g. ['jenkins'] or ['jenkins', 'jdk'], match='all'|'any') and return "
+                "co-occurring related_tags while enforcing read permissions."
+            ),
+        ),
+        Tool.from_function(
+            list_wiki_tags_handler,
+            name="list_wiki_tags",
+            title="List Existing Canonical Wiki Tags",
+            description=(
+                "List canonical tags and usage counts across readable pages so agents can discover "
+                "and reuse existing tags before inventing new ones."
+            ),
+        ),
+        Tool.from_function(
             get_wiki_graph_handler,
             name="get_wiki_graph",
             title="Query Permission-Filtered Knowledge Graph",
-            description="Traverse readable Wiki pages and relations up to a bounded depth.",
+            description=(
+                "Traverse readable Wiki pages via explicit relations and shared_tag links up to a "
+                "bounded depth."
+            ),
         ),
         Tool.from_function(
             inspect_wiki_health_handler,

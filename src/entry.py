@@ -37,7 +37,7 @@ from wiki.auth import (
 )
 from wiki.blobs import BlobStore, MemoryBlobStore, R2BlobStore
 from wiki.build_info import BUILD_INFO
-from wiki.contract import PAGE_SCHEMA, validate_page
+from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION, validate_page
 from wiki.email_ingest import ingest_raw_email
 from wiki.internal_api import build_internal_api_routes
 from wiki.maintenance import run_and_record_health_scan
@@ -62,6 +62,28 @@ from wiki.storage import (
 
 CLOUDFLARE_TRUSTED_IP_HEADERS: tuple[str, ...] = ("CF-Connecting-IP",)
 logger = logging.getLogger("memit.entry")
+
+
+class ApiVersionHeaderMiddleware:
+    """Inject explicit X-Memit-API-Version and X-Memit-Schema-Version headers on HTTP responses."""
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def send_with_version(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers") or [])
+                headers.append((b"x-memit-api-version", API_VERSION.encode("ascii")))
+                headers.append((b"x-memit-schema-version", str(SCHEMA_VERSION).encode("ascii")))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self._app(scope, receive, send_with_version)
 
 
 def _read_env_str(env: Any, key: str) -> str:
@@ -145,24 +167,30 @@ def build_asgi_app(
 
     @mcp_server.custom_route("/", methods=["GET"])
     async def root_handler(request: Request) -> JSONResponse:
-        """Expose deployed commit metadata and service entry points on GET /."""
+        """Expose deployed commit metadata, active contract version, and latest/v1 endpoints."""
         return JSONResponse(
             {
                 "service": BUILD_INFO["service"],
+                "design_philosophy": "Horizontal-Vertical Weaving (连横合纵)",
+                "api_version": API_VERSION,
+                "schema_version": SCHEMA_VERSION,
+                "field_count": FIELD_COUNT,
                 "runtime": "cloudflare-python-worker",
                 "build": dict(BUILD_INFO),
                 "endpoints": {
                     "root": "/",
-                    "health": "/health",
+                    "health": f"/{API_VERSION}/health",
                     "mcp": "/mcp",
-                    "internal_api": "/api/v1/pages/submit",
+                    "internal_api": f"/api/{API_VERSION}",
+                    "internal_api_submit": f"/api/{API_VERSION}/pages/submit",
+                    "internal_api_tags": f"/api/{API_VERSION}/tags",
                 },
             }
         )
 
-    @mcp_server.custom_route("/health", methods=["GET"])
+    @mcp_server.custom_route(f"/{API_VERSION}/health", methods=["GET"])
     async def health_handler(request: Request) -> JSONResponse:
-        """Report basic runtime diagnostics and contract readiness."""
+        """Report versioned runtime diagnostics and declarative flat v1 contract readiness."""
         started = time.perf_counter()
         sample_errors = validate_page({})
         elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -170,9 +198,11 @@ def build_asgi_app(
             {
                 "status": "ok",
                 "service": BUILD_INFO["service"],
+                "api_version": API_VERSION,
+                "schema_version": SCHEMA_VERSION,
                 "commit_short": BUILD_INFO["commit_short"],
                 "runtime": "cloudflare-python-worker",
-                "field_count": len(PAGE_SCHEMA["properties"]),
+                "field_count": FIELD_COUNT,
                 "probe_error_count": len(sample_errors),
                 "probe_ms": round(elapsed_ms, 3),
             }
@@ -195,6 +225,7 @@ def build_asgi_app(
             trusted_ip_headers=trusted_ip_headers,
         ),
     )
+    app.user_middleware.insert(0, Middleware(ApiVersionHeaderMiddleware))
     app.middleware_stack = app.build_middleware_stack()
     return app
 

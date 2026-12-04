@@ -47,7 +47,7 @@ def _build_page_payload(
     raw_asset_id: str,
     verification_status: str,
 ) -> dict[str, Any]:
-    """Build a complete 46-field Wiki version citing page 7 of the ingested PDF."""
+    """Build a complete 51-field Horizontal-Vertical Weaving flat v1 Wiki version citing PDF page 7."""
     return {
         "schema_version": 1,
         "page_id": page_id,
@@ -66,82 +66,52 @@ def _build_page_payload(
         "projects": ["infra-linux-base"],
         "categories": ["linux-packaging"],
         "tags": ["epel", "rocky-linux-9", "dnf"],
-        "applicability": {
-            "status": "known",
-            "description": "Applies to Rocky Linux 9 hosts with root/sudo dnf access per vendor manual page 7.",
-            "source_ids": ["src-pdf-p7"],
-        },
+        "applicability_status": "known",
+        "applicability_description": "Applies to Rocky Linux 9 hosts with root/sudo dnf access per vendor manual page 7.",
+        "applicability_source_ids": ["src-pdf-p7"],
+        "context_conditions": [
+            "os: Rocky Linux 9 [^src-pdf-p7]",
+        ],
         "symptoms": [],
         "error_messages": [],
         "components": [
-            {
-                "text": "epel-release package configures the Extra Packages for Enterprise Linux repository.",
-                "source_ids": ["src-pdf-p7"],
-            }
-        ],
-        "environments": [
-            {"dimension": "os", "value": "Rocky Linux 9", "source_ids": ["src-pdf-p7"]},
+            "epel-release package configures the Extra Packages for Enterprise Linux repository. [^src-pdf-p7]"
         ],
         "prerequisites": [
-            {
-                "text": "Target host runs Rocky Linux 9 with dnf available.",
-                "source_ids": ["src-pdf-p7"],
-            }
+            "Target host runs Rocky Linux 9 with dnf available. [^src-pdf-p7]"
         ],
         "dependencies": [
-            {"text": "dnf package manager", "source_ids": ["src-pdf-p7"]},
+            "dnf package manager [^src-pdf-p7]",
         ],
         "required_access": [
-            {"text": "sudo or root privileges to run dnf install", "source_ids": ["src-pdf-p7"]},
+            "sudo or root privileges to run dnf install [^src-pdf-p7]",
         ],
         "steps": [
-            {
-                "block_id": "blk-install-cmd",
-                "purpose": "Install the epel-release package using dnf.",
-                "source_ids": ["src-pdf-p7"],
-            }
+            "#blk-install-cmd Install the epel-release package using dnf. [^src-pdf-p7]",
         ],
         "configuration": [],
         "verification": [
-            {
-                "method": "Run `dnf repolist` to confirm epel appears in enabled repositories.",
-                "expected": "The epel repository is listed as enabled.",
-                "status": verification_status,
-                "source_ids": ["src-pdf-p7"],
-            }
+            f"[{verification_status}] Run `dnf repolist` to confirm epel appears in enabled repositories. => The epel repository is listed as enabled. [^src-pdf-p7]",
         ],
         "rollback": [],
         "failure_modes": [],
         "constraints": [],
-        "blocks": [
-            {
-                "id": "blk-quote",
-                "kind": "text",
-                "source_ids": ["src-pdf-p7", "src-raw-email"],
-                "value": {
-                    "role": "摘要",
-                    "text": (
-                        "Vendor PDF manual page 7 (attached in email) states: run "
-                        "`sudo dnf install -y epel-release` and verify with `dnf repolist`."
-                    ),
-                },
-            },
-            {
-                "id": "blk-install-cmd",
-                "kind": "code",
-                "source_ids": ["src-pdf-p7"],
-                "value": {
-                    "language": "bash",
-                    "code": "sudo dnf install -y epel-release",
-                },
-            },
-            {
-                "id": "blk-pdf-asset",
-                "kind": "asset",
-                "source_ids": ["src-pdf-p7"],
-                "value": {"asset_id": pdf_asset_id},
-            },
+        "claims": [
+            "[引文] #blk-quote #blk-install-cmd Vendor manual page 7 documents installing epel-release with `sudo dnf install -y epel-release`. [^src-pdf-p7]",
         ],
+        "decisions": [],
+        "alternatives": [],
+        "conflicts": [],
+        "open_questions": [],
+        "review_triggers": [
+            "Rocky Linux 9 reaches end of active support or EPEL package name changes. [^src-pdf-p7]",
+        ],
+        "relations": [],
+        "changed_blocks": ["blk-quote", "blk-install-cmd", "blk-pdf-asset"],
+        "update_reason": "建页",
+        "affected_pages": [],
+        "review_by": "2027-06-04",
+        "review_basis": "Rocky Linux 9 minor releases occur approximately every 6 months.",
         "sources": [
             {
                 "id": "src-pdf-p7",
@@ -163,30 +133,36 @@ def _build_page_payload(
                 "caption": "Vendor Rocky Linux 9 manual PDF (page 7 cited)",
             }
         ],
-        "claims": [
+        "text_blocks": [
             {
-                "statement": "Vendor manual page 7 documents installing epel-release with `sudo dnf install -y epel-release`.",
-                "basis": "引文",
-                "block_ids": ["blk-quote", "blk-install-cmd"],
+                "id": "blk-quote",
+                "position": 1,
+                "role": "摘要",
+                "text": (
+                    "Vendor PDF manual page 7 (attached in email) states: run "
+                    "`sudo dnf install -y epel-release` and verify with `dnf repolist`."
+                ),
+                "source_ids": ["src-pdf-p7", "src-raw-email"],
+            }
+        ],
+        "code_blocks": [
+            {
+                "id": "blk-install-cmd",
+                "position": 2,
+                "language": "bash",
+                "code": "sudo dnf install -y epel-release",
                 "source_ids": ["src-pdf-p7"],
             }
         ],
-        "decisions": [],
-        "alternatives": [],
-        "conflicts": [],
-        "open_questions": [],
-        "relations": [],
-        "changed_blocks": ["blk-quote", "blk-install-cmd", "blk-pdf-asset"],
-        "update_reason": "建页",
-        "affected_pages": [],
-        "review_by": "2027-06-04",
-        "review_basis": "Rocky Linux 9 minor releases occur approximately every 6 months.",
-        "review_triggers": [
+        "asset_blocks": [
             {
-                "text": "Rocky Linux 9 reaches end of active support or EPEL package name changes.",
+                "id": "blk-pdf-asset",
+                "position": 3,
+                "asset_id": pdf_asset_id,
                 "source_ids": ["src-pdf-p7"],
             }
         ],
+        "inclusion_blocks": [],
     }
 
 
@@ -336,10 +312,15 @@ def run_live_acceptance(
     retrieved_bytes = base64.b64decode(asset_data["content_base64"])
     pdf_sha_match = retrieved_bytes == pdf_bytes and asset_data["sha256"] == hashlib.sha256(pdf_bytes).hexdigest()
 
-    # 8. Exercise permission-aware MCP search & health scan.
+    # 8. Exercise permission-aware MCP search & vertical tag correlation (page_tags index).
     search_res, search_ms = _post_mcp(base_url, "search_wiki", {"query": f"EPEL {page_id}"}, None)
     search_data = json.loads(search_res["content"][0]["text"])
     found_in_search = any(r["page_id"] == page_id for r in search_data["results"])
+
+    tag_res, tag_ms = _post_mcp(base_url, "find_pages_by_tags", {"tags": ["epel"], "match": "all"}, None)
+    tag_data = json.loads(tag_res["content"][0]["text"])
+    found_by_tag = any(p["page_id"] == page_id for p in tag_data["pages"])
+    related_tag_names = {r["tag"] for r in tag_data.get("related_tags", [])}
 
     rej_usage = rej_data.get("review", {}).get("usage", {})
     ok_usage = ok_data.get("review", {}).get("usage", {})
@@ -365,6 +346,7 @@ def run_live_acceptance(
             "public_mcp_read_succeeded": read_data["review_by"] == "2027-06-04",
             "cited_pdf_page7_retrieved_byte_exact": pdf_sha_match and asset_data["locator"] == "page 7",
             "permission_aware_search_found_page": found_in_search,
+            "vertical_tag_correlation_found_page": found_by_tag and "rocky-linux-9" in related_tag_names,
         },
         "metrics_ms": {
             "email_ingest_e2e_ms": round(ingest_ms, 2),
@@ -376,6 +358,7 @@ def run_live_acceptance(
             "mcp_read_e2e_ms": round(read_ms, 2),
             "mcp_original_pdf_retrieve_e2e_ms": round(asset_ms, 2),
             "mcp_search_e2e_ms": round(search_ms, 2),
+            "mcp_tag_correlation_e2e_ms": round(tag_ms, 2),
         },
         "model_usage_and_cost": {
             "model": ok_data.get("review", {}).get("model"),

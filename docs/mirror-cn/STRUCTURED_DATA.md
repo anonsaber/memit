@@ -1,114 +1,115 @@
-# 结构化数据
+# 结构化数据（v1“连横合纵”通用声明式大扁平契约）
 
-本文是每篇 Wiki 正式版本的字段契约草案，供逐项评审。每个版本均须具备下列 46 个顶层字段。服务端拒绝缺失字段、额外字段和类型错误。待整理邮件沿用 pending 流程，整理为正式版本时适用本契约。
+本文档定义 `schema_version = 1` 的通用声明式扁平 Wiki 版本契约。
 
-## 版本与权限
+## 设计思想：连横合纵
 
-| 字段 | 类型 | 填写方 | 用途与约束 |
-| --- | --- | --- | --- |
-| schema_version | 整数 | Agent | 字段契约版本，首版为 1，用于解释历史数据。 |
-| page_id | 字符串 | Agent | 页面的稳定标识，改名和修订沿用同一标识。 |
-| revision | 正整数 | Agent | 页内版本号，从 1 递增。更新请求须声明所依据的版本，避免覆盖并发修改。 |
-| recorded_at | 时间戳 | Agent | Agent 声明的版本记录时间，使用 UTC。 |
-| actor_id | 字符串 | Agent | 提交本次写入者的稳定标识，须与已认证身份一致，支持追溯后台更新。 |
-| policy_ref | 字符串 | Agent | 指向权限系统中的策略，按授权配置确定。读取历史版本和引用片段也须鉴权。 |
-| change_note | 字符串 | Agent | 说明本次新增或修改的内容及依据，首次提交说明建页缘由。 |
+Memit 面向 AI Agent 以及跨领域知识协作者（不仅服务运维与研发人员，同样面向行政、财务、法务、产品及非技术日常知识沉淀）。整体数据模型遵循互补的两大原则——**连横合纵**：
 
-## 主题与检索
+1. **连横（横向拉通——极致通用单层大扁平）**：
+   - 页面全部元数据与结构化证据统一铺开在同一层顶层平面，由 `FIELD_REGISTRY` 集中声明（当前共 51 个全领域通用必填项）。
+   - 无选填项、无二层分组对象包装、无三层多态 `blocks[].value` 嵌套，也不强行绑定运维专属必填列，确保技术与非技术主题均自然契合。
+   - 未来如需扩展新的通用必填项，只需在 `FIELD_REGISTRY` 中追加一行 `FieldSpec`，即可自动联动 JSON Schema 校验、`/mcp` 最新契约自动发现、动态字段总数提示、证据引用校验、FTS5 检索索引及健康巡检。
+2. **合纵（纵向贯通——特殊 `tags` 强关联与多维图谱编织）**：
+   - 将 `tags` 设计为特殊的一级必填项：允许 AI Agent 自由填写任何软件、组件、业务或主题标签（如 `centos7`、`jenkins`、`jdk`、`rocky-linux-9`、`财务报销`、`入职流程`），但强制遵守统一规范风格（全小写 ASCII 字母/数字或中文、单连字符 `-` 分隔、长度 1–48、去重、至少 1 项，正则 `^[a-z0-9\u4e00-\u9fff]+(?:-[a-z0-9\u4e00-\u9fff]+)*$`），防止大小写或符号差异导致标签分裂。
+   - 每次正式版本保存都会原子同步独立关系索引表 `page_tags`，提供强关联能力：按 `jenkins` 等单个或多个标签精确找回**所有使用过的可读页面**（`find_pages_by_tags` / `GET /api/v1/tags/pages`），自动输出**共现关联标签**（如常与 `jenkins` 一起出现的 `jdk`、`centos7`），提交前可先检索复用已有规范标签（`list_wiki_tags` / `GET /api/v1/tags`），并在知识图谱（`get_wiki_graph`）中将显式 `relations`、共享标签 `shared_tag` 关联边与稳定片段 `inclusion_blocks` 纵向贯通。
 
-| 字段 | 类型 | 填写方 | 用途与约束 |
-| --- | --- | --- | --- |
-| title | 字符串 | Agent | 可独立辨认主题的标题。 |
-| page_kind | 枚举 | Agent | 页面主要用途，从安装、排障、配置、决策、参考、项目记录中选一项。 |
-| language | 字符串 | Agent | 正文的主要语言，使用语言标签，如 zh-CN。 |
-| purpose | 字符串 | Agent | 记录要解决的问题及保存原因，支持以后按现象找回。 |
-| summary | 字符串 | Agent | 用一至三句概括解决了什么问题、得出了什么结论，供检索结果预览。 |
-| aliases | 字符串数组 | Agent | 项目曾用名、缩写及文档中出现的别称。 |
-| search_phrases | 字符串数组 | Agent | 从使用者角度描述查找这篇记录时可能输入的问题，至少一项。 |
-| projects | 字符串数组 | Agent | 记录适用或受影响的项目名称。 |
-| categories | 字符串数组 | Agent | 分类标识，使用系统已登记的分类。 |
-| tags | 字符串数组 | Agent | 规范标签标识，同义写法解析后去重。 |
+## 接口入口与版本策略
 
-## 适用条件与操作
+- **外部 MCP（Streamable HTTP，自动识别最新版本）**：`POST /mcp` —— 稳定无版本入口，始终自动对外暴露当前最新生效的 API 版本、`schema_version`、动态 `field_count` 及完整契约（通过 `initialize`、`tools/list`、`get_wiki_contract`）。
+- **内部 HTTP API（显式版本）**：`/api/v1/*`（含 `/api/v1/tags` 与 `/api/v1/tags/pages`）。
+- **版本化健康探针**：`GET /v1/health`。
+- **根发现元数据**：`GET /`（暴露 `api_version`、`schema_version`、`field_count`、当前线上 `build` commit 信息及所有入口）。
+- 所有 HTTP 响应均附带版本头 `X-Memit-API-Version: v1` 与 `X-Memit-Schema-Version: 1`。
 
-| 字段 | 类型 | 填写方 | 用途与约束 |
-| --- | --- | --- | --- |
-| applicability | 对象 | Agent | 说明结论适用的环境、版本或前提。取值见下文。 |
-| symptoms | 证据项数组 | Agent | 记录可观察到的故障表现，包括发生条件。 |
-| error_messages | 证据项数组 | Agent | 保留有检索价值的原始报错文本或错误码。 |
-| components | 证据项数组 | Agent | 涉及的服务、软件包、模块及各自在本场景中的作用。 |
-| environments | 环境项数组 | Agent | 分别记录已知的系统、架构、运行时或软件版本约束。 |
-| prerequisites | 证据项数组 | Agent | 执行前必须满足的条件，如仓库已启用。 |
-| dependencies | 证据项数组 | Agent | 列出依赖项及有依据的版本要求。 |
-| required_access | 证据项数组 | Agent | 记录操作目标环境所需的账号权限，与 Wiki 阅读权限分别维护。 |
-| steps | 步骤数组 | Agent | 按执行顺序引用具体操作所在的正文块。 |
-| configuration | 证据项数组 | Agent | 记录配置键、配置位置及取值理由。示例中的凭据使用占位符。 |
-| verification | 检查项数组 | Agent | 给出验证方法和可观察的成功条件，说明是否实际验证过。 |
-| rollback | 步骤数组 | Agent | 按执行顺序记录有依据的撤销或恢复步骤。 |
-| failure_modes | 证据项数组 | Agent | 记录已知失败条件和表现，便于判断步骤为何未生效。 |
-| constraints | 证据项数组 | Agent | 记录明确的使用限制、例外和不支持的组合。 |
+## 1. 版本与权限（7 个标量字段）
 
-## 正文、来源与分析
-
-| 字段 | 类型 | 填写方 | 用途与约束 |
-| --- | --- | --- | --- |
-| blocks | 数组 | Agent | 按阅读顺序存放正文，至少一个内容块。块标识作为跨页引用的稳定锚点。 |
-| sources | 数组 | Agent | 至少一项来源。原始邮件、附件、网页或用户自己的观察均可作为依据。 |
-| attachments | 数组 | Agent | 本页关联的原件及展示用途。附件可由多个版本共用。 |
-| claims | 结论项数组 | Agent | 将可独立核对的结论关联到正文和原始证据。 |
-| decisions | 决策项数组 | Agent | 保留所选方案、选择理由及其证据。 |
-| alternatives | 证据项数组 | Agent | 记录实际考虑过的替代方案及取舍。 |
-| conflicts | 分歧项数组 | Agent | 保留来源之间尚未消解或已经解释的矛盾。 |
-| open_questions | 证据项数组 | Agent | 记录已有材料留下的具体问题及问题出处。 |
-
-## 关系与维护
-
-| 字段 | 类型 | 填写方 | 用途与约束 |
-| --- | --- | --- | --- |
-| relations | 数组 | Agent | 与其他页面的关系，用于图谱维护。 |
-| changed_blocks | 字符串数组 | Agent | 列出此次新增、修改或删除的稳定块标识；首次提交列出全部块。 |
-| update_reason | 枚举 | Agent | 本次版本的主要成因，从建页、新资料、纠错、环境变化、关系整理、元数据维护中选一项。 |
-| affected_pages | 字符串数组 | Agent | 列出已确定受本次修订影响的页面标识，供后台核查跨页引用。 |
-| review_by | 日期 | Agent | 预计有效至哪一天，供读者判断时效。 |
-| review_basis | 字符串 | Agent | 估计有效期的理由，写明依赖的软件版本、发布周期或其他依据。 |
-| review_triggers | 证据项数组 | Agent | 记录应重新核对结论的具体变化，如上游停止支持某个系统版本。 |
-
-## 复合字段
-
-以下对象同样按所列键严格校验。所有标识均为非空字符串。
-
-- applicability 包含 status、description、source_ids。status 取 known 或 unknown。known 时 description 描述适用范围。unknown 时 description 说明查过哪些位置、为什么仍无法判断，source_ids 必须能定位到这些依据。
-- sources 每项包含 id、kind、ref、locator。kind 取 email、file、web、observation 或 wiki_revision。ref 指向可回查的原件、原始观察记录或具体版本，locator 记录页码、章节、邮件段落或时间点；引用整份记录时显式写“全文”。正文使用的 source_ids 必须指向本版本中的来源。
-- attachments 每项包含 asset_id、media_type、caption。asset_id 指向持久保存的原件。作为证据时，sources 另行给出原件内的具体位置。
-- blocks 每项均包含 id、kind、source_ids、value。kind 取 text、code、asset 或 inclusion。text 的 value 包含 role 和 text，role 取原文、摘要、观察或推断。code 的 value 包含 language 和 code。asset 的 value 包含 asset_id，指向本页附件。inclusion 的 value 包含 page_id、block_id、revision，分别记录目标页面、稳定锚点和本版本采用的目标版本。服务端校验引用目标及读取权限。块移动后保留 id，移除后的 id 不得另作他用。
-- relations 每项包含 type 和 page_id，分别指向登记的关系类型和目标页。外部 Agent 通过 MCP、后台维护 Agent 通过内部 API 更新持久化的关系及图谱数据。
-
-## 数组成员的固定字段
-
-下表中每个键都必填。除特别说明外，文本值为非空字符串。source_ids 是本版本来源标识数组，至少含一项。block_id 和 block_ids 指向本版本正文块。changed_blocks 中已删除的标识须能在上一版本找到。
-
-| 成员类型 | 固定键 | 填写规则 |
+| 字段 | 类型 | 用途与约束 |
 | --- | --- | --- |
-| 证据项 | text、source_ids | 一项表达一个可核对的事实、条件或问题。 |
-| 环境项 | dimension、value、source_ids | dimension 描述维度，如系统、架构、软件版本。value 保留确切范围，例如 Rocky Linux 9。 |
-| 步骤 | block_id、purpose、source_ids | purpose 说明这一步要达到的目的，具体命令由正文块提供。 |
-| 检查项 | method、expected、status、source_ids | status 取 documented、passed 或 failed。后两者必须能定位实际执行记录。 |
-| 决策项 | choice、reason、source_ids | 分别填写采取的方案与选择理由。 |
-| 结论项 | statement、basis、block_ids、source_ids | basis 取引文、观察或推断，block_ids 至少一项。 |
-| 分歧项 | description、status、source_ids | status 取 open 或 resolved，至少引用两个可定位的来源项。已解释的分歧在 description 中写明依据。 |
+| schema_version | 整数 | 字段契约版本（固定为 `1`），用于解释历史数据。 |
+| page_id | 字符串 | 页面稳定标识，改名与修订沿用同一标识。 |
+| revision | 正整数 | 页内版本号，从 1 递增；更新请求须声明 `base_revision` 防止并发覆盖。 |
+| recorded_at | 时间戳 | Agent 声明的 UTC 时间戳（`Z` 或 `+00:00`）。 |
+| actor_id | 字符串 | 提交者稳定标识，必须与已认证身份一致。 |
+| policy_ref | 字符串 | 权限策略引用；历史版本、片段引用与标签关联查询均严格执行读权限。 |
+| change_note | 字符串 | 变更内容与依据，首次建页说明建页原因。 |
 
-各类数组均须出现。集合字段记录本版本材料中有依据的成员。没有可记录成员时使用空数组，表示本次材料没有记载该类事项。空的 rollback 不能被解释为操作可逆或无需回滚。Agent 不得为填满集合而虚构操作、测试结果或来源。服务端校验字段类型和引用完整性，并检查材料中已明确的事项是否漏填。
+## 2. 主题、检索与规范标签（10 个扁平字段）
 
-## 首次提交前的 MCP 提示
+| 字段 | 类型 | 用途与约束 |
+| --- | --- | --- |
+| title | 字符串 | 可独立辨认主题的标题。 |
+| page_kind | 枚举 | 主要用途：安装、排障、配置、决策、参考、项目记录、流程、指南或规范。 |
+| language | 字符串 | 主要语言标签，如 `zh-CN`。 |
+| purpose | 字符串 | 记录要解决的问题或保存原因。 |
+| summary | 字符串 | 一至三句概括主题、问题与结论，供检索预览。 |
+| aliases | 字符串数组 | 曾用名、缩写及别称（允许 `[]`）。 |
+| search_phrases | 字符串数组 | 面向使用者的检索问题（去重，至少 1 项）。 |
+| projects | 字符串数组 | 适用或受影响的项目／事项（允许 `[]`）。 |
+| categories | 字符串数组 | 已登记的分类标识（允许 `[]`）。 |
+| tags | 规范标签数组 | **合纵核心特殊必填项**：至少 1 个去重规范自由标签（如 `centos7`、`jenkins`、`jdk`、`财务报销`）。必须符合 `^[a-z0-9\u4e00-\u9fff]+(?:-[a-z0-9\u4e00-\u9fff]+)*$`（全小写 ASCII/数字/中文，单个 `-` 分隔，长度 1–48，禁止大写、空格、下划线、`#`）。写入独立 `page_tags` 索引以支持跨页查找与共现关联。 |
 
-首次连接时，服务说明应主动告知 Agent 全部字段必填。写入工具的描述应重复该要求及拒收后果，并在输入结构中列全当前版本的必填键，包含各类嵌套对象对应的必填键。Agent 在发现工具时即可获得类型、枚举、证据、空数组及 unknown 的规则，无需先试交一次。
+## 3. 通用适用范围与上下文条件（4 个扁平字段）
 
-面向 Agent 的提示：“请一次提交全部 46 个顶层字段，并填全各对象规定的键。按来源填写事实和证据。仅在契约允许时使用空数组或有证据的 unknown。漏填、多填、编造事实或来源、用占位文字敷衍字段，都会导致整次提交被拒收，不生成正式版本。请根据返回的字段路径和原因修正后重新提交。”字段数量及规则须与工具当前公布的契约一致。
+以下 4 个扁平字段同时适用于技术系统、业务流程、规章制度与日常指南，不强迫非技术场景填写无关的运维列：
 
-验收时，让新连接的 Agent 在首次调用写入工具前指出必填字段、合法空值和拒收后果。若提交有多处问题，应一次返回本轮已发现的全部问题，以减少往返。
+| 字段 | 类型 | 允许 unknown | 用途与约束 |
+| --- | --- | --- | --- |
+| applicability_status | 枚举 | 是（`unknown`） | 取 `known` 或 `unknown`。 |
+| applicability_description | 字符串 | 须附证据 | `known` 时描述适用范围；`unknown` 时须写明查过的材料、精确位置及无法判断的原因。 |
+| applicability_source_ids | 字符串数组 | - | 至少 1 个本版本 `sources` 中声明的去重来源 ID。 |
+| context_conditions | 带引用字符串数组 | 否 | 通用适用条件／环境维度（`<维度>: <取值> [^src-id]`，如 `os: Rocky Linux 9 [^s1]` 或 `适用地区: 中国大陆 [^s1]`）。无特定前提时允许 `[]`；片段引用时自动按相同维度检测适用冲突。 |
 
-## 提交与验收
+## 4. 扁平带证据引用事实与分析数组（18 个纯字符串数组）
 
-全部 46 个字段由 AI Agent 创建、更新和维护，包括标识、时间、版本号和权限策略引用。外部 Agent 通过 MCP 提交，后台维护 Agent 可直接通过内部 Wiki API 提交。两条路径使用相同的字段契约，MCP 向客户端公布该契约。服务端只按 Agent 提交的数据更新存储。程序对两个入口自动执行鉴权、校验和审核，通过后直接更新，无需人工审批。如果字段缺失、内容不合格或版本冲突，服务端返回原因，由 Agent 修正并重新提交。所有对象禁止额外键。字符串禁止空白占位。附件、分类、标签或关系确实没有成员时提交空数组；服务端审核空数组是否符合原始资料。当前仅 applicability 允许表达“暂无”，使用结构化的 unknown 和可核对的证据。审核通过后才能保存版本。
+以下 18 个全领域通用的一级 `string[]` 字段中，每条字符串都必须以本版本已声明的来源引用 `[^src-id]` 或 `[^src-1,src-2]` 结尾；资料中无记录时允许填 `[]`。
 
-以引用 PDF 第 7 页的安装笔记验收。清理邮件待办后，仍能通过来源定位到附件原页；新增修订后，旧版本仍保留当时采用的引用版本。校验还应能拒绝未知字段、遗漏字段、悬空引用及无证据的 unknown，并返回对应字段路径和原因。
+- **通用带引用事实（13 项）**：
+  - `symptoms`：可观察现象、问题线索或触发情境。
+  - `error_messages`：原始报错文本、错误码或精确条款／参考编号。
+  - `components`：涉及的系统、工具、软件、角色、部门或对象。
+  - `prerequisites`：执行或办理前必须满足的前提条件。
+  - `dependencies`：上下游依赖、版本要求或前置材料。
+  - `required_access`：所需权限、账号、审批或凭证。
+  - `configuration`：关键参数、设置、制度规则或阈值及原因。
+  - `failure_modes`：常见踩坑、失败条件与异常表现。
+  - `constraints`：明确限制、排除范围与不支持组合。
+  - `decisions`：选定方案／规则及理由。
+  - `alternatives`：考虑过的备选方案与取舍。
+  - `open_questions`：原始材料中尚未解决的具体疑问。
+  - `review_triggers`：触发重新核验的变更、制度修订或上游变动。
+- **带锚点步骤（2 项）**：`steps`、`rollback` —— 格式 `#<block_id> <步骤目的> [^src-id]`，其中 `<block_id>` 必须存在于本版本块集合中。
+- **验证检查（1 项）**：`verification` —— 格式 `[documented|passed|failed] <验证方法> => <预期结果> [^src-id]`；`passed` 与 `failed` 必须引用至少一条实际执行记录来源（`observation`、`file` 或 `email`）。
+- **结论（1 项）**：`claims` —— 格式 `[引文|观察|推断] #<block_id> <结论陈述> [^src-id]`，必须引用至少一个本版本块 ID。
+- **来源分歧（1 项）**：`conflicts` —— 格式 `[open|resolved] <分歧说明> [^src-1,src-2]`，必须引用至少 2 个独立可定位来源。
+
+## 5. 关系与维护（6 个扁平字段）
+
+| 字段 | 类型 | 用途与约束 |
+| --- | --- | --- |
+| relations | 字符串数组 | 扁平显式关系字符串 `"<已注册关系类型>:<目标page_id>"`（如 `"depends_on:page-rocky9-crb"`），去重且禁止自引用。 |
+| changed_blocks | 字符串数组 | 新增、修改或删除的稳定块 ID（去重）；首版（`revision=1`）须列出全部块 ID；删除的 ID 须存在于上一版本。 |
+| update_reason | 枚举 | 建页、新资料、纠错、环境变化、关系整理或元数据维护之一。 |
+| affected_pages | 字符串数组 | 已知受本次修订影响、需核查引用的页面 ID。 |
+| review_by | 日期 | 预计有效期（`YYYY-MM-DD`），直接向读者展示，无需提醒。 |
+| review_basis | 字符串 | 预计有效期的依据（软件版本、制度复审周期等）。 |
+
+## 6. 单层平底层实体（6 个数组，彻底消除多层嵌套）
+
+- `sources`（至少 1 项）：`{ id, kind, ref, locator }` —— `kind` 取 `email|file|web|observation|wiki_revision`；`id` 唯一；引用整份记录时写 `"全文"`。
+- `attachments`（允许 `[]`）：`{ asset_id, media_type, caption }` —— `asset_id` 唯一。
+- `text_blocks`：`{ id, position, role, text, source_ids }` —— `role` 取 `原文|摘要|观察|推断`。
+- `code_blocks`：`{ id, position, language, code, source_ids }`。
+- `asset_blocks`：`{ id, position, asset_id, source_ids }` —— `asset_id` 必须存在于 `attachments`。
+- `inclusion_blocks`：`{ id, position, target_page_id, target_block_id, target_revision, source_ids }` —— 提交与读取时服务端均校验目标页存在性、锚点存在性与读权限。
+
+跨 `text_blocks`、`code_blocks`、`asset_blocks`、`inclusion_blocks` 的统一约束：
+- 四类块合计至少包含 1 个块；
+- 块 `id` 跨四类全局唯一；块移动后保留原 `id`，已移除的 `id` 永久不得复用；
+- `position` 为正整数且版本内唯一，决定正文阅读顺序。
+
+## 首次提交前的 `/mcp` 自动发现提示
+
+连接 `/mcp` 后，连接说明与工具发现会自动公布当前最新 API/契约版本、`FIELD_REGISTRY` 字段总数、规范自由标签规则（如 `centos7`、`jenkins`、`jdk`）、尾部引用语法、允许 `unknown` 与空数组的字段及拒收后果：
+
+> “请一次提交当前‘连横合纵’通用扁平 v1 契约规定的全部 <N> 个顶层字段。`tags` 须提供至少 1 个规范小写／中文连字符标签（如 centos7、jenkins、jdk；提交前可先调用 list_wiki_tags 复用已有标签）。事实项须带尾部 `[^source_id]` 证据引用。仅在契约允许的字段使用空数组或带证据的 `unknown`。漏填、多填、标签格式不规范、悬空引用、编造事实或来源以及敷衍占位，都会导致整次提交被拒收且不生成正式版本。请按返回的字段路径和原因修正后重新提交。”

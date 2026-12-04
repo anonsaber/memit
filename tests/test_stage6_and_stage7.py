@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 import types
 from typing import Any
@@ -155,16 +156,18 @@ async def test_fragment_resolution_historical_views_missing_anchors_and_conflict
     guide_v1 = make_valid_pdf_install_page()
     guide_v1["page_id"] = "page-nginx-guide"
     guide_v1["title"] = "Install Nginx Using EPEL on Rocky Linux 9"
-    guide_v1["blocks"].append(
+    guide_v1["inclusion_blocks"].append(
         {
             "id": "blk-inc-epel",
-            "kind": "inclusion",
+            "position": 4,
+            "target_page_id": "page-epel-base",
+            "target_block_id": "blk-install-cmd",
+            "target_revision": 1,
             "source_ids": ["src-pdf-p7"],
-            "value": {"page_id": "page-epel-base", "block_id": "blk-install-cmd", "revision": 1},
         }
     )
     guide_v1["changed_blocks"].append("blk-inc-epel")
-    guide_v1["relations"] = [{"type": "depends_on", "page_id": "page-epel-base"}]
+    guide_v1["relations"] = ["depends_on:page-epel-base"]
 
     # Guide rev2 (so rev1 becomes a true historical view!).
     guide_v2 = copy.deepcopy(guide_v1)
@@ -173,15 +176,13 @@ async def test_fragment_resolution_historical_views_missing_anchors_and_conflict
     guide_v2["change_note"] = "Minor title clarification."
     guide_v2["changed_blocks"] = ["blk-overview"]
 
-    # Source rev2: updates blk-install-cmd text AND changes OS to Rocky Linux 10.x (applicability conflict!).
+    # Source rev2: updates blk-install-cmd text AND changes context_conditions OS to Rocky Linux 10.x (applicability conflict!).
     source_v2 = copy.deepcopy(source_v1)
     source_v2["revision"] = 2
     source_v2["update_reason"] = "环境变化"
     source_v2["change_note"] = "Updated command for Rocky Linux 10."
-    source_v2["environments"] = [
-        {"dimension": "os", "value": "Rocky Linux 10.x", "source_ids": ["src-pdf-p7"]}
-    ]
-    source_v2["blocks"][1]["value"]["code"] = "sudo dnf install -y epel-next-release"
+    source_v2["context_conditions"] = ["os: Rocky Linux 10.x [^src-pdf-p7]"]
+    source_v2["code_blocks"][0]["code"] = "sudo dnf install -y epel-next-release"
     source_v2["changed_blocks"] = ["blk-install-cmd"]
 
     # Source rev3: removes blk-install-cmd anchor completely.
@@ -191,7 +192,7 @@ async def test_fragment_resolution_historical_views_missing_anchors_and_conflict
     source_v3["change_note"] = "Retired old install block."
     source_v3["steps"] = []
     source_v3["claims"] = []
-    source_v3["blocks"] = [b for b in source_v3["blocks"] if b["id"] != "blk-install-cmd"]
+    source_v3["code_blocks"] = []
     source_v3["changed_blocks"] = ["blk-install-cmd"]
 
     async with app.router.lifespan_context(app):
@@ -212,7 +213,7 @@ async def test_fragment_resolution_historical_views_missing_anchors_and_conflict
             inc_curr = curr["resolved_inclusions"][0]
             assert inc_curr["status"] == "applicability_conflict"
             assert inc_curr["resolved_revision"] == 2
-            assert inc_curr["resolved_block"]["value"]["code"] == "sudo dnf install -y epel-next-release"
+            assert inc_curr["resolved_block"]["code"] == "sudo dnf install -y epel-next-release"
 
             # Historical view of guide rev1 preserves pinned source_v1!
             hist = (await client.get("/api/v1/pages/page-nginx-guide?revision=1")).json()
@@ -220,7 +221,7 @@ async def test_fragment_resolution_historical_views_missing_anchors_and_conflict
             inc_hist = hist["resolved_inclusions"][0]
             assert inc_hist["status"] == "resolved"
             assert inc_hist["resolved_revision"] == 1
-            assert inc_hist["resolved_block"]["value"]["code"] == "sudo dnf install -y epel-release"
+            assert inc_hist["resolved_block"]["code"] == "sudo dnf install -y epel-release"
 
             # After source_v3 removes anchor: current view reports missing_anchor, historical still works!
             assert (
@@ -245,10 +246,10 @@ async def test_permission_aware_search_similarity_graph_and_unattended_maintenan
     public_page["title"] = "Fix DNS Resolution Timeout in CoreDNS"
     public_page["page_kind"] = "排障"
     public_page["symptoms"] = [
-        {"text": "Pod DNS lookup times out intermittently with SERVFAIL.", "source_ids": ["src-pdf-p7"]}
+        "Pod DNS lookup times out intermittently with SERVFAIL. [^src-pdf-p7]"
     ]
     public_page["error_messages"] = [
-        {"text": "i/o timeout reading 10.96.0.10:53", "source_ids": ["src-pdf-p7"]}
+        "i/o timeout reading 10.96.0.10:53 [^src-pdf-p7]"
     ]
     public_page["tags"] = ["dns", "coredns"]
     public_page["review_by"] = "2026-01-01"  # Past validity date -> still readable, flagged in health scan!
@@ -258,10 +259,10 @@ async def test_permission_aware_search_similarity_graph_and_unattended_maintenan
     secret_page["page_id"] = "page-secret-dns-keys"
     secret_page["title"] = "Internal DNSSEC Keys and CoreDNS Timeout Notes"
     secret_page["symptoms"] = [
-        {"text": "CoreDNS SERVFAIL timeout during key rollover.", "source_ids": ["src-pdf-p7"]}
+        "CoreDNS SERVFAIL timeout during key rollover. [^src-pdf-p7]"
     ]
     secret_page["tags"] = ["dns", "confidential"]
-    secret_page["relations"] = [{"type": "relates_to", "page_id": "page-dns-troubleshoot"}]
+    secret_page["relations"] = ["relates_to:page-dns-troubleshoot"]
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -316,7 +317,10 @@ async def test_permission_aware_search_similarity_graph_and_unattended_maintenan
 
             graph_admin = (await client.get("/api/v1/graph", headers=h_admin)).json()
             assert len(graph_admin["nodes"]) == 2
-            assert len(graph_admin["edges"]) == 1
+            edge_types = {e["type"] for e in graph_admin["edges"]}
+            assert {"relates_to", "shared_tag"} <= edge_types
+            shared_edge = next(e for e in graph_admin["edges"] if e["type"] == "shared_tag")
+            assert shared_edge["shared_tags"] == ["dns"]
 
             # 4. Health scan detects past review_by and isolated public page without requiring reminders.
             health = (await client.get("/api/v1/maintenance/health?as_of_date=2026-12-04")).json()
@@ -367,3 +371,87 @@ async def test_permission_aware_search_similarity_graph_and_unattended_maintenan
                 json={"page": escalate, "base_revision": 1, "metadata_only": True},
             )
             assert blocked.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_vertical_tag_correlation_jenkins_jdk_centos7_and_permission_filtering() -> None:
+    """Horizontal-Vertical Weaving: find all readable pages using 'jenkins', related_tags, and shared_tag graph."""
+    app, _ = await _make_env(approval_count=4)
+
+    p1 = make_valid_pdf_install_page()
+    p1["page_id"] = "page-jenkins-ci"
+    p1["title"] = "Deploy Jenkins Master on CentOS 7 with JDK 17"
+    p1["tags"] = ["centos7", "jenkins", "jdk"]
+    p1["relations"] = []
+
+    p2 = make_valid_pdf_install_page()
+    p2["page_id"] = "page-jenkins-agent"
+    p2["title"] = "Configure Jenkins Build Agent with JDK and Docker"
+    p2["tags"] = ["jenkins", "jdk", "docker"]
+    p2["relations"] = []
+
+    p3 = make_valid_pdf_install_page()
+    p3["page_id"] = "page-jenkins-secret-keys"
+    p3["title"] = "Internal Jenkins Signing Keys"
+    p3["tags"] = ["jenkins", "confidential"]
+    p3["relations"] = []
+
+    mcp_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            h_admin = {"Authorization": "Bearer tok-admin"}
+            assert (await client.post("/api/v1/pages/submit", headers=h_admin, json={"page": p1})).status_code == 201
+            assert (await client.post("/api/v1/pages/submit", headers=h_admin, json={"page": p2})).status_code == 201
+            assert (
+                await client.post(
+                    "/api/v1/pages/submit",
+                    headers=h_admin,
+                    json={"page": p3, "read_restricted": True},
+                )
+            ).status_code == 201
+
+            # 1. Anonymous MCP find_pages_by_tags(['jenkins']) finds both public pages & co-occurring jdk/centos7/docker.
+            mcp_res = await client.post(
+                "/mcp",
+                headers=mcp_headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "find_pages_by_tags",
+                        "arguments": {"tags": ["jenkins"], "match": "all"},
+                    },
+                },
+            )
+            assert mcp_res.status_code == 200
+            tag_data = json.loads(mcp_res.json()["result"]["content"][0]["text"])
+            assert {p["page_id"] for p in tag_data["pages"]} == {"page-jenkins-ci", "page-jenkins-agent"}
+            related = {r["tag"]: r["count"] for r in tag_data["related_tags"]}
+            assert related["jdk"] == 2
+            assert related["centos7"] == 1
+            assert related["docker"] == 1
+            assert "confidential" not in related
+
+            # 2. Admin HTTP query sees all 3 pages using 'jenkins'.
+            admin_http = (await client.get("/api/v1/tags/pages?tag=jenkins", headers=h_admin)).json()
+            assert admin_http["count"] == 3
+
+            # 3. Multi-tag intersection ('jenkins' AND 'centos7') narrows to page-jenkins-ci.
+            both = (await client.get("/api/v1/tags/pages?tags=jenkins,centos7&match=all")).json()
+            assert [p["page_id"] for p in both["pages"]] == ["page-jenkins-ci"]
+
+            # 4. list_wiki_tags lists canonical tags with readable page counts (no restricted tag leak).
+            listed = (await client.get("/api/v1/tags?prefix=j")).json()
+            assert {t["tag"]: t["page_count"] for t in listed["tags"]} == {"jenkins": 2, "jdk": 2}
+
+            # 5. Knowledge graph automatically links page-jenkins-ci <-> page-jenkins-agent via shared_tag!
+            graph = (await client.get("/api/v1/graph?page_id=page-jenkins-ci&depth=1")).json()
+            assert {n["page_id"] for n in graph["nodes"]} == {"page-jenkins-ci", "page-jenkins-agent"}
+            assert graph["edges"][0]["type"] == "shared_tag"
+            assert graph["edges"][0]["shared_tags"] == ["jdk", "jenkins"]

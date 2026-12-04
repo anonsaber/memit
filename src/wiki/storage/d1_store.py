@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from wiki.auth import AccessRule, deserialize_rule, serialize_rule
+from wiki.contract import extract_all_relations, iter_all_blocks
 from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError, build_fts_row
 
 
@@ -51,7 +52,7 @@ class D1WikiStorage:
         self._db = db
 
     async def get_page_state(self, page_id: str) -> StoredPageState | None:
-        """Load current page state, latest 46-field payload, and retired block IDs from D1."""
+        """Load current page state, latest flat v1 payload, and retired block IDs from D1."""
         row = _to_py(
             await self._db.prepare("SELECT * FROM pages WHERE page_id = ?").bind(page_id).first()
         )
@@ -204,7 +205,7 @@ class D1WikiStorage:
             )
         )
 
-        for position, blk in enumerate(page["blocks"]):
+        for blk in iter_all_blocks(page):
             statements.append(
                 self._db.prepare(
                     """
@@ -217,12 +218,12 @@ class D1WikiStorage:
                     revision,
                     blk["id"],
                     blk["kind"],
-                    position,
+                    int(blk["position"]),
                     json.dumps(blk, ensure_ascii=False, sort_keys=True),
                 )
             )
 
-        for rel in page["relations"]:
+        for rel_type, target_page_id in extract_all_relations(page):
             statements.append(
                 self._db.prepare(
                     """
@@ -230,7 +231,7 @@ class D1WikiStorage:
                         from_page_id, revision, relation_type, to_page_id
                     ) VALUES (?, ?, ?, ?)
                     """
-                ).bind(page_id, revision, rel["type"], rel["page_id"])
+                ).bind(page_id, revision, rel_type, target_page_id)
             )
 
         for retired_id in sorted(newly_retired_block_ids):
@@ -242,6 +243,16 @@ class D1WikiStorage:
                     ) VALUES (?, ?, ?)
                     """
                 ).bind(page_id, retired_id, revision)
+            )
+
+        statements.append(
+            self._db.prepare("DELETE FROM page_tags WHERE page_id = ?").bind(page_id)
+        )
+        for tag in page.get("tags", []):
+            statements.append(
+                self._db.prepare(
+                    "INSERT OR IGNORE INTO page_tags (page_id, tag, updated_at) VALUES (?, ?, ?)"
+                ).bind(page_id, str(tag), saved_at)
             )
 
         statements.append(
@@ -291,6 +302,7 @@ class D1WikiStorage:
         ).bind(deleted_at, deleted_at, page_id).run()
         changed = _extract_changes(res) == 1
         if changed:
+            await self._db.prepare("DELETE FROM page_tags WHERE page_id = ?").bind(page_id).run()
             await self._db.prepare("DELETE FROM pages_fts WHERE page_id = ?").bind(page_id).run()
         return changed
 

@@ -265,7 +265,7 @@ async def test_mcp_submission_review_rejection_then_approval_and_internal_api_up
             page_v2["actor_id"] = "agent-bg-1"
             page_v2["update_reason"] = "纠错"
             page_v2["change_note"] = "Removed redundant PDF asset block."
-            page_v2["blocks"] = [b for b in page_v2["blocks"] if b["id"] != "blk-pdf-asset"]
+            page_v2["asset_blocks"] = []
             page_v2["changed_blocks"] = ["blk-pdf-asset"]
 
             calls_before_conflict = len(poster.calls)
@@ -318,7 +318,7 @@ async def test_mcp_submission_review_rejection_then_approval_and_internal_api_up
             # 6. Historical rev1 remains intact and retired block ID blk-pdf-asset is recorded!
             rev1_hist = await client.get("/api/v1/pages/page-epel-install?revision=1")
             assert rev1_hist.status_code == 200
-            assert len(rev1_hist.json()["page"]["blocks"]) == 3
+            assert len(rev1_hist.json()["page"]["asset_blocks"]) == 1
 
             revs = await client.get("/api/v1/pages/page-epel-install/revisions")
             assert revs.status_code == 200

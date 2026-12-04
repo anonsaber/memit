@@ -228,12 +228,14 @@ async def test_submit_inclusion_target_and_read_permission_checks_plus_claim_own
             # 1. Writer tries to include missing target page -> 422 before LLM!
             bad_missing = make_valid_pdf_install_page()
             bad_missing["page_id"] = "page-inc-missing"
-            bad_missing["blocks"].append(
+            bad_missing["inclusion_blocks"].append(
                 {
                     "id": "blk-inc",
-                    "kind": "inclusion",
+                    "position": 4,
+                    "target_page_id": "page-does-not-exist",
+                    "target_block_id": "blk-x",
+                    "target_revision": 1,
                     "source_ids": ["src-pdf-p7"],
-                    "value": {"page_id": "page-does-not-exist", "block_id": "blk-x", "revision": 1},
                 }
             )
             bad_missing["changed_blocks"].append("blk-inc")
@@ -248,12 +250,14 @@ async def test_submit_inclusion_target_and_read_permission_checks_plus_claim_own
             # 2. Writer (no READ on page-secret-src) tries to include secret_src -> 403 before LLM!
             bad_perm = make_valid_pdf_install_page()
             bad_perm["page_id"] = "page-inc-secret"
-            bad_perm["blocks"].append(
+            bad_perm["inclusion_blocks"].append(
                 {
                     "id": "blk-inc",
-                    "kind": "inclusion",
+                    "position": 4,
+                    "target_page_id": "page-secret-src",
+                    "target_block_id": "blk-install-cmd",
+                    "target_revision": 1,
                     "source_ids": ["src-pdf-p7"],
-                    "value": {"page_id": "page-secret-src", "block_id": "blk-install-cmd", "revision": 1},
                 }
             )
             bad_perm["changed_blocks"].append("blk-inc")

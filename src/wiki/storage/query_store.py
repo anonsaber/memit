@@ -11,8 +11,9 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from wiki.storage.base import StoredPageState
 from wiki.storage.d1_store import _extract_rows
@@ -81,11 +82,20 @@ class QueryStore(Protocol):
     """Replaceable read-side repository for FTS5 search, graph listing, and maintenance logs."""
 
     async def list_active_pages(self) -> list[StoredPageState]:
-        """Return all non-deleted pages with their latest 46-field payloads."""
+        """Return all non-deleted pages with their latest flat v1 payloads."""
         ...
 
     async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
         """Retrieve candidate active pages via SQLite/D1 FTS5 index."""
+        ...
+
+    async def find_active_pages_by_tags(
+        self,
+        tags: Sequence[str],
+        match_mode: Literal["all", "any"],
+        limit: int,
+    ) -> list[StoredPageState]:
+        """Retrieve active pages matching canonical tags via the dedicated page_tags index."""
         ...
 
     async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:
@@ -150,6 +160,47 @@ class SqliteQueryStore:
             ]
         except sqlite3.OperationalError:
             return []
+        return _rows_to_page_states(rows, {})
+
+    async def find_active_pages_by_tags(
+        self,
+        tags: Sequence[str],
+        match_mode: Literal["all", "any"],
+        limit: int,
+    ) -> list[StoredPageState]:
+        """Retrieve active pages matching canonical tags using the indexed page_tags table."""
+        clean_tags = list(dict.fromkeys(str(t).strip() for t in tags if str(t).strip()))
+        if not clean_tags:
+            return []
+        placeholders = ", ".join("?" for _ in clean_tags)
+        bounded = max(1, min(limit, 200))
+        if match_mode == "all":
+            sql = f"""
+                SELECT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_tags t ON t.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND t.tag IN ({placeholders})
+                GROUP BY p.page_id
+                HAVING COUNT(DISTINCT t.tag) = ?
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            params: tuple[Any, ...] = (*clean_tags, len(clean_tags), bounded)
+        else:
+            sql = f"""
+                SELECT DISTINCT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_tags t ON t.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND t.tag IN ({placeholders})
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            params = (*clean_tags, bounded)
+        rows = [dict(row) for row in self._conn.execute(sql, params).fetchall()]
         return _rows_to_page_states(rows, {})
 
     async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:
@@ -249,6 +300,47 @@ class D1QueryStore:
             )
         except Exception:  # noqa: BLE001
             return []
+        return _rows_to_page_states(rows, {})
+
+    async def find_active_pages_by_tags(
+        self,
+        tags: Sequence[str],
+        match_mode: Literal["all", "any"],
+        limit: int,
+    ) -> list[StoredPageState]:
+        """Retrieve active pages matching canonical tags from Cloudflare D1 page_tags index."""
+        clean_tags = list(dict.fromkeys(str(t).strip() for t in tags if str(t).strip()))
+        if not clean_tags:
+            return []
+        placeholders = ", ".join("?" for _ in clean_tags)
+        bounded = max(1, min(limit, 200))
+        if match_mode == "all":
+            sql = f"""
+                SELECT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_tags t ON t.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND t.tag IN ({placeholders})
+                GROUP BY p.page_id
+                HAVING COUNT(DISTINCT t.tag) = ?
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            bind_args: tuple[Any, ...] = (*clean_tags, len(clean_tags), bounded)
+        else:
+            sql = f"""
+                SELECT DISTINCT p.*, r.payload_json
+                FROM pages p
+                JOIN page_revisions r
+                  ON r.page_id = p.page_id AND r.revision = p.current_revision
+                JOIN page_tags t ON t.page_id = p.page_id
+                WHERE p.deleted_at IS NULL AND t.tag IN ({placeholders})
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+            """
+            bind_args = (*clean_tags, bounded)
+        rows = _extract_rows(await self._db.prepare(sql).bind(*bind_args).all())
         return _rows_to_page_states(rows, {})
 
     async def record_maintenance_run(self, record: MaintenanceRunRecord) -> None:

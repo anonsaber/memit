@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -25,7 +25,9 @@ from wiki.email_ingest import (
 from wiki.maintenance import inspect_wiki_health, run_maintenance_update
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
+    find_pages_by_tags,
     find_similar_wiki_pages,
+    list_wiki_tags,
     query_wiki_graph,
     search_wiki_pages,
 )
@@ -50,7 +52,7 @@ def build_internal_api_routes(
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
     async def submit_handler(request: Request) -> JSONResponse:
-        """Accept a formal 46-field submission from a background agent over internal HTTP API."""
+        """Accept a formal flat v1 submission from a background agent over internal HTTP API."""
         try:
             body: Any = await request.json()
         except json.JSONDecodeError as exc:
@@ -244,16 +246,54 @@ def build_internal_api_routes(
         )
         return JSONResponse(data, status_code=200)
 
+    async def list_tags_handler(request: Request) -> JSONResponse:
+        """List existing canonical tags and usage counts across readable pages."""
+        prefix = request.query_params.get("prefix")
+        try:
+            limit = int(request.query_params.get("limit", "100"))
+        except ValueError:
+            limit = 100
+        sec = get_current_security_state()
+        data = await list_wiki_tags(
+            storage, query_store, sec.principal, sec.source_ip, prefix, limit
+        )
+        return JSONResponse(data, status_code=200)
+
+    async def find_pages_by_tags_handler(request: Request) -> JSONResponse:
+        """Find all readable pages using canonical tag(s) plus co-occurring related tags."""
+        raw_tags = request.query_params.get("tags") or request.query_params.get("tag") or ""
+        tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+        raw_match = (request.query_params.get("match") or "all").strip().lower()
+        match_mode: Literal["all", "any"] = "any" if raw_match == "any" else "all"
+        try:
+            limit = int(request.query_params.get("limit", "50"))
+        except ValueError:
+            limit = 50
+        sec = get_current_security_state()
+        data = await find_pages_by_tags(
+            storage, query_store, sec.principal, sec.source_ip, tags, match_mode, limit
+        )
+        return JSONResponse(data, status_code=200)
+
     async def graph_handler(request: Request) -> JSONResponse:
-        """Return permission-filtered knowledge graph nodes and edges."""
+        """Return permission-filtered knowledge graph nodes, explicit relations, and shared_tag links."""
         root_page_id = request.query_params.get("page_id")
         try:
             depth = int(request.query_params.get("depth", "2"))
         except ValueError:
             depth = 2
+        include_tag_links = (
+            request.query_params.get("include_tag_links", "true").strip().lower() != "false"
+        )
         sec = get_current_security_state()
         data = await query_wiki_graph(
-            storage, query_store, sec.principal, sec.source_ip, root_page_id, depth
+            storage,
+            query_store,
+            sec.principal,
+            sec.source_ip,
+            root_page_id,
+            depth,
+            include_tag_links=include_tag_links,
         )
         return JSONResponse(data, status_code=200)
 
@@ -333,6 +373,8 @@ def build_internal_api_routes(
         Route("/api/v1/assets/{asset_id}", get_asset_handler, methods=["GET"]),
         Route("/api/v1/search", search_handler, methods=["GET"]),
         Route("/api/v1/search/similar", similar_handler, methods=["POST"]),
+        Route("/api/v1/tags", list_tags_handler, methods=["GET"]),
+        Route("/api/v1/tags/pages", find_pages_by_tags_handler, methods=["GET"]),
         Route("/api/v1/graph", graph_handler, methods=["GET"]),
         Route("/api/v1/maintenance/health", maintenance_health_handler, methods=["GET"]),
         Route("/api/v1/maintenance/runs", maintenance_runs_handler, methods=["GET"]),

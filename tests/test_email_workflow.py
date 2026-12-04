@@ -197,7 +197,7 @@ async def test_pdf_email_rejection_correction_idempotent_submission_cleanup_and_
             # Build formal page citing the exact ingested PDF asset_id on page 7!
             page = make_valid_pdf_install_page()
             page["attachments"][0]["asset_id"] = pdf_asset_id
-            page["blocks"][2]["value"]["asset_id"] = pdf_asset_id
+            page["asset_blocks"][0]["asset_id"] = pdf_asset_id
             page["sources"][0]["ref"] = pdf_asset_id
             page["sources"][0]["locator"] = "page 7"
 
@@ -219,7 +219,9 @@ async def test_pdf_email_rejection_correction_idempotent_submission_cleanup_and_
 
             # 5. Agent corrects verification to 'documented' and resubmits -> saved rev1!
             fixed_page = copy.deepcopy(page)
-            fixed_page["verification"][0]["status"] = "documented"
+            fixed_page["verification"] = [
+                "[documented] Run dnf repolist and check epel entry is enabled. => epel repository appears in enabled repo list. [^src-pdf-p7]"
+            ]
             ok = await _mcp_call(
                 client,
                 "submit_from_pending_email",

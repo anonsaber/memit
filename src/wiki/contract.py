@@ -1,31 +1,25 @@
-"""Wiki v1 submission contract shared by MCP and the internal API.
+"""Wiki v1 Horizontal-Vertical Weaving (连横合纵) universal flat contract shared by MCP & API.
 
-# [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
-# [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
+# [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
+# [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from typing import Any
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from jsonschema import Draft202012Validator, FormatChecker
 
 Schema = dict[str, Any]
 ValidationIssue = dict[str, str]
 
+API_VERSION = "v1"
 SCHEMA_VERSION = 1
 
-# [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
-MCP_CONTRACT_INSTRUCTIONS = (
-    "Submit all 46 top-level fields and every required nested key. "
-    "Use source-backed facts. Use empty arrays or evidence-backed unknown only where "
-    "the contract permits. Missing or extra fields, fabricated facts or sources, and "
-    "filler cause the entire submission to be rejected without creating a formal version. "
-    "Correct the returned paths and reasons and resubmit."
-)
-
-PAGE_KINDS: tuple[str, ...] = ("安装", "排障", "配置", "决策", "参考", "项目记录")
+PAGE_KINDS: tuple[str, ...] = ("安装", "排障", "配置", "决策", "参考", "项目记录", "流程", "指南", "规范")
 UPDATE_REASONS: tuple[str, ...] = ("建页", "新资料", "纠错", "环境变化", "关系整理", "元数据维护")
 SOURCE_KINDS: tuple[str, ...] = ("email", "file", "web", "observation", "wiki_revision")
 EXECUTION_RECORD_SOURCE_KINDS: frozenset[str] = frozenset({"observation", "file", "email"})
@@ -33,6 +27,9 @@ BLOCK_ROLES: tuple[str, ...] = ("原文", "摘要", "观察", "推断")
 CLAIM_BASES: tuple[str, ...] = ("引文", "观察", "推断")
 VERIFICATION_STATUSES: tuple[str, ...] = ("documented", "passed", "failed")
 CONFLICT_STATUSES: tuple[str, ...] = ("open", "resolved")
+CANONICAL_TAG_PATTERN = r"^[a-z0-9\u4e00-\u9fff]+(?:-[a-z0-9\u4e00-\u9fff]+)*$"
+TAG_MAX_LENGTH = 48
+_CANONICAL_TAG_RE = re.compile(CANONICAL_TAG_PATTERN)
 REGISTERED_RELATION_TYPES: tuple[str, ...] = (
     "depends_on",
     "supersedes",
@@ -45,71 +42,50 @@ REGISTERED_RELATION_TYPES: tuple[str, ...] = (
     "mitigates",
 )
 
-TEXT_SCALAR_FIELDS: tuple[str, ...] = (
-    "page_id",
-    "actor_id",
-    "policy_ref",
-    "change_note",
-    "title",
-    "language",
-    "purpose",
-    "summary",
-    "review_basis",
+BLOCK_ARRAY_KINDS: tuple[tuple[str, str], ...] = (
+    ("text_blocks", "text"),
+    ("code_blocks", "code"),
+    ("asset_blocks", "asset"),
+    ("inclusion_blocks", "inclusion"),
 )
 
-STRING_ARRAY_FIELDS: tuple[str, ...] = (
-    "aliases",
-    "projects",
-    "categories",
-    "tags",
-    "changed_blocks",
-    "affected_pages",
-)
+FieldKind = Literal[
+    "scalar_str",
+    "positive_int",
+    "const_int",
+    "timestamp",
+    "date",
+    "enum",
+    "str_list",
+    "tag_list",
+    "cited_str",
+    "cited_list",
+    "anchored_step_list",
+    "verification_list",
+    "claim_list",
+    "conflict_list",
+    "relation_list",
+    "entity_list",
+]
 
-EVIDENCE_ARRAY_FIELDS: tuple[str, ...] = (
-    "symptoms",
-    "error_messages",
-    "components",
-    "prerequisites",
-    "dependencies",
-    "required_access",
-    "configuration",
-    "failure_modes",
-    "constraints",
-    "alternatives",
-    "open_questions",
-    "review_triggers",
-)
 
-EMPTY_ALLOWED_ARRAY_FIELDS: tuple[str, ...] = (
-    "aliases",
-    "projects",
-    "categories",
-    "tags",
-    "affected_pages",
-    "symptoms",
-    "error_messages",
-    "components",
-    "environments",
-    "prerequisites",
-    "dependencies",
-    "required_access",
-    "steps",
-    "configuration",
-    "verification",
-    "rollback",
-    "failure_modes",
-    "constraints",
-    "attachments",
-    "claims",
-    "decisions",
-    "alternatives",
-    "conflicts",
-    "open_questions",
-    "relations",
-    "changed_blocks",
-    "review_triggers",
-)
+@dataclass(frozen=True)
+class FieldSpec:
+    """Declarative specification for a single mandatory top-level Wiki v1 field.
+
+    Add one FieldSpec entry to FIELD_REGISTRY to introduce a new mandatory field across
+    JSON Schema validation, MCP tool discovery, citation checks, and FTS5 indexing.
+    """
+
+    name: str
+    kind: FieldKind
+    description: str
+    allow_unknown: bool
+    allow_empty: bool
+    unique_items: bool
+    enum_values: tuple[str, ...]
+    schema_override: Schema | None
+
 
 _PLACEHOLDER_TOKENS: frozenset[str] = frozenset(
     {
@@ -131,9 +107,15 @@ _PLACEHOLDER_TOKENS: frozenset[str] = frozenset(
     }
 )
 
+_CITED_TAIL_RE = re.compile(r"^(?P<body>.+?)\s*\[\^(?P<refs>[^\]]+)\]\s*$", re.DOTALL)
+_ANCHOR_PREFIX_RE = re.compile(r"^#(?P<block_id>[A-Za-z0-9_.:-]+)\s+(?P<rest>.+)$", re.DOTALL)
+_BRACKET_PREFIX_RE = re.compile(r"^\[(?P<tag>[^\]]+)\]\s+(?P<rest>.+)$", re.DOTALL)
+_UNKNOWN_PREFIX_RE = re.compile(r"^unknown\s*:\s*(?P<detail>.+)$", re.IGNORECASE | re.DOTALL)
+_RELATION_RE = re.compile(r"^(?P<rel_type>[a-z_]+):(?P<page_id>\S+)$")
+
 
 def record(**fields: Schema) -> Schema:
-    """Build a strict JSON Schema object requiring every declared property."""
+    """Build a strict 1-level JSON Schema object requiring every declared property."""
     return dict(
         type="object",
         properties=fields,
@@ -158,84 +140,221 @@ def choices(values: Iterable[str]) -> Schema:
 text: Schema = dict(type="string", pattern=r"\S")
 positive: Schema = dict(type="integer", minimum=1)
 refs: Schema = sequence(text, 1, True)
-evidence: Schema = sequence(record(text=text, source_ids=refs), 0, False)
-steps: Schema = sequence(record(block_id=text, purpose=text, source_ids=refs), 0, False)
 
-block_values: dict[str, Schema] = {
-    "text": record(role=choices(BLOCK_ROLES), text=text),
-    "code": record(language=text, code=text),
-    "asset": record(asset_id=text),
-    "inclusion": record(page_id=text, block_id=text, revision=positive),
-}
-block: Schema = record(
-    id=text,
-    kind=choices(block_values.keys()),
-    source_ids=refs,
-    value={},
+_SOURCES_SCHEMA = sequence(
+    record(id=text, kind=choices(SOURCE_KINDS), ref=text, locator=text), 1, False
 )
-block["allOf"] = [
-    {"if": {"properties": {"kind": {"const": kind}}}, "then": {"properties": {"value": value}}}
-    for kind, value in block_values.items()
-]
-
-fields: dict[str, Schema] = dict.fromkeys(TEXT_SCALAR_FIELDS, text)
-fields.update(dict.fromkeys(STRING_ARRAY_FIELDS, sequence(text, 0, False)))
-fields["tags"] = sequence(text, 0, True)
-fields["changed_blocks"] = sequence(text, 0, True)
-fields.update(dict.fromkeys(EVIDENCE_ARRAY_FIELDS, evidence))
-fields.update(
-    schema_version={"type": "integer", "const": SCHEMA_VERSION},
-    revision=positive,
-    recorded_at={"type": "string", "format": "date-time", "pattern": r"(Z|\+00:00)$"},
-    review_by={"type": "string", "format": "date"},
-    page_kind=choices(PAGE_KINDS),
-    search_phrases=sequence(text, 1, True),
-    applicability=record(status=choices(("known", "unknown")), description=text, source_ids=refs),
-    environments=sequence(record(dimension=text, value=text, source_ids=refs), 0, False),
-    steps=steps,
-    rollback=steps,
-    verification=sequence(
-        record(
-            method=text,
-            expected=text,
-            status=choices(VERIFICATION_STATUSES),
-            source_ids=refs,
-        ),
-        0,
-        False,
+_ATTACHMENTS_SCHEMA = sequence(
+    record(asset_id=text, media_type=text, caption=text), 0, False
+)
+_TEXT_BLOCKS_SCHEMA = sequence(
+    record(id=text, position=positive, role=choices(BLOCK_ROLES), text=text, source_ids=refs),
+    0,
+    False,
+)
+_CODE_BLOCKS_SCHEMA = sequence(
+    record(id=text, position=positive, language=text, code=text, source_ids=refs),
+    0,
+    False,
+)
+_ASSET_BLOCKS_SCHEMA = sequence(
+    record(id=text, position=positive, asset_id=text, source_ids=refs),
+    0,
+    False,
+)
+_INCLUSION_BLOCKS_SCHEMA = sequence(
+    record(
+        id=text,
+        position=positive,
+        target_page_id=text,
+        target_block_id=text,
+        target_revision=positive,
+        source_ids=refs,
     ),
-    blocks=sequence(block, 1, False),
-    sources=sequence(
-        record(id=text, kind=choices(SOURCE_KINDS), ref=text, locator=text),
-        1,
-        False,
-    ),
-    attachments=sequence(record(asset_id=text, media_type=text, caption=text), 0, False),
-    claims=sequence(
-        record(statement=text, basis=choices(CLAIM_BASES), block_ids=refs, source_ids=refs),
-        0,
-        False,
-    ),
-    decisions=sequence(record(choice=text, reason=text, source_ids=refs), 0, False),
-    conflicts=sequence(
-        record(
-            description=text,
-            status=choices(CONFLICT_STATUSES),
-            source_ids=sequence(text, 2, True),
-        ),
-        0,
-        False,
-    ),
-    relations=sequence(
-        record(type=choices(REGISTERED_RELATION_TYPES), page_id=text),
-        0,
-        False,
-    ),
-    update_reason=choices(UPDATE_REASONS),
+    0,
+    False,
 )
 
-PAGE_SCHEMA: Schema = record(**fields)
-PAGE_SCHEMA["description"] = MCP_CONTRACT_INSTRUCTIONS
+
+def _f(
+    name: str,
+    kind: FieldKind,
+    description: str,
+    allow_unknown: bool,
+    allow_empty: bool,
+    unique_items: bool,
+    enum_values: tuple[str, ...],
+    schema_override: Schema | None,
+) -> FieldSpec:
+    return FieldSpec(
+        name=name,
+        kind=kind,
+        description=description,
+        allow_unknown=allow_unknown,
+        allow_empty=allow_empty,
+        unique_items=unique_items,
+        enum_values=enum_values,
+        schema_override=schema_override,
+    )
+
+
+# [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
+FIELD_REGISTRY: tuple[FieldSpec, ...] = (
+    # 1. Version and permissions (7)
+    _f("schema_version", "const_int", "Contract schema version (1).", False, False, False, (), None),
+    _f("page_id", "scalar_str", "Stable page identifier across renames and revisions.", False, False, False, (), None),
+    _f("revision", "positive_int", "Per-page positive version number starting at 1.", False, False, False, (), None),
+    _f("recorded_at", "timestamp", "UTC ISO-8601 timestamp (Z or +00:00).", False, False, False, (), None),
+    _f("actor_id", "scalar_str", "Authenticated submitter stable identifier.", False, False, False, (), None),
+    _f("policy_ref", "scalar_str", "Authorization policy reference.", False, False, False, (), None),
+    _f("change_note", "scalar_str", "Change summary and rationale or creation reason.", False, False, False, (), None),
+    # 2. Subject, discovery, and special vertical-weaving tags (10)
+    _f("title", "scalar_str", "Independently recognizable topic title.", False, False, False, (), None),
+    _f("page_kind", "enum", "Primary page purpose (technical or general knowledge).", False, False, False, PAGE_KINDS, None),
+    _f("language", "scalar_str", "Primary language tag (e.g. zh-CN).", False, False, False, (), None),
+    _f("purpose", "scalar_str", "Problem addressed or reason for recording.", False, False, False, (), None),
+    _f("summary", "scalar_str", "One to three sentences summarizing topic, problem, or conclusion.", False, False, False, (), None),
+    _f("aliases", "str_list", "Previous names, abbreviations, and documented alternatives.", False, True, False, (), None),
+    _f("search_phrases", "str_list", "User-oriented search questions (at least one, deduplicated).", False, False, True, (), None),
+    _f("projects", "str_list", "Applicable or affected projects or initiatives.", False, True, False, (), None),
+    _f("categories", "str_list", "Registered category identifiers.", False, True, False, (), None),
+    _f("tags", "tag_list", "Special canonical free-style tags (at least 1, deduplicated, lowercase/CJK hyphenated e.g. centos7, jenkins, jdk, 财务报销) indexed for cross-page correlation.", False, False, True, (), None),
+    # 3. Universal applicability and context conditions (4)
+    _f("applicability_status", "enum", "Overall applicability certainty: known or unknown.", True, False, False, ("known", "unknown"), None),
+    _f("applicability_description", "scalar_str", "Scope description, or checked material, location, and why unknown.", True, False, False, (), None),
+    _f("applicability_source_ids", "str_list", "Source IDs backing applicability_status and description.", False, False, True, (), None),
+    _f("context_conditions", "cited_list", "Universal scope/environment conditions ('<dimension>: <value> [^src-id]', e.g. 'os: Rocky Linux 9 [^s1]' or 'region: CN [^s1]').", False, True, False, (), None),
+    # 4. Flat cited evidence and analysis arrays (18)
+    _f("symptoms", "cited_list", "Observable phenomena, issue cues, or triggers ending with [^src-id].", False, True, False, (), None),
+    _f("error_messages", "cited_list", "Verbatim searchable error text, status codes, or reference clauses ending with [^src-id].", False, True, False, (), None),
+    _f("components", "cited_list", "Involved systems, tools, packages, roles, teams, or entities ending with [^src-id].", False, True, False, (), None),
+    _f("prerequisites", "cited_list", "Conditions required before acting ending with [^src-id].", False, True, False, (), None),
+    _f("dependencies", "cited_list", "Dependencies, versions, or required input materials ending with [^src-id].", False, True, False, (), None),
+    _f("required_access", "cited_list", "Permissions, accounts, approvals, or credentials needed ending with [^src-id].", False, True, False, (), None),
+    _f("steps", "anchored_step_list", "Ordered operation steps: '#<block_id> <purpose> [^src-id]'.", False, True, False, (), None),
+    _f("configuration", "cited_list", "Key settings, parameters, policy rules, or thresholds ending with [^src-id].", False, True, False, (), None),
+    _f("verification", "verification_list", "Checks: '[documented|passed|failed] <method> => <expected> [^src-id]'.", False, True, False, (), None),
+    _f("rollback", "anchored_step_list", "Ordered recovery/undo steps: '#<block_id> <purpose> [^src-id]'.", False, True, False, (), None),
+    _f("failure_modes", "cited_list", "Common pitfalls, failure conditions, and edge cases ending with [^src-id].", False, True, False, (), None),
+    _f("constraints", "cited_list", "Explicit restrictions, exclusions, and unsupported combinations ending with [^src-id].", False, True, False, (), None),
+    _f("claims", "claim_list", "Verifiable claims: '[引文|观察|推断] #<block_id> <statement> [^src-id]'.", False, True, False, (), None),
+    _f("decisions", "cited_list", "Chosen approaches/policies and rationale ending with [^src-id].", False, True, False, (), None),
+    _f("alternatives", "cited_list", "Considered alternatives and tradeoffs ending with [^src-id].", False, True, False, (), None),
+    _f("conflicts", "conflict_list", "Source disagreements: '[open|resolved] <description> [^s1,s2]'.", False, True, False, (), None),
+    _f("open_questions", "cited_list", "Specific unanswered questions from material ending with [^src-id].", False, True, False, (), None),
+    _f("review_triggers", "cited_list", "Events or upstream/policy changes prompting re-verification ending with [^src-id].", False, True, False, (), None),
+    # 5. Relationships and maintenance (6)
+    _f("relations", "relation_list", "Flat explicit graph relations '<registered_type>:<target_page_id>' (deduplicated).", False, True, True, REGISTERED_RELATION_TYPES, None),
+    _f("changed_blocks", "str_list", "Added, modified, or removed block IDs (deduplicated; revision=1 lists all).", False, True, True, (), None),
+    _f("update_reason", "enum", "Primary reason for this version.", False, False, False, UPDATE_REASONS, None),
+    _f("affected_pages", "str_list", "Page IDs affected by this change.", False, True, False, (), None),
+    _f("review_by", "date", "Estimated validity date (YYYY-MM-DD).", False, False, False, (), None),
+    _f("review_basis", "scalar_str", "Basis for review_by validity estimate.", False, False, False, (), None),
+    # 6. Strictly 1-level flat core entities (6)
+    _f("sources", "entity_list", "At least one citable source {id, kind, ref, locator}.", False, False, False, (), _SOURCES_SCHEMA),
+    _f("attachments", "entity_list", "Retained originals {asset_id, media_type, caption}.", False, True, False, (), _ATTACHMENTS_SCHEMA),
+    _f("text_blocks", "entity_list", "Flat text blocks {id, position, role, text, source_ids}.", False, True, False, (), _TEXT_BLOCKS_SCHEMA),
+    _f("code_blocks", "entity_list", "Flat code blocks {id, position, language, code, source_ids}.", False, True, False, (), _CODE_BLOCKS_SCHEMA),
+    _f("asset_blocks", "entity_list", "Flat attachment blocks {id, position, asset_id, source_ids}.", False, True, False, (), _ASSET_BLOCKS_SCHEMA),
+    _f("inclusion_blocks", "entity_list", "Flat cross-page fragment blocks {id, position, target_page_id, target_block_id, target_revision, source_ids}.", False, True, False, (), _INCLUSION_BLOCKS_SCHEMA),
+)
+
+FIELD_SPECS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELD_REGISTRY}
+FIELD_COUNT = len(FIELD_REGISTRY)
+
+
+def _schema_for_spec(spec: FieldSpec) -> Schema:
+    """Compile a declarative FieldSpec into a strict JSON Schema property definition."""
+    if spec.schema_override is not None:
+        return {**spec.schema_override, "description": spec.description}
+    if spec.kind == "const_int":
+        return {"type": "integer", "const": SCHEMA_VERSION, "description": spec.description}
+    if spec.kind == "positive_int":
+        return {**positive, "description": spec.description}
+    if spec.kind == "timestamp":
+        return {
+            "type": "string",
+            "format": "date-time",
+            "pattern": r"(Z|\+00:00)$",
+            "description": spec.description,
+        }
+    if spec.kind == "date":
+        return {"type": "string", "format": "date", "description": spec.description}
+    if spec.kind == "enum":
+        return {**choices(spec.enum_values), "description": spec.description}
+    if spec.kind in {"scalar_str", "cited_str"}:
+        return {**text, "description": spec.description}
+    if spec.kind == "tag_list":
+        tag_item: Schema = {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": TAG_MAX_LENGTH,
+            "pattern": CANONICAL_TAG_PATTERN,
+        }
+        min_items = 0 if spec.allow_empty else 1
+        return {**sequence(tag_item, min_items, spec.unique_items), "description": spec.description}
+    if spec.kind in {
+        "str_list",
+        "cited_list",
+        "anchored_step_list",
+        "verification_list",
+        "claim_list",
+        "conflict_list",
+        "relation_list",
+    }:
+        min_items = 0 if spec.allow_empty else 1
+        return {**sequence(text, min_items, spec.unique_items), "description": spec.description}
+    raise ValueError(f"Unsupported FieldSpec kind: {spec.kind!r}")
+
+
+def is_canonical_tag(raw: str) -> bool:
+    """Return True when a tag conforms to the canonical lowercase/CJK hyphenated slug style."""
+    return 1 <= len(raw) <= TAG_MAX_LENGTH and bool(_CANONICAL_TAG_RE.match(raw))
+
+
+def build_mcp_instructions(registry: Sequence[FieldSpec]) -> str:
+    """Generate dynamic MCP contract instructions matching the active FIELD_REGISTRY."""
+    return (
+        f"Submit all {len(registry)} top-level fields defined in the active Horizontal-Vertical "
+        "Weaving (连横合纵) flat v1 contract. Provide at least 1 canonical lowercase/CJK "
+        "hyphenated tag (e.g. centos7, jenkins, jdk, 财务报销; call list_wiki_tags to reuse "
+        "existing tags for cross-page correlation). Use source-backed facts with trailing "
+        "[^source_id] citations. Use empty arrays or evidence-backed unknown only where the "
+        "contract permits. Missing or extra fields, malformed tags, dangling references, "
+        "fabricated facts or sources, and filler cause the entire submission to be rejected "
+        "without creating a formal version. Correct the returned paths and reasons and resubmit."
+    )
+
+
+def build_page_schema(registry: Sequence[FieldSpec]) -> Schema:
+    """Build the authoritative JSON Schema directly from FIELD_REGISTRY."""
+    props = {spec.name: _schema_for_spec(spec) for spec in registry}
+    schema = record(**props)
+    schema["description"] = build_mcp_instructions(registry)
+    return schema
+
+
+MCP_CONTRACT_INSTRUCTIONS = build_mcp_instructions(FIELD_REGISTRY)
+PAGE_SCHEMA: Schema = build_page_schema(FIELD_REGISTRY)
+UNKNOWN_ALLOWED_FIELDS: tuple[str, ...] = tuple(
+    spec.name for spec in FIELD_REGISTRY if spec.allow_unknown
+)
+EMPTY_ALLOWED_ARRAY_FIELDS: tuple[str, ...] = tuple(
+    spec.name
+    for spec in FIELD_REGISTRY
+    if spec.allow_empty
+    and spec.kind
+    in {
+        "str_list",
+        "cited_list",
+        "anchored_step_list",
+        "verification_list",
+        "claim_list",
+        "conflict_list",
+        "relation_list",
+        "entity_list",
+    }
+)
 
 validator = Draft202012Validator(PAGE_SCHEMA, format_checker=FormatChecker())
 
@@ -247,69 +366,174 @@ def _is_bare_placeholder(value: str) -> bool:
 
 
 def _issue(path: str, reason: str) -> ValidationIssue:
-    """Build a uniform validation issue record."""
     return {"path": path, "reason": reason}
 
 
-def _index_unique_items(
-    items: list[dict[str, Any]],
-    key_name: str,
-    array_path: str,
-    label: str,
-) -> tuple[dict[str, dict[str, Any]], list[ValidationIssue]]:
-    """Index array objects by a unique key and report duplicate identifiers."""
-    indexed: dict[str, dict[str, Any]] = {}
-    issues: list[ValidationIssue] = []
-    for idx, item in enumerate(items):
-        ident = item[key_name]
-        if ident in indexed:
-            issues.append(
-                _issue(
-                    f"{array_path}[{idx}].{key_name}",
-                    f"Duplicate {label} identifier {ident!r}.",
-                )
-            )
-        else:
-            indexed[ident] = item
-    return indexed, issues
+def parse_cited_entry(raw: str) -> tuple[str, tuple[str, ...]] | None:
+    """Parse '<body text> [^src-1,src-2]' into (body, unique_source_ids), or None if malformed."""
+    match = _CITED_TAIL_RE.match(raw.strip())
+    if not match:
+        return None
+    body = match.group("body").strip()
+    refs_raw = [r.strip() for r in match.group("refs").split(",") if r.strip()]
+    if not body or not refs_raw or len(refs_raw) != len(set(refs_raw)):
+        return None
+    return body, tuple(refs_raw)
 
 
-def _check_source_refs(
-    source_ids: list[str],
-    known_sources: Mapping[str, dict[str, Any]],
-    path_prefix: str,
+def parse_anchored_step(raw: str) -> tuple[str, str, tuple[str, ...]] | None:
+    """Parse '#<block_id> <purpose> [^src-id]' into (block_id, purpose, source_ids)."""
+    cited = parse_cited_entry(raw)
+    if cited is None:
+        return None
+    body, src_ids = cited
+    match = _ANCHOR_PREFIX_RE.match(body)
+    if not match:
+        return None
+    purpose = match.group("rest").strip()
+    if not purpose:
+        return None
+    return match.group("block_id"), purpose, src_ids
+
+
+def parse_verification_entry(raw: str) -> tuple[str, str, tuple[str, ...]] | None:
+    """Parse '[documented|passed|failed] <method> => <expected> [^src-id]'."""
+    cited = parse_cited_entry(raw)
+    if cited is None:
+        return None
+    body, src_ids = cited
+    match = _BRACKET_PREFIX_RE.match(body)
+    if not match:
+        return None
+    status = match.group("tag").strip()
+    detail = match.group("rest").strip()
+    if status not in VERIFICATION_STATUSES or "=>" not in detail:
+        return None
+    left, right = detail.split("=>", 1)
+    if not left.strip() or not right.strip():
+        return None
+    return status, detail, src_ids
+
+
+def parse_claim_entry(raw: str) -> tuple[str, tuple[str, ...], str, tuple[str, ...]] | None:
+    """Parse '[引文|观察|推断] #<blk-1> [#<blk-2> ...] <statement> [^src-id]'."""
+    cited = parse_cited_entry(raw)
+    if cited is None:
+        return None
+    body, src_ids = cited
+    match = _BRACKET_PREFIX_RE.match(body)
+    if not match:
+        return None
+    basis = match.group("tag").strip()
+    if basis not in CLAIM_BASES:
+        return None
+    rest = match.group("rest").strip()
+    block_ids: list[str] = []
+    while rest.startswith("#"):
+        m = _ANCHOR_PREFIX_RE.match(rest)
+        if not m:
+            break
+        block_ids.append(m.group("block_id"))
+        rest = m.group("rest").strip()
+    if not block_ids or not rest or len(block_ids) != len(set(block_ids)):
+        return None
+    return basis, tuple(block_ids), rest, src_ids
+
+
+def parse_conflict_entry(raw: str) -> tuple[str, str, tuple[str, ...]] | None:
+    """Parse '[open|resolved] <description> [^s1,s2]' requiring >=2 unique sources."""
+    cited = parse_cited_entry(raw)
+    if cited is None:
+        return None
+    body, src_ids = cited
+    if len(src_ids) < 2:
+        return None
+    match = _BRACKET_PREFIX_RE.match(body)
+    if not match:
+        return None
+    status = match.group("tag").strip()
+    desc = match.group("rest").strip()
+    if status not in CONFLICT_STATUSES or not desc:
+        return None
+    return status, desc, src_ids
+
+
+def parse_relation_entry(raw: str) -> tuple[str, str] | None:
+    """Parse flat relation string '<registered_type>:<target_page_id>'."""
+    match = _RELATION_RE.match(raw.strip())
+    if not match:
+        return None
+    rel_type = match.group("rel_type")
+    target_id = match.group("page_id")
+    if rel_type not in REGISTERED_RELATION_TYPES or not target_id:
+        return None
+    return rel_type, target_id
+
+
+def iter_all_blocks(page: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return all flat blocks across the 4 typed arrays sorted by position without mutation."""
+    unified: list[dict[str, Any]] = []
+    for field_name, kind in BLOCK_ARRAY_KINDS:
+        for blk in page.get(field_name, []):
+            unified.append({"kind": kind, **dict(blk)})
+    unified.sort(key=lambda b: (int(b.get("position", 0)), str(b.get("id", ""))))
+    return unified
+
+
+def extract_all_block_ids(page: Mapping[str, Any]) -> set[str]:
+    """Return the set of all stable block IDs declared across the 4 flat block arrays."""
+    return {str(blk["id"]) for blk in iter_all_blocks(page)}
+
+
+def extract_all_relations(page: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Return parsed (relation_type, target_page_id) tuples from flat relation strings."""
+    parsed: list[tuple[str, str]] = []
+    for raw in page.get("relations", []):
+        pair = parse_relation_entry(str(raw))
+        if pair is not None:
+            parsed.append(pair)
+    return parsed
+
+
+def _check_source_ids(
+    source_ids: Sequence[str],
+    sources_by_id: Mapping[str, dict[str, Any]],
+    path: str,
 ) -> list[ValidationIssue]:
-    """Verify every source_id references a declared source in this version."""
     return [
-        _issue(
-            f"{path_prefix}[{idx}]",
-            f"Dangling source_id {source_id!r}: not defined in $.sources.",
-        )
-        for idx, source_id in enumerate(source_ids)
-        if source_id not in known_sources
+        _issue(path, f"Dangling source_id {sid!r}: not defined in $.sources.")
+        for sid in source_ids
+        if sid not in sources_by_id
     ]
 
 
-def _check_block_ref(
-    block_id: str,
-    known_blocks: Mapping[str, dict[str, Any]],
-    path: str,
-) -> list[ValidationIssue]:
-    """Verify a block_id references a declared block in this version."""
-    if block_id in known_blocks:
+def _check_cited_body(body: str, allow_unknown: bool, path: str) -> list[ValidationIssue]:
+    """Enforce unknown/placeholder policy on the text portion of a cited string."""
+    unknown_match = _UNKNOWN_PREFIX_RE.match(body)
+    if unknown_match:
+        if not allow_unknown:
+            return [
+                _issue(
+                    path,
+                    f"Field at {path} does not permit 'unknown: ...'; only {list(UNKNOWN_ALLOWED_FIELDS)} allow unknown.",
+                )
+            ]
+        detail = unknown_match.group("detail").strip()
+        if not detail or _is_bare_placeholder(detail):
+            return [
+                _issue(
+                    path,
+                    "Evidence-backed 'unknown: <detail> [^src-id]' must explain checked material and why value is unknown.",
+                )
+            ]
         return []
-    return [_issue(path, f"Dangling block_id {block_id!r}: not defined in $.blocks.")]
-
-
-def _check_no_unsupported_unknown(value: str, path: str) -> list[ValidationIssue]:
-    """Reject bare unknown or filler strings outside applicability."""
-    if _is_bare_placeholder(value):
+    if _is_bare_placeholder(body):
         return [
             _issue(
                 path,
                 (
-                    f"Unsupported placeholder/unknown value {value!r}. "
-                    "Only $.applicability permits an evidence-backed structured unknown."
+                    f"Unsupported bare placeholder/unknown value {body!r}. "
+                    "Use 'unknown: <checked material and reason> [^src-id]' where permitted."
                 ),
             )
         ]
@@ -317,245 +541,278 @@ def _check_no_unsupported_unknown(value: str, path: str) -> list[ValidationIssue
 
 
 def _validate_cross_references(page: Mapping[str, Any]) -> list[ValidationIssue]:
-    """Validate cross-references, uniqueness, unknown rules, and semantic constraints.
-
-    # [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
-    # [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
-    """
+    """Validate flat citations, cross-references, uniqueness, unknown rules, and block order."""
     issues: list[ValidationIssue] = []
 
-    sources_by_id, src_issues = _index_unique_items(page["sources"], "id", "$.sources", "source")
-    issues.extend(src_issues)
+    # 1. Index sources & attachments with duplicate detection.
+    sources_by_id: dict[str, dict[str, Any]] = {}
+    for idx, src in enumerate(page["sources"]):
+        sid = src["id"]
+        if sid in sources_by_id:
+            issues.append(_issue(f"$.sources[{idx}].id", f"Duplicate source id {sid!r}."))
+        else:
+            sources_by_id[sid] = src
 
-    blocks_by_id, blk_issues = _index_unique_items(page["blocks"], "id", "$.blocks", "block")
-    issues.extend(blk_issues)
+    attachments_by_id: dict[str, dict[str, Any]] = {}
+    for idx, att in enumerate(page["attachments"]):
+        aid = att["asset_id"]
+        if aid in attachments_by_id:
+            issues.append(_issue(f"$.attachments[{idx}].asset_id", f"Duplicate attachment asset_id {aid!r}."))
+        else:
+            attachments_by_id[aid] = att
 
-    attachments_by_id, att_issues = _index_unique_items(
-        page["attachments"], "asset_id", "$.attachments", "attachment"
-    )
-    issues.extend(att_issues)
+    # 2. Validate all 4 flat block arrays: >=1 total, global unique ID, unique position, refs.
+    blocks_by_id: dict[str, dict[str, Any]] = {}
+    seen_positions: set[int] = set()
+    total_blocks = 0
+    for field_name, kind in BLOCK_ARRAY_KINDS:
+        for idx, blk in enumerate(page[field_name]):
+            total_blocks += 1
+            bid = blk["id"]
+            pos = int(blk["position"])
+            if bid in blocks_by_id:
+                issues.append(_issue(f"$.{field_name}[{idx}].id", f"Duplicate block id {bid!r} across block arrays."))
+            else:
+                blocks_by_id[bid] = {"kind": kind, **blk}
+            if pos in seen_positions:
+                issues.append(_issue(f"$.{field_name}[{idx}].position", f"Duplicate block position {pos}."))
+            else:
+                seen_positions.add(pos)
 
-    # Check scalar fields for bare unsupported unknown values.
-    for field_name in TEXT_SCALAR_FIELDS:
-        issues.extend(_check_no_unsupported_unknown(page[field_name], f"$.{field_name}"))
+            issues.extend(
+                _check_source_ids(blk["source_ids"], sources_by_id, f"$.{field_name}[{idx}].source_ids")
+            )
+            if kind == "text" and _is_bare_placeholder(blk["text"]):
+                issues.append(_issue(f"$.{field_name}[{idx}].text", f"Unsupported placeholder text {blk['text']!r}."))
+            elif kind == "asset" and blk["asset_id"] not in attachments_by_id:
+                issues.append(
+                    _issue(
+                        f"$.{field_name}[{idx}].asset_id",
+                        f"Dangling asset_id {blk['asset_id']!r}: not defined in $.attachments.",
+                    )
+                )
+            elif kind == "inclusion" and (
+                blk["target_page_id"] == page["page_id"] and blk["target_revision"] == page["revision"]
+            ):
+                issues.append(
+                    _issue(
+                        f"$.{field_name}[{idx}]",
+                        "Inclusion block cannot reference the same page_id and revision being submitted.",
+                    )
+                )
 
-    # Check applicability source refs and unknown explanation requirement.
-    applicability = page["applicability"]
-    issues.extend(
-        _check_source_refs(applicability["source_ids"], sources_by_id, "$.applicability.source_ids")
-    )
-    if applicability["status"] == "unknown" and _is_bare_placeholder(applicability["description"]):
+    if total_blocks < 1:
         issues.append(
             _issue(
-                "$.applicability.description",
-                (
-                    "applicability.status='unknown' requires identifying checked material, "
-                    "source location, and why the scope cannot be established."
-                ),
-            )
-        )
-    elif applicability["status"] == "known":
-        issues.extend(
-            _check_no_unsupported_unknown(
-                applicability["description"], "$.applicability.description"
+                "$.text_blocks",
+                "At least one block is required across text_blocks, code_blocks, asset_blocks, and inclusion_blocks.",
             )
         )
 
-    # Check all 12 evidence-item arrays.
-    for field_name in EVIDENCE_ARRAY_FIELDS:
-        for idx, item in enumerate(page[field_name]):
-            issues.extend(
-                _check_source_refs(
-                    item["source_ids"], sources_by_id, f"$.{field_name}[{idx}].source_ids"
-                )
-            )
-            issues.extend(_check_no_unsupported_unknown(item["text"], f"$.{field_name}[{idx}].text"))
-
-    # Check environments.
-    for idx, env_item in enumerate(page["environments"]):
-        issues.extend(
-            _check_source_refs(
-                env_item["source_ids"], sources_by_id, f"$.environments[{idx}].source_ids"
+    # 3. Validate applicability flattened fields.
+    issues.extend(
+        _check_source_ids(page["applicability_source_ids"], sources_by_id, "$.applicability_source_ids")
+    )
+    if page["applicability_status"] == "unknown" and _is_bare_placeholder(page["applicability_description"]):
+        issues.append(
+            _issue(
+                "$.applicability_description",
+                "applicability_status='unknown' requires identifying checked material, source location, and reason.",
             )
         )
-        issues.extend(
-            _check_no_unsupported_unknown(env_item["dimension"], f"$.environments[{idx}].dimension")
-        )
-        issues.extend(
-            _check_no_unsupported_unknown(env_item["value"], f"$.environments[{idx}].value")
+    elif page["applicability_status"] == "known" and _is_bare_placeholder(page["applicability_description"]):
+        issues.append(
+            _issue(
+                "$.applicability_description",
+                f"Unsupported bare placeholder {page['applicability_description']!r} when applicability_status='known'.",
+            )
         )
 
-    # Check steps and rollback block_id + source_ids.
-    for field_name in ("steps", "rollback"):
-        for idx, step in enumerate(page[field_name]):
-            issues.extend(
-                _check_block_ref(step["block_id"], blocks_by_id, f"$.{field_name}[{idx}].block_id")
-            )
-            issues.extend(
-                _check_source_refs(
-                    step["source_ids"], sources_by_id, f"$.{field_name}[{idx}].source_ids"
-                )
-            )
-            issues.extend(
-                _check_no_unsupported_unknown(step["purpose"], f"$.{field_name}[{idx}].purpose")
-            )
-
-    # Check verification source_ids and execution-record rule for passed/failed.
-    for idx, check in enumerate(page["verification"]):
-        src_errs = _check_source_refs(
-            check["source_ids"], sources_by_id, f"$.verification[{idx}].source_ids"
-        )
-        issues.extend(src_errs)
-        issues.extend(
-            _check_no_unsupported_unknown(check["method"], f"$.verification[{idx}].method")
-        )
-        issues.extend(
-            _check_no_unsupported_unknown(check["expected"], f"$.verification[{idx}].expected")
-        )
-        if check["status"] in {"passed", "failed"} and not src_errs:
-            has_execution_source = any(
-                sources_by_id[sid]["kind"] in EXECUTION_RECORD_SOURCE_KINDS
-                for sid in check["source_ids"]
-            )
-            if not has_execution_source:
+    # 4. Validate every declarative FieldSpec dynamically.
+    for spec in FIELD_REGISTRY:
+        val = page[spec.name]
+        if spec.kind == "scalar_str" and spec.name != "applicability_description":
+            if _is_bare_placeholder(val):
                 issues.append(
                     _issue(
-                        f"$.verification[{idx}].source_ids",
-                        (
-                            f"Verification status {check['status']!r} must reference at least one "
-                            "actual execution record source (observation, file, or email)."
-                        ),
+                        f"$.{spec.name}",
+                        f"Unsupported placeholder/unknown value {val!r} on $.{spec.name}.",
                     )
                 )
-
-    # Check blocks: source_ids, asset_id, self-inclusion, and text/code placeholders.
-    for idx, blk in enumerate(page["blocks"]):
-        issues.extend(
-            _check_source_refs(blk["source_ids"], sources_by_id, f"$.blocks[{idx}].source_ids")
-        )
-        kind = blk["kind"]
-        value = blk["value"]
-        if kind == "text":
-            issues.extend(
-                _check_no_unsupported_unknown(value["text"], f"$.blocks[{idx}].value.text")
-            )
-        elif kind == "asset":
-            asset_id = value["asset_id"]
-            if asset_id not in attachments_by_id:
+        elif spec.kind == "tag_list":
+            for idx, item in enumerate(val):
+                if not is_canonical_tag(item) or _is_bare_placeholder(item):
+                    issues.append(
+                        _issue(
+                            f"$.{spec.name}[{idx}]",
+                            (
+                                f"Invalid canonical tag {item!r}: must match {CANONICAL_TAG_PATTERN} "
+                                f"(lowercase ASCII/digits/CJK, single hyphens, max {TAG_MAX_LENGTH} chars)."
+                            ),
+                        )
+                    )
+        elif spec.kind == "cited_str":
+            parsed = parse_cited_entry(val)
+            if parsed is None:
                 issues.append(
                     _issue(
-                        f"$.blocks[{idx}].value.asset_id",
-                        f"Dangling asset_id {asset_id!r}: not defined in $.attachments.",
+                        f"$.{spec.name}",
+                        f"Field $.{spec.name} must end with unique source citation(s) '[^src-id]'.",
                     )
                 )
-        elif kind == "inclusion" and (
-            value["page_id"] == page["page_id"] and value["revision"] == page["revision"]
-        ):
-            issues.append(
-                _issue(
-                    f"$.blocks[{idx}].value",
-                    "Inclusion block cannot reference the same page_id and revision being submitted.",
-                )
-            )
-
-    # Check claims: block_ids and source_ids.
-    for idx, claim in enumerate(page["claims"]):
-        for b_idx, blk_id in enumerate(claim["block_ids"]):
-            issues.extend(
-                _check_block_ref(blk_id, blocks_by_id, f"$.claims[{idx}].block_ids[{b_idx}]")
-            )
-        issues.extend(
-            _check_source_refs(claim["source_ids"], sources_by_id, f"$.claims[{idx}].source_ids")
-        )
-        issues.extend(
-            _check_no_unsupported_unknown(claim["statement"], f"$.claims[{idx}].statement")
-        )
-
-    # Check decisions.
-    for idx, decision in enumerate(page["decisions"]):
-        issues.extend(
-            _check_source_refs(
-                decision["source_ids"], sources_by_id, f"$.decisions[{idx}].source_ids"
-            )
-        )
-        issues.extend(
-            _check_no_unsupported_unknown(decision["choice"], f"$.decisions[{idx}].choice")
-        )
-        issues.extend(
-            _check_no_unsupported_unknown(decision["reason"], f"$.decisions[{idx}].reason")
-        )
-
-    # Check conflicts: >=2 distinct locatable sources.
-    for idx, conflict in enumerate(page["conflicts"]):
-        src_errs = _check_source_refs(
-            conflict["source_ids"], sources_by_id, f"$.conflicts[{idx}].source_ids"
-        )
-        issues.extend(src_errs)
-        issues.extend(
-            _check_no_unsupported_unknown(conflict["description"], f"$.conflicts[{idx}].description")
-        )
-        if not src_errs:
-            distinct_locations = {
-                (
-                    sources_by_id[sid]["kind"],
-                    sources_by_id[sid]["ref"],
-                    sources_by_id[sid]["locator"],
-                )
-                for sid in conflict["source_ids"]
-            }
-            if len(distinct_locations) < 2:
-                issues.append(
-                    _issue(
-                        f"$.conflicts[{idx}].source_ids",
-                        "Conflict must cite at least two distinct locatable sources.",
+            else:
+                body, src_ids = parsed
+                issues.extend(_check_cited_body(body, spec.allow_unknown, f"$.{spec.name}"))
+                issues.extend(_check_source_ids(src_ids, sources_by_id, f"$.{spec.name}"))
+        elif spec.kind == "cited_list":
+            for idx, item in enumerate(val):
+                parsed = parse_cited_entry(item)
+                if parsed is None:
+                    issues.append(
+                        _issue(
+                            f"$.{spec.name}[{idx}]",
+                            "Cited fact must end with unique source citation(s) '[^src-id]'.",
+                        )
                     )
-                )
+                else:
+                    body, src_ids = parsed
+                    issues.extend(_check_cited_body(body, spec.allow_unknown, f"$.{spec.name}[{idx}]"))
+                    issues.extend(_check_source_ids(src_ids, sources_by_id, f"$.{spec.name}[{idx}]"))
+        elif spec.kind == "anchored_step_list":
+            for idx, item in enumerate(val):
+                step = parse_anchored_step(item)
+                if step is None:
+                    issues.append(
+                        _issue(
+                            f"$.{spec.name}[{idx}]",
+                            "Step must match '#<block_id> <purpose> [^src-id]'.",
+                        )
+                    )
+                else:
+                    blk_id, purpose, src_ids = step
+                    if blk_id not in blocks_by_id:
+                        issues.append(
+                            _issue(
+                                f"$.{spec.name}[{idx}]",
+                                f"Dangling block_id {blk_id!r}: not defined in page block arrays.",
+                            )
+                        )
+                    issues.extend(_check_cited_body(purpose, False, f"$.{spec.name}[{idx}]"))
+                    issues.extend(_check_source_ids(src_ids, sources_by_id, f"$.{spec.name}[{idx}]"))
+        elif spec.kind == "verification_list":
+            for idx, item in enumerate(val):
+                chk = parse_verification_entry(item)
+                if chk is None:
+                    issues.append(
+                        _issue(
+                            f"$.{spec.name}[{idx}]",
+                            "Verification entry must match '[documented|passed|failed] <method> => <expected> [^src-id]'.",
+                        )
+                    )
+                else:
+                    status, detail, src_ids = chk
+                    issues.extend(_check_cited_body(detail, False, f"$.{spec.name}[{idx}]"))
+                    src_errs = _check_source_ids(src_ids, sources_by_id, f"$.{spec.name}[{idx}]")
+                    issues.extend(src_errs)
+                    if status in {"passed", "failed"} and not src_errs:
+                        has_exec = any(
+                            sources_by_id[s]["kind"] in EXECUTION_RECORD_SOURCE_KINDS for s in src_ids
+                        )
+                        if not has_exec:
+                            issues.append(
+                                _issue(
+                                    f"$.{spec.name}[{idx}]",
+                                    f"Verification status {status!r} requires at least one execution-record source (observation, file, or email).",
+                                )
+                            )
+        elif spec.kind == "claim_list":
+            for idx, item in enumerate(val):
+                clm = parse_claim_entry(item)
+                if clm is None:
+                    issues.append(
+                        _issue(
+                            f"$.{spec.name}[{idx}]",
+                            "Claim must match '[引文|观察|推断] #<block_id> <statement> [^src-id]'.",
+                        )
+                    )
+                else:
+                    _, blk_ids, stmt, src_ids = clm
+                    for bid in blk_ids:
+                        if bid not in blocks_by_id:
+                            issues.append(
+                                _issue(
+                                    f"$.{spec.name}[{idx}]",
+                                    f"Dangling claim block_id {bid!r}: not defined in page block arrays.",
+                                )
+                            )
+                    issues.extend(_check_cited_body(stmt, False, f"$.{spec.name}[{idx}]"))
+                    issues.extend(_check_source_ids(src_ids, sources_by_id, f"$.{spec.name}[{idx}]"))
+        elif spec.kind == "conflict_list":
+            for idx, item in enumerate(val):
+                cnf = parse_conflict_entry(item)
+                if cnf is None:
+                    issues.append(
+                        _issue(
+                            f"$.{spec.name}[{idx}]",
+                            "Conflict must match '[open|resolved] <description> [^s1,s2]' with >=2 unique sources.",
+                        )
+                    )
+                else:
+                    _, desc, src_ids = cnf
+                    issues.extend(_check_cited_body(desc, False, f"$.{spec.name}[{idx}]"))
+                    src_errs = _check_source_ids(src_ids, sources_by_id, f"$.{spec.name}[{idx}]")
+                    issues.extend(src_errs)
+                    if not src_errs:
+                        distinct_locs = {
+                            (
+                                sources_by_id[s]["kind"],
+                                sources_by_id[s]["ref"],
+                                sources_by_id[s]["locator"],
+                            )
+                            for s in src_ids
+                        }
+                        if len(distinct_locs) < 2:
+                            issues.append(
+                                _issue(
+                                    f"$.{spec.name}[{idx}]",
+                                    "Conflict must cite at least two distinct locatable sources.",
+                                )
+                            )
+        elif spec.kind == "relation_list":
+            for idx, item in enumerate(val):
+                rel = parse_relation_entry(item)
+                if rel is None:
+                    issues.append(
+                        _issue(
+                            f"$.{spec.name}[{idx}]",
+                            f"Relation must match '<registered_type>:<page_id>' with type in {list(REGISTERED_RELATION_TYPES)}.",
+                        )
+                    )
+                else:
+                    _, target_id = rel
+                    if target_id == page["page_id"]:
+                        issues.append(
+                            _issue(f"$.{spec.name}[{idx}]", "Relation cannot target the page itself.")
+                        )
 
-    # Check relations: no self-relation and no duplicate (type, page_id).
-    seen_relations: set[tuple[str, str]] = set()
-    for idx, rel in enumerate(page["relations"]):
-        if rel["page_id"] == page["page_id"]:
-            issues.append(
-                _issue(
-                    f"$.relations[{idx}].page_id",
-                    "Relation cannot target the page itself.",
-                )
-            )
-        pair = (rel["type"], rel["page_id"])
-        if pair in seen_relations:
-            issues.append(
-                _issue(
-                    f"$.relations[{idx}]",
-                    f"Duplicate relation ({rel['type']!r}, {rel['page_id']!r}).",
-                )
-            )
-        else:
-            seen_relations.add(pair)
-
-    # Check initial revision changed_blocks rule.
+    # 5. Initial revision changed_blocks rule.
     if page["revision"] == 1:
         expected_ids = set(blocks_by_id.keys())
         declared_ids = set(page["changed_blocks"])
-        missing_from_changed = sorted(expected_ids - declared_ids)
-        unknown_in_changed = sorted(declared_ids - expected_ids)
-        if missing_from_changed:
+        missing = sorted(expected_ids - declared_ids)
+        extra = sorted(declared_ids - expected_ids)
+        if missing:
             issues.append(
                 _issue(
                     "$.changed_blocks",
-                    (
-                        "Initial revision (revision=1) must list all block IDs in changed_blocks; "
-                        f"missing: {missing_from_changed}."
-                    ),
+                    f"Initial revision (revision=1) must list all block IDs in changed_blocks; missing: {missing}.",
                 )
             )
-        if unknown_in_changed:
+        if extra:
             issues.append(
                 _issue(
                     "$.changed_blocks",
-                    (
-                        "Initial revision changed_blocks contains block IDs not present in $.blocks: "
-                        f"{unknown_in_changed}."
-                    ),
+                    f"Initial revision changed_blocks contains unknown block IDs: {extra}.",
                 )
             )
 
@@ -563,14 +820,8 @@ def _validate_cross_references(page: Mapping[str, Any]) -> list[ValidationIssue]
 
 
 def validate_page(page: Any) -> list[ValidationIssue]:
-    """Collect structural and cross-reference errors for a single Wiki version payload.
-
-    # [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
-    # [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
-    """
-    schema_errors = [
-        _issue(error.json_path, error.message) for error in validator.iter_errors(page)
-    ]
+    """Collect all structural, citation, and cross-reference errors for a flat v1 Wiki payload."""
+    schema_errors = [_issue(error.json_path, error.message) for error in validator.iter_errors(page)]
     if schema_errors:
         return schema_errors
     return _validate_cross_references(page)
@@ -581,11 +832,7 @@ def validate_page_transition(
     previous_page: Mapping[str, Any],
     retired_block_ids: frozenset[str],
 ) -> list[ValidationIssue]:
-    """Validate version sequence, changed_blocks deletion rules, and retired block ID immutability.
-
-    # [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
-    # [ACCEPTANCE]: 5. Every formal update retains a version with its rationale. Stable fragment references resolve appropriately after source changes. Historical views preserve the referenced historical source version. Missing anchors or applicability conflicts are reported.
-    """
+    """Validate version sequence, changed_blocks deletion rules, and retired block ID immutability."""
     issues = validate_page(page)
     if issues:
         return issues
@@ -595,10 +842,7 @@ def validate_page_transition(
         transition_issues.append(
             _issue(
                 "$.page_id",
-                (
-                    f"page_id {page['page_id']!r} does not match previous version "
-                    f"page_id {previous_page['page_id']!r}."
-                ),
+                f"page_id {page['page_id']!r} does not match previous page_id {previous_page['page_id']!r}.",
             )
         )
 
@@ -607,84 +851,89 @@ def validate_page_transition(
         transition_issues.append(
             _issue(
                 "$.revision",
-                (
-                    f"Expected revision {expected_revision} based on previous revision "
-                    f"{previous_page['revision']}, got {page['revision']}."
-                ),
+                f"Expected revision {expected_revision} based on previous {previous_page['revision']}, got {page['revision']}.",
             )
         )
 
-    current_ids = {blk["id"] for blk in page["blocks"]}
-    previous_ids = {blk["id"] for blk in previous_page["blocks"]}
+    current_ids = extract_all_block_ids(page)
+    previous_ids = extract_all_block_ids(previous_page)
     declared_changed = set(page["changed_blocks"])
 
-    # Deleted changed_blocks IDs must exist in the previous version.
-    valid_changed_universe = current_ids | previous_ids
-    invalid_changed = sorted(declared_changed - valid_changed_universe)
+    invalid_changed = sorted(declared_changed - (current_ids | previous_ids))
     if invalid_changed:
         transition_issues.append(
             _issue(
                 "$.changed_blocks",
-                (
-                    "changed_blocks contains IDs absent from both current and previous versions: "
-                    f"{invalid_changed}."
-                ),
+                f"changed_blocks contains IDs absent from both current and previous versions: {invalid_changed}.",
             )
         )
 
-    # Every added or removed block ID must be recorded in changed_blocks.
-    added_ids = current_ids - previous_ids
-    removed_ids = previous_ids - current_ids
-    unrecorded_changes = sorted((added_ids | removed_ids) - declared_changed)
-    if unrecorded_changes:
+    unrecorded = sorted(((current_ids - previous_ids) | (previous_ids - current_ids)) - declared_changed)
+    if unrecorded:
         transition_issues.append(
             _issue(
                 "$.changed_blocks",
-                f"Added or removed block IDs must appear in changed_blocks: {unrecorded_changes}.",
+                f"Added or removed block IDs must appear in changed_blocks: {unrecorded}.",
             )
         )
 
-    # Previously removed block IDs cannot be reused.
-    reused_ids = sorted(current_ids & retired_block_ids)
-    if reused_ids:
+    reused = sorted(current_ids & retired_block_ids)
+    if reused:
         transition_issues.append(
-            _issue(
-                "$.blocks",
-                f"Removed block IDs cannot be reused: {reused_ids}.",
-            )
+            _issue("$.text_blocks", f"Removed block IDs cannot be reused: {reused}.")
         )
 
     return transition_issues
 
 
 def build_contract_document() -> dict[str, Any]:
-    """Return the complete versioned contract metadata published by MCP discovery.
-
-    # [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
-    # [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
-    """
+    """Return the active Horizontal-Vertical Weaving (连横合纵) flat v1 contract metadata."""
     return {
+        "api_version": API_VERSION,
         "schema_version": SCHEMA_VERSION,
-        "field_count": len(PAGE_SCHEMA["properties"]),
+        "design_philosophy": "Horizontal-Vertical Weaving (连横合纵)",
+        "field_count": FIELD_COUNT,
         "instructions": MCP_CONTRACT_INSTRUCTIONS,
         "rejection_consequences": (
-            "Missing or extra fields, dangling references, duplicate canonical IDs, "
-            "unsupported unknown/filler values, or fabricated facts cause rejection of "
-            "the entire submission without creating a formal version."
+            "Missing or extra fields, malformed tags, dangling citations or block anchors, "
+            "duplicate IDs, unsupported bare unknown/filler values, or fabricated facts cause "
+            "rejection of the entire submission without creating a formal version."
         ),
-        "unknown_allowed_fields": ["applicability"],
+        "unknown_allowed_fields": list(UNKNOWN_ALLOWED_FIELDS),
         "empty_array_allowed_fields": list(EMPTY_ALLOWED_ARRAY_FIELDS),
-        "non_empty_array_fields": ["search_phrases", "blocks", "sources"],
-        "registered_relation_types": list(REGISTERED_RELATION_TYPES),
-        "execution_record_source_kinds": sorted(EXECUTION_RECORD_SOURCE_KINDS),
-        "read_output_distinction": {
-            "text_block_roles": list(BLOCK_ROLES),
-            "claim_bases": list(CLAIM_BASES),
-            "source_kinds": list(SOURCE_KINDS),
-            "original_retrieval": (
-                "Sources cite retrievable originals via kind, ref, and locator; "
-                "attachments expose retained asset_id and media_type."
+        "non_empty_array_fields": ["search_phrases", "tags", "applicability_source_ids", "sources"],
+        "tag_style_rules": {
+            "pattern": CANONICAL_TAG_PATTERN,
+            "max_length": TAG_MAX_LENGTH,
+            "min_items": 1,
+            "examples": ["centos7", "jenkins", "jdk", "rocky-linux-9", "财务报销", "入职流程"],
+            "correlation_note": (
+                "Every saved page syncs the dedicated page_tags index. Use find_pages_by_tags to "
+                "find all pages sharing a tag (e.g. jenkins) and co-occurring tags, and call "
+                "list_wiki_tags to reuse existing canonical tags."
             ),
         },
+        "registered_relation_types": list(REGISTERED_RELATION_TYPES),
+        "execution_record_source_kinds": sorted(EXECUTION_RECORD_SOURCE_KINDS),
+        "citation_syntax": {
+            "cited_str_and_list": "<fact text> [^src-id] (or [^s1,s2])",
+            "context_conditions": "<dimension>: <value> [^src-id]",
+            "evidence_backed_unknown": "unknown: <checked material and reason> [^src-id]",
+            "anchored_steps": "#<block_id> <purpose> [^src-id]",
+            "verification": "[documented|passed|failed] <method> => <expected> [^src-id]",
+            "claims": "[引文|观察|推断] #<block_id> <statement> [^src-id]",
+            "conflicts": "[open|resolved] <description> [^s1,s2]",
+            "relations": "<registered_type>:<target_page_id>",
+        },
+        "field_registry": [
+            {
+                "name": spec.name,
+                "kind": spec.kind,
+                "allow_unknown": spec.allow_unknown,
+                "allow_empty": spec.allow_empty,
+                "description": spec.description,
+            }
+            for spec in FIELD_REGISTRY
+        ],
         "schema": PAGE_SCHEMA,
     }

@@ -51,7 +51,7 @@ def wait_for_health(
     timeout_seconds: float,
     proc: subprocess.Popen[str],
 ) -> dict[str, Any]:
-    """Poll /health until the local Python Worker responds, exits, or timeout expires."""
+    """Poll /v1/health until the local Python Worker responds, exits, or timeout expires."""
     deadline = time.monotonic() + timeout_seconds
     last_error = "no response"
     while time.monotonic() < deadline:
@@ -59,7 +59,7 @@ def wait_for_health(
         if exit_code is not None:
             raise RuntimeError(f"Worker process exited prematurely with code {exit_code}")
         try:
-            response = httpx.get(f"{base_url}/health", timeout=30.0)
+            response = httpx.get(f"{base_url}/v1/health", timeout=30.0)
             if response.status_code == 200:
                 return response.json()
             last_error = f"HTTP {response.status_code}: {response.text}"
@@ -70,7 +70,7 @@ def wait_for_health(
 
 
 def post_mcp_jsonrpc(base_url: str, payload: dict[str, Any]) -> tuple[dict[str, Any], float]:
-    """Send a JSON-RPC request to the MCP Streamable HTTP endpoint and measure latency."""
+    """Send a JSON-RPC request to the auto-latest /mcp Streamable HTTP endpoint."""
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
@@ -115,7 +115,7 @@ def run_runtime_probe(skip_sync: bool, startup_timeout: float) -> int:
         )
         try:
             health = wait_for_health(base_url, startup_timeout, proc)
-            print(f"[stage1] /health OK: {json.dumps(health, ensure_ascii=False)}")
+            print(f"[stage1] /v1/health OK: {json.dumps(health, ensure_ascii=False)}")
 
             root_resp = httpx.get(f"{base_url}/", timeout=10.0)
             if root_resp.status_code != 200:
@@ -175,9 +175,13 @@ def run_runtime_probe(skip_sync: bool, startup_timeout: float) -> int:
             warm_payload = json.loads(warm_content_text)
             validation_cpu_ms = float(warm_payload["validation_ms"])
 
+            field_count = int(health.get("field_count") or 0)
             report = {
                 "runtime": health.get("runtime"),
-                "mcp_instructions_present": "46 top-level fields" in instructions,
+                "api_version": health.get("api_version"),
+                "schema_version": health.get("schema_version"),
+                "field_count": field_count,
+                "mcp_instructions_present": f"{field_count} top-level fields" in instructions,
                 "discovered_tools": tool_names,
                 "metrics_ms": {
                     "initialize_e2e_ms": round(init_ms, 3),
@@ -198,7 +202,7 @@ def run_runtime_probe(skip_sync: bool, startup_timeout: float) -> int:
             print(json.dumps(report, indent=2, ensure_ascii=False))
 
             if not report["mcp_instructions_present"]:
-                print("[stage1] FAIL: MCP instructions missing required 46-field guidance.")
+                print(f"[stage1] FAIL: MCP instructions missing required {field_count}-field guidance.")
                 return 1
             if "validate_wiki_page" not in tool_names or "get_wiki_contract" not in tool_names:
                 print("[stage1] FAIL: Expected MCP tools not discovered.")

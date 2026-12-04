@@ -12,17 +12,27 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from wiki.auth import AccessRule
+from wiki.contract import FIELD_REGISTRY, iter_all_blocks
 
 ReviewStatus = Literal["approved", "rejected", "unavailable"]
 
 
 def build_fts_row(page: Mapping[str, Any]) -> tuple[str, str, str, str, str, str, str, str, str, str]:
-    """Extract normalized FTS5 index columns from a validated 46-field Wiki version."""
-    body_text = " ".join(
-        str(b["value"].get("text") or b["value"].get("code") or "")
-        for b in page.get("blocks", [])
+    """Extract normalized FTS5 index columns from a validated flat v1 Wiki version."""
+    block_chunks = [
+        str(b.get("text") or b.get("code") or "")
+        for b in iter_all_blocks(page)
         if b.get("kind") in {"text", "code"}
-    )
+    ]
+    extra_cited_chunks: list[str] = []
+    for spec in FIELD_REGISTRY:
+        if spec.name in {"symptoms", "error_messages"}:
+            continue
+        if spec.kind == "cited_str":
+            extra_cited_chunks.append(str(page.get(spec.name, "")))
+        elif spec.kind in {"cited_list", "anchored_step_list", "verification_list", "claim_list"}:
+            extra_cited_chunks.extend(str(item) for item in page.get(spec.name, []))
+    body_text = " ".join(chunk for chunk in [*block_chunks, *extra_cited_chunks] if chunk)
     return (
         str(page["page_id"]),
         str(page["title"]),
@@ -30,8 +40,8 @@ def build_fts_row(page: Mapping[str, Any]) -> tuple[str, str, str, str, str, str
         str(page["purpose"]),
         " ".join(str(x) for x in page.get("aliases", [])),
         " ".join(str(x) for x in page.get("search_phrases", [])),
-        " ".join(str(item["text"]) for item in page.get("symptoms", [])),
-        " ".join(str(item["text"]) for item in page.get("error_messages", [])),
+        " ".join(str(item) for item in page.get("symptoms", [])),
+        " ".join(str(item) for item in page.get("error_messages", [])),
         " ".join(str(x) for x in page.get("tags", [])),
         body_text,
     )
@@ -85,7 +95,7 @@ class WikiStorage(Protocol):
         ...
 
     async def get_revision(self, page_id: str, revision: int) -> dict[str, Any] | None:
-        """Load an exact historical or current 46-field revision payload."""
+        """Load an exact historical or current flat v1 revision payload."""
         ...
 
     async def list_revisions(self, page_id: str) -> list[dict[str, Any]]:

@@ -16,29 +16,32 @@ from dataclasses import dataclass
 from http import HTTPMethod
 from typing import Any, Protocol
 
+from wiki.contract import FIELD_COUNT, UNKNOWN_ALLOWED_FIELDS
 from wiki.storage.base import ReviewStatus
 
 logger = logging.getLogger("memit.review")
 
-REVIEW_SYSTEM_PROMPT = """You are the automated server-side content reviewer for a structured Wiki.
-Review the submitted 46-field Wiki version strictly against these rules:
-1. Every factual claim, step, environment constraint, and verification result must be backed by the cited sources.
-2. Only applicability.status='unknown' is permitted as a structured unknown, and only when it identifies the checked material, exact source location, and why the value cannot be established. Reject bare claims that nothing was found, generic filler, or fabricated sources.
-3. Reject fabricated commands, fabricated execution results (verification passed/failed without actual execution evidence), or omitted critical facts that contradict the submitted blocks/sources.
-4. Confirm review_by has a sensible review_basis.
+_UNKNOWN_ALLOWED_CSV = ", ".join(UNKNOWN_ALLOWED_FIELDS)
+
+REVIEW_SYSTEM_PROMPT = f"""You are the automated server-side content reviewer for a structured Horizontal-Vertical Weaving (连横合纵) flat v1 Wiki.
+Review the submitted {FIELD_COUNT}-field universal flat v1 Wiki version strictly against these rules:
+1. Every factual claim, step, context_conditions item, and verification entry must be backed by the cited sources in [^source_id] and consistent with text_blocks/code_blocks/asset_blocks/inclusion_blocks.
+2. Evidence-backed unknown values (applicability_status='unknown') are ONLY permitted on [{_UNKNOWN_ALLOWED_CSV}], and ONLY when they explicitly identify the checked material, source location, and why the scope cannot be established. Reject bare claims that nothing was found, generic filler, or fabricated sources.
+3. Reject fabricated commands, fabricated execution results ([passed]/[failed] verification without actual execution evidence in observation/file/email sources), or omitted critical facts that contradict the submitted blocks/sources.
+4. Confirm tags are relevant, canonical free-style topic tags (e.g. centos7, jenkins, jdk, or general business topics) and confirm review_by has a sensible review_basis.
 
 Respond with ONLY a valid JSON object matching this exact schema (no markdown fences):
-{
+{{
   "approved": true or false,
   "summary": "short one-sentence review verdict",
   "issues": [
-    {
-      "path": "JSONPath such as $.applicability.description or $.claims[0]",
+    {{
+      "path": "JSONPath such as $.applicability_description, $.verification[0], or $.claims[0]",
       "reason": "specific violation",
       "needed_material": "concrete evidence or correction required"
-    }
+    }}
   ]
-}
+}}
 If approved is true, issues must be []. If approved is false, issues must list every blocking issue."""
 
 

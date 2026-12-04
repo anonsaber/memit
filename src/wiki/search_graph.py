@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 import re
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
+from wiki.contract import extract_all_relations, iter_all_blocks
 from wiki.storage import QueryStore, StoredPageState, WikiStorage
 
 _WORD_RE = re.compile(r"[a-z0-9_./:-]+|[\u4e00-\u9fff]+", re.IGNORECASE)
@@ -60,15 +61,16 @@ def _filter_readable_pages(
 
 
 def _extract_field_texts(payload: Mapping[str, Any]) -> dict[str, str]:
-    """Collect weighted searchable text buckets from a 46-field Wiki version."""
-    symptoms_text = " ".join(item["text"] for item in payload.get("symptoms", []))
-    errors_text = " ".join(item["text"] for item in payload.get("error_messages", []))
-    phrases_text = " ".join(payload.get("search_phrases", []))
-    aliases_text = " ".join(payload.get("aliases", []))
-    tags_text = " ".join(payload.get("tags", []))
+    """Collect weighted searchable text buckets from a flat v1 Wiki version."""
+    symptoms_text = " ".join(str(item) for item in payload.get("symptoms", []))
+    errors_text = " ".join(str(item) for item in payload.get("error_messages", []))
+    phrases_text = " ".join(str(item) for item in payload.get("search_phrases", []))
+    aliases_text = " ".join(str(item) for item in payload.get("aliases", []))
+    tags_text = " ".join(str(item) for item in payload.get("tags", []))
+    context_text = " ".join(str(item) for item in payload.get("context_conditions", []))
     blocks_text = " ".join(
-        str(b["value"].get("text") or b["value"].get("code") or "")
-        for b in payload.get("blocks", [])
+        str(b.get("text") or b.get("code") or "")
+        for b in iter_all_blocks(payload)
         if b.get("kind") in {"text", "code"}
     )
     return {
@@ -78,6 +80,7 @@ def _extract_field_texts(payload: Mapping[str, Any]) -> dict[str, str]:
         "error_messages": errors_text,
         "aliases": aliases_text,
         "tags": tags_text,
+        "context_conditions": context_text,
         "summary": str(payload.get("summary", "")),
         "purpose": str(payload.get("purpose", "")),
         "blocks": blocks_text,
@@ -93,6 +96,7 @@ _FIELD_WEIGHTS: dict[str, float] = {
     "tags": 2.0,
     "summary": 1.8,
     "purpose": 1.5,
+    "context_conditions": 1.5,
     "blocks": 1.0,
 }
 
@@ -236,7 +240,7 @@ async def find_similar_wiki_pages(
             score += len(shared_title) * 2.5
             reasons.append(f"Overlapping title terms: {shared_title[:5]}")
 
-        existing_symptoms = " ".join(item["text"] for item in payload["symptoms"])
+        existing_symptoms = " ".join(str(item) for item in payload["symptoms"])
         shared_symptoms = sorted(candidate_symptom_tokens & tokenize_text(existing_symptoms))
         if shared_symptoms:
             score += len(shared_symptoms) * 3.0
@@ -273,6 +277,94 @@ async def find_similar_wiki_pages(
     }
 
 
+async def find_pages_by_tags(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    tags: Sequence[str],
+    match_mode: Literal["all", "any"],
+    limit: int,
+) -> dict[str, Any]:
+    """Retrieve all readable pages sharing canonical tag(s) plus co-occurring related tags.
+
+    # [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
+    """
+    clean_tags = list(dict.fromkeys(str(t).strip().lower() for t in tags if str(t).strip()))
+    if not clean_tags:
+        return {"tags": [], "match": match_mode, "count": 0, "pages": [], "related_tags": []}
+
+    bounded = max(1, min(limit, 100))
+    rules = await storage.list_access_rules()
+    candidates = await query_store.find_active_pages_by_tags(clean_tags, match_mode, bounded * 4)
+    readable = _filter_readable_pages(candidates, rules, principal, source_ip)[:bounded]
+
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    query_set = set(clean_tags)
+    co_occurrence: Counter[str] = Counter()
+    pages_out: list[dict[str, Any]] = []
+    for state in readable:
+        payload = state.latest_payload
+        page_tags = [str(t) for t in payload.get("tags", [])]
+        for t in page_tags:
+            if t not in query_set:
+                co_occurrence[t] += 1
+        pages_out.append(
+            {
+                "page_id": state.page_id,
+                "revision": state.current_revision,
+                "title": state.title,
+                "page_kind": state.page_kind,
+                "summary": payload["summary"],
+                "tags": page_tags,
+                "review_by": payload["review_by"],
+                "review_by_reached": str(payload["review_by"]) <= today,
+            }
+        )
+
+    related_tags = [
+        {"tag": tag, "count": count}
+        for tag, count in sorted(co_occurrence.items(), key=lambda kv: (-kv[1], kv[0]))[:30]
+    ]
+    return {
+        "tags": clean_tags,
+        "match": match_mode,
+        "count": len(pages_out),
+        "pages": pages_out,
+        "related_tags": related_tags,
+    }
+
+
+async def list_wiki_tags(
+    storage: WikiStorage,
+    query_store: QueryStore,
+    principal: Principal,
+    source_ip: str | None,
+    prefix: str | None,
+    limit: int,
+) -> dict[str, Any]:
+    """List canonical tags and usage counts across readable pages to aid tag reuse."""
+    rules = await storage.list_access_rules()
+    readable = _filter_readable_pages(
+        await query_store.list_active_pages(), rules, principal, source_ip
+    )
+    clean_prefix = (prefix or "").strip().lower()
+    counts: Counter[str] = Counter()
+    for state in readable:
+        for raw_tag in state.latest_payload.get("tags", []):
+            tag = str(raw_tag)
+            if not clean_prefix or tag.startswith(clean_prefix):
+                counts[tag] += 1
+
+    bounded = max(1, min(limit, 200))
+    items = [
+        {"tag": tag, "page_count": count}
+        for tag, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:bounded]
+    ]
+    return {"prefix": clean_prefix, "count": len(items), "tags": items}
+
+
 async def query_wiki_graph(
     storage: WikiStorage,
     query_store: QueryStore,
@@ -280,8 +372,9 @@ async def query_wiki_graph(
     source_ip: str | None,
     root_page_id: str | None,
     depth: int,
+    include_tag_links: bool = True,
 ) -> dict[str, Any]:
-    """Return a permission-filtered knowledge graph of readable pages and relations.
+    """Return a permission-filtered knowledge graph of readable pages, explicit relations, and shared tags.
 
     # [PLANS]: 6. Implement stable fragment references, historical views, permission-aware search and graph access.
     # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
@@ -293,22 +386,44 @@ async def query_wiki_graph(
     readable_by_id = {state.page_id: state for state in readable}
     today = datetime.now(UTC).strftime("%Y-%m-%d")
 
-    all_edges: list[dict[str, str]] = []
+    all_edges: list[dict[str, Any]] = []
     adjacency: dict[str, set[str]] = {pid: set() for pid in readable_by_id}
     for state in readable:
-        for rel in state.latest_payload["relations"]:
-            target = str(rel["page_id"])
+        for rel_type, target in extract_all_relations(state.latest_payload):
             if target not in readable_by_id:
                 continue
             all_edges.append(
                 {
                     "from_page_id": state.page_id,
-                    "type": str(rel["type"]),
+                    "type": rel_type,
                     "to_page_id": target,
                 }
             )
             adjacency[state.page_id].add(target)
             adjacency[target].add(state.page_id)
+
+    if include_tag_links:
+        pages_by_tag: dict[str, list[str]] = {}
+        for state in readable:
+            for tag in state.latest_payload.get("tags", []):
+                pages_by_tag.setdefault(str(tag), []).append(state.page_id)
+        shared_pairs: dict[tuple[str, str], set[str]] = {}
+        for tag, pids in pages_by_tag.items():
+            unique_pids = sorted(set(pids))
+            for i, pid_a in enumerate(unique_pids):
+                for pid_b in unique_pids[i + 1 :]:
+                    shared_pairs.setdefault((pid_a, pid_b), set()).add(tag)
+        for (pid_a, pid_b), shared_tags in sorted(shared_pairs.items()):
+            all_edges.append(
+                {
+                    "from_page_id": pid_a,
+                    "type": "shared_tag",
+                    "to_page_id": pid_b,
+                    "shared_tags": sorted(shared_tags),
+                }
+            )
+            adjacency[pid_a].add(pid_b)
+            adjacency[pid_b].add(pid_a)
 
     if root_page_id is not None:
         if root_page_id not in readable_by_id:

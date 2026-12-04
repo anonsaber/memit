@@ -1,7 +1,7 @@
-"""Stage 2 acceptance verification for complete 46-field contract and MCP discovery.
+"""Stage 2 acceptance verification for declarative flat v1 contract and /v1/mcp discovery.
 
-# [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
-# [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
+# [PLANS]: 2. Complete the versioned declarative flat v1 field registry (zero multi-level nested objects, one-line extensibility for future mandatory fields) with cross-reference and citation validation. Expose the same contract dynamically during versioned MCP (`/v1/mcp`) tool discovery.
+# [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry (all registered top-level fields required, zero multi-level nested objects, and extensible by adding field specs to the registry). Structural validation reports missing, extra, invalid and dangling citation fields with paths. Agents receive the complete active contract, dynamic field count and rejection consequences through versioned MCP (`/v1/mcp`) before submitting.
 """
 
 from __future__ import annotations
@@ -15,10 +15,11 @@ from typing import Any
 import httpx
 
 from tests.test_contract import make_valid_pdf_install_page
+from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION
 
 
 def post_mcp(base_url: str, payload: dict[str, Any]) -> tuple[dict[str, Any], float]:
-    """Send an MCP JSON-RPC request over HTTPS/HTTP and measure end-to-end latency."""
+    """Send an MCP JSON-RPC request over HTTPS/HTTP to auto-latest /mcp and measure latency."""
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
@@ -32,7 +33,7 @@ def post_mcp(base_url: str, payload: dict[str, Any]) -> tuple[dict[str, Any], fl
 
 
 def verify_endpoint(base_url: str, expected_commit: str | None) -> int:
-    """Verify commit metadata (optional), full 46-field MCP discovery, and cross-ref rejection."""
+    """Verify commit metadata, v1 headers, full flat v1 MCP discovery, and cross-ref rejection."""
     root_resp = httpx.get(f"{base_url.rstrip('/')}/", timeout=15.0)
     if root_resp.status_code != 200:
         print(f"[stage2] FAIL: GET / returned HTTP {root_resp.status_code}")
@@ -42,6 +43,9 @@ def verify_endpoint(base_url: str, expected_commit: str | None) -> int:
     if expected_commit and live_sha != expected_commit:
         print(f"[stage2] FAIL: commit mismatch expected={expected_commit} live={live_sha}")
         return 1
+
+    header_api_ver = root_resp.headers.get("x-memit-api-version")
+    header_schema_ver = root_resp.headers.get("x-memit-schema-version")
 
     init_data, init_ms = post_mcp(
         base_url,
@@ -78,7 +82,7 @@ def verify_endpoint(base_url: str, expected_commit: str | None) -> int:
     valid_result = json.loads(valid_resp["result"]["content"][0]["text"])
 
     broken_page = make_valid_pdf_install_page()
-    broken_page["steps"][0]["block_id"] = "blk-missing"
+    broken_page["steps"] = ["#blk-missing Install epel-release. [^src-pdf-p7]"]
     broken_page["review_basis"] = "unknown"
     broken_resp, broken_ms = post_mcp(
         base_url,
@@ -95,8 +99,13 @@ def verify_endpoint(base_url: str, expected_commit: str | None) -> int:
     report = {
         "target_url": base_url,
         "live_commit_sha": live_sha,
-        "instructions_contains_46_fields": "46 top-level fields" in init_data["result"]["instructions"],
+        "api_version_header": header_api_ver,
+        "schema_version_header": header_schema_ver,
+        "instructions_contains_dynamic_field_count": (
+            f"{FIELD_COUNT} top-level fields" in init_data["result"]["instructions"]
+        ),
         "tools_list_published_field_count": discovered_fields,
+        "expected_field_count": FIELD_COUNT,
         "valid_pdf_page_passed": valid_result["valid"] is True and valid_result["error_count"] == 0,
         "broken_page_rejected_paths": broken_paths,
         "metrics_ms": {
@@ -109,10 +118,12 @@ def verify_endpoint(base_url: str, expected_commit: str | None) -> int:
     print(json.dumps(report, indent=2, ensure_ascii=False))
 
     ok = (
-        report["instructions_contains_46_fields"]
-        and discovered_fields == 46
+        header_api_ver == API_VERSION
+        and header_schema_ver == str(SCHEMA_VERSION)
+        and report["instructions_contains_dynamic_field_count"]
+        and discovered_fields == FIELD_COUNT
         and report["valid_pdf_page_passed"]
-        and "$.steps[0].block_id" in broken_paths
+        and "$.steps[0]" in broken_paths
         and "$.review_basis" in broken_paths
     )
     return 0 if ok else 1

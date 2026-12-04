@@ -21,7 +21,7 @@ from wiki.auth import (
     resolve_page_policy_state,
     visibility_changed_by_metadata,
 )
-from wiki.contract import validate_page, validate_page_transition
+from wiki.contract import extract_all_block_ids, validate_page, validate_page_transition
 from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
 from wiki.storage import ReviewLogEntry, StoredPageState, VersionConflictError, WikiStorage
@@ -95,7 +95,7 @@ def _utc_now_iso() -> str:
 
 
 def _context_from_payload(payload: dict[str, Any], read_restricted: bool) -> PageAccessContext:
-    """Build a PageAccessContext from a validated 46-field Wiki version payload."""
+    """Build a PageAccessContext from a validated flat v1 Wiki version payload."""
     return PageAccessContext(
         page_id=str(payload["page_id"]),
         policy_ref=str(payload["policy_ref"]),
@@ -148,14 +148,11 @@ async def _validate_submission_inclusions(
     forbidden_issues: list[dict[str, str]] = []
     missing_issues: list[dict[str, str]] = []
 
-    for idx, blk in enumerate(page.get("blocks", [])):
-        if blk.get("kind") != "inclusion":
-            continue
-        val = blk["value"]
-        target_page_id = str(val["page_id"])
-        target_block_id = str(val["block_id"])
-        target_rev = int(val["revision"])
-        path = f"$.blocks[{idx}].value"
+    for idx, blk in enumerate(page.get("inclusion_blocks", [])):
+        target_page_id = str(blk["target_page_id"])
+        target_block_id = str(blk["target_block_id"])
+        target_rev = int(blk["target_revision"])
+        path = f"$.inclusion_blocks[{idx}]"
 
         target_state = await storage.get_page_state(target_page_id)
         if target_state is None or target_state.deleted_at is not None:
@@ -193,7 +190,7 @@ async def _validate_submission_inclusions(
             )
             continue
 
-        if not any(b.get("id") == target_block_id for b in target_payload.get("blocks", [])):
+        if target_block_id not in extract_all_block_ids(target_payload):
             missing_issues.append(
                 {
                     "path": path,
@@ -447,8 +444,8 @@ async def submit_wiki_version(
                 )
 
         previous_payload = existing.latest_payload
-        prev_block_ids = {blk["id"] for blk in existing.latest_payload["blocks"]}
-        curr_block_ids = {blk["id"] for blk in page["blocks"]}
+        prev_block_ids = extract_all_block_ids(existing.latest_payload)
+        curr_block_ids = extract_all_block_ids(page)
         newly_retired = frozenset(prev_block_ids - curr_block_ids)
 
     # 3b. Validate all inclusion block targets exist and are readable by the submitter.

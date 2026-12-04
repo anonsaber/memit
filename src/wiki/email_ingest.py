@@ -424,7 +424,7 @@ async def submit_from_pending_email(
             review={"idempotent_replay": True},
         )
 
-    # 2. Run the exact shared formal submission pipeline (auth, 46-field checks, LLM review, save).
+    # 2. Run the exact shared formal submission pipeline (auth, flat v1 checks, LLM review, save).
     result = await submit_wiki_version(
         storage=storage,
         reviewer=reviewer,

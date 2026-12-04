@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from wiki.auth import Action, PageAccessContext, Principal, evaluate_access
+from wiki.contract import FIELD_SPECS_BY_NAME, extract_all_relations, parse_conflict_entry
 from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
 from wiki.storage import MaintenanceRunRecord, QueryStore, StoredPageState, WikiStorage
@@ -40,7 +41,7 @@ def classify_maintenance_diff(
     previous_page: Mapping[str, Any],
     updated_page: Mapping[str, Any],
 ) -> tuple[bool, list[str]]:
-    """Return (has_factual_changes, changed_field_names) comparing two 46-field versions."""
+    """Return (has_factual_changes, changed_field_names) comparing two flat v1 versions."""
     changed_fields = sorted(
         key
         for key in set(previous_page.keys()) | set(updated_page.keys())
@@ -90,18 +91,25 @@ async def inspect_wiki_health(
 
     connected_ids: set[str] = set()
     for state in readable:
-        for rel in state.latest_payload["relations"]:
+        for _, target_page_id in extract_all_relations(state.latest_payload):
             connected_ids.add(state.page_id)
-            connected_ids.add(str(rel["page_id"]))
+            connected_ids.add(target_page_id)
 
     past_review_by: list[dict[str, Any]] = []
     broken_inclusions: list[dict[str, Any]] = []
     isolated_pages: list[str] = []
     open_conflicts: list[dict[str, Any]] = []
+    pages_missing_registry_fields: list[dict[str, Any]] = []
     tag_variants: dict[str, set[str]] = {}
 
     for state in readable:
         payload = state.latest_payload
+        missing_fields = sorted(set(FIELD_SPECS_BY_NAME) - set(payload.keys()))
+        if missing_fields:
+            pages_missing_registry_fields.append(
+                {"page_id": state.page_id, "missing_fields": missing_fields}
+            )
+
         if str(payload["review_by"]) <= check_date:
             past_review_by.append(
                 {
@@ -118,7 +126,11 @@ async def inspect_wiki_health(
         for tag in payload["tags"]:
             tag_variants.setdefault(str(tag).lower(), set()).add(str(tag))
 
-        open_items = [c for c in payload["conflicts"] if c.get("status") == "open"]
+        open_items = [
+            c
+            for c in payload["conflicts"]
+            if (parsed := parse_conflict_entry(str(c))) is not None and parsed[0] == "open"
+        ]
         if open_items:
             open_conflicts.append({"page_id": state.page_id, "open_count": len(open_items)})
 
@@ -143,6 +155,7 @@ async def inspect_wiki_health(
         "isolated_pages": sorted(isolated_pages),
         "inconsistent_tags": inconsistent_tags,
         "open_conflicts": open_conflicts,
+        "pages_missing_registry_fields": pages_missing_registry_fields,
     }
 
 

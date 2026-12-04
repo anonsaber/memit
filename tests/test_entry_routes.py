@@ -1,7 +1,7 @@
-"""Regression tests for HTTP routes (/, /health) and MCP endpoints.
+"""Regression tests for versioned HTTP routes (/, /v1/health), headers, and /v1/mcp endpoints.
 
 # [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
-# [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
+# [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry (all registered top-level fields required, zero multi-level nested objects, and extensible by adding field specs to the registry). Structural validation reports missing, extra, invalid and dangling citation fields with paths. Agents receive the complete active contract, dynamic field count and rejection consequences through versioned MCP (`/v1/mcp`) before submitting.
 """
 
 from __future__ import annotations
@@ -38,11 +38,12 @@ _install_workers_stub()
 
 from entry import create_asgi_app  # noqa: E402
 from wiki.build_info import BUILD_INFO  # noqa: E402
+from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION  # noqa: E402
 
 
 @pytest.mark.asyncio
-async def test_root_exposes_commit_build_info() -> None:
-    """GET / must expose service name, runtime, endpoints, and embedded commit info."""
+async def test_root_exposes_commit_build_info_and_version_headers() -> None:
+    """GET / must expose service name, v1 API/schema versions, endpoints, headers, and commit info."""
     app = create_asgi_app()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -50,21 +51,29 @@ async def test_root_exposes_commit_build_info() -> None:
             response = await client.get("/")
 
     assert response.status_code == 200
+    assert response.headers["x-memit-api-version"] == API_VERSION
+    assert response.headers["x-memit-schema-version"] == str(SCHEMA_VERSION)
     payload = response.json()
     assert payload["service"] == "memit"
+    assert payload["api_version"] == API_VERSION
+    assert payload["schema_version"] == SCHEMA_VERSION
+    assert payload["field_count"] == FIELD_COUNT
     assert payload["runtime"] == "cloudflare-python-worker"
     assert payload["build"] == BUILD_INFO
+    assert payload["design_philosophy"] == "Horizontal-Vertical Weaving (连横合纵)"
     assert payload["endpoints"] == {
         "root": "/",
-        "health": "/health",
+        "health": "/v1/health",
         "mcp": "/mcp",
-        "internal_api": "/api/v1/pages/submit",
+        "internal_api": "/api/v1",
+        "internal_api_submit": "/api/v1/pages/submit",
+        "internal_api_tags": "/api/v1/tags",
     }
 
 
 @pytest.mark.asyncio
 async def test_health_and_mcp_discovery() -> None:
-    """GET /health and POST /mcp must expose 46-field instructions and validation tools."""
+    """GET /v1/health and POST /v1/mcp must expose flat v1 instructions and validation tools."""
     app = create_asgi_app()
     mcp_headers = {
         "Content-Type": "application/json",
@@ -73,9 +82,12 @@ async def test_health_and_mcp_discovery() -> None:
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            health = await client.get("/health")
+            health = await client.get("/v1/health")
             assert health.status_code == 200
-            assert health.json()["field_count"] == 46
+            assert health.headers["x-memit-api-version"] == API_VERSION
+            assert health.json()["api_version"] == API_VERSION
+            assert health.json()["schema_version"] == SCHEMA_VERSION
+            assert health.json()["field_count"] == FIELD_COUNT
 
             init_resp = await client.post(
                 "/mcp",
@@ -92,8 +104,9 @@ async def test_health_and_mcp_discovery() -> None:
                 },
             )
             assert init_resp.status_code == 200
+            assert init_resp.headers["x-memit-api-version"] == API_VERSION
             init_data = init_resp.json()
-            assert "46 top-level fields" in init_data["result"]["instructions"]
+            assert f"{FIELD_COUNT} top-level fields" in init_data["result"]["instructions"]
 
             tools_resp = await client.post(
                 "/mcp",
@@ -102,7 +115,7 @@ async def test_health_and_mcp_discovery() -> None:
             )
             assert tools_resp.status_code == 200
             tool_names = {tool["name"] for tool in tools_resp.json()["result"]["tools"]}
-            assert {"validate_wiki_page", "get_wiki_contract"} <= tool_names
+            assert {"validate_wiki_page", "get_wiki_contract", "find_pages_by_tags", "list_wiki_tags"} <= tool_names
 
             call_resp = await client.post(
                 "/mcp",
@@ -117,4 +130,4 @@ async def test_health_and_mcp_discovery() -> None:
             assert call_resp.status_code == 200
             result_payload = json.loads(call_resp.json()["result"]["content"][0]["text"])
             assert result_payload["valid"] is False
-            assert result_payload["error_count"] == 46
+            assert result_payload["error_count"] == FIELD_COUNT

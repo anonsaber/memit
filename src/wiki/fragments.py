@@ -11,17 +11,28 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
+from wiki.contract import iter_all_blocks, parse_cited_entry
 from wiki.storage import WikiStorage
 
 
+def _strip_citation_body(raw: str) -> str:
+    """Return the normalized text body of a cited flat string without trailing [^...]."""
+    parsed = parse_cited_entry(raw)
+    body = parsed[0] if parsed is not None else raw.strip()
+    return body.strip().lower()
+
+
 def _env_map(page: Mapping[str, Any]) -> dict[str, set[str]]:
-    """Map normalized environment dimensions to declared value sets."""
+    """Map normalized universal context_conditions dimensions to declared value sets."""
     mapping: dict[str, set[str]] = {}
-    for item in page.get("environments", []):
-        dim = str(item.get("dimension", "")).strip().lower()
-        val = str(item.get("value", "")).strip().lower()
-        if dim and val:
-            mapping.setdefault(dim, set()).add(val)
+    for entry in page.get("context_conditions", []):
+        body = _strip_citation_body(str(entry))
+        if ":" in body:
+            dim, val = body.split(":", 1)
+            dim_clean = dim.strip()
+            val_clean = val.strip()
+            if dim_clean and val_clean and not val_clean.startswith("unknown:"):
+                mapping.setdefault(dim_clean, set()).add(val_clean)
     return mapping
 
 
@@ -41,18 +52,19 @@ def detect_applicability_conflicts(
                 f"{sorted(citing_envs[dim])}, target revision specifies {sorted(target_envs[dim])}."
             )
 
-    citing_app = citing_page.get("applicability", {})
-    target_app = target_page.get("applicability", {})
-    if citing_app.get("status") == "known" and target_app.get("status") == "unknown":
+    if (
+        citing_page.get("applicability_status") == "known"
+        and target_page.get("applicability_status") == "unknown"
+    ):
         conflicts.append(
-            "Target source applicability status is 'unknown' while citing page asserts 'known'."
+            "Target source applicability_status is 'unknown' while citing page asserts 'known'."
         )
     return conflicts
 
 
 def _find_block(page: Mapping[str, Any], block_id: str) -> dict[str, Any] | None:
-    """Locate a block by its stable anchor ID without falling back to unrelated blocks."""
-    for blk in page.get("blocks", []):
+    """Locate a block across the 4 flat block arrays by its stable anchor ID."""
+    for blk in iter_all_blocks(page):
         if blk.get("id") == block_id:
             return dict(blk)
     return None
@@ -75,13 +87,10 @@ async def resolve_page_inclusions(
     # [ACCEPTANCE]: 5. Every formal update retains a version with its rationale. Stable fragment references resolve appropriately after source changes. Historical views preserve the referenced historical source version. Missing anchors or applicability conflicts are reported.
     """
     resolved_list: list[dict[str, Any]] = []
-    for blk in page.get("blocks", []):
-        if blk.get("kind") != "inclusion":
-            continue
-        val = blk["value"]
-        target_page_id = str(val["page_id"])
-        target_block_id = str(val["block_id"])
-        pinned_revision = int(val["revision"])
+    for blk in page.get("inclusion_blocks", []):
+        target_page_id = str(blk["target_page_id"])
+        target_block_id = str(blk["target_block_id"])
+        pinned_revision = int(blk["target_revision"])
 
         target_state = await storage.get_page_state(target_page_id)
         if target_state is None or target_state.deleted_at is not None:
@@ -171,7 +180,11 @@ async def resolve_page_inclusions(
                 "resolved_revision": effective_revision,
                 "conflicts": conflicts,
                 "resolved_block": target_block,
-                "target_applicability": target_payload["applicability"],
+                "target_applicability": {
+                    "status": target_payload["applicability_status"],
+                    "description": target_payload["applicability_description"],
+                    "source_ids": list(target_payload["applicability_source_ids"]),
+                },
             }
         )
 

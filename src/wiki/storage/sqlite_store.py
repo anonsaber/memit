@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from wiki.auth import AccessRule, deserialize_rule, serialize_rule
+from wiki.contract import extract_all_relations, iter_all_blocks
 from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError, build_fts_row
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
@@ -44,7 +45,7 @@ class SqliteWikiStorage:
             self._conn.executescript(migration_file.read_text(encoding="utf-8"))
 
     async def get_page_state(self, page_id: str) -> StoredPageState | None:
-        """Load page metadata, latest 46-field JSON payload, and retired block IDs."""
+        """Load page metadata, latest flat v1 JSON payload, and retired block IDs."""
         row = self._conn.execute(
             "SELECT * FROM pages WHERE page_id = ?",
             (page_id,),
@@ -82,7 +83,7 @@ class SqliteWikiStorage:
         )
 
     async def get_revision(self, page_id: str, revision: int) -> dict[str, Any] | None:
-        """Return a specific stored 46-field revision payload."""
+        """Return a specific stored flat v1 revision payload."""
         row = self._conn.execute(
             "SELECT payload_json FROM page_revisions WHERE page_id = ? AND revision = ?",
             (page_id, revision),
@@ -192,7 +193,7 @@ class SqliteWikiStorage:
                     ),
                 )
 
-                for position, blk in enumerate(page["blocks"]):
+                for blk in iter_all_blocks(page):
                     self._conn.execute(
                         """
                         INSERT INTO page_blocks (
@@ -204,19 +205,19 @@ class SqliteWikiStorage:
                             revision,
                             blk["id"],
                             blk["kind"],
-                            position,
+                            int(blk["position"]),
                             json.dumps(blk, ensure_ascii=False, sort_keys=True),
                         ),
                     )
 
-                for rel in page["relations"]:
+                for rel_type, target_page_id in extract_all_relations(page):
                     self._conn.execute(
                         """
                         INSERT INTO page_relations (
                             from_page_id, revision, relation_type, to_page_id
                         ) VALUES (?, ?, ?, ?)
                         """,
-                        (page_id, revision, rel["type"], rel["page_id"]),
+                        (page_id, revision, rel_type, target_page_id),
                     )
 
                 for retired_id in sorted(newly_retired_block_ids):
@@ -227,6 +228,13 @@ class SqliteWikiStorage:
                         ) VALUES (?, ?, ?)
                         """,
                         (page_id, retired_id, revision),
+                    )
+
+                self._conn.execute("DELETE FROM page_tags WHERE page_id = ?", (page_id,))
+                for tag in page.get("tags", []):
+                    self._conn.execute(
+                        "INSERT OR IGNORE INTO page_tags (page_id, tag, updated_at) VALUES (?, ?, ?)",
+                        (page_id, str(tag), saved_at),
                     )
 
                 self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
@@ -279,6 +287,7 @@ class SqliteWikiStorage:
                 (deleted_at, deleted_at, page_id),
             )
             if cursor.rowcount == 1:
+                self._conn.execute("DELETE FROM page_tags WHERE page_id = ?", (page_id,))
                 self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
         return cursor.rowcount == 1
 

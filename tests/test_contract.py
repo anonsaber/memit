@@ -1,7 +1,7 @@
-"""TDD regression tests for the 46-field Wiki contract and cross-reference validation.
+"""TDD regression tests for the Horizontal-Vertical Weaving (连横合纵) universal flat v1 contract.
 
-# [PLANS]: 2. Complete the versioned 46-field contract, including nested constraints and cross-reference validation. Expose the same contract during MCP tool discovery.
-# [ACCEPTANCE]: 1. A Wiki version contains all 46 specified fields and required nested keys. Structural validation reports missing, extra and invalid fields with paths. Agents receive the complete contract and rejection consequences through MCP before submitting.
+# [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
+# [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
 """
 
 from __future__ import annotations
@@ -10,15 +10,20 @@ import copy
 from typing import Any
 
 from wiki.contract import (
+    FIELD_COUNT,
+    FIELD_REGISTRY,
     PAGE_SCHEMA,
     REGISTERED_RELATION_TYPES,
+    FieldSpec,
+    build_mcp_instructions,
+    build_page_schema,
     validate_page,
     validate_page_transition,
 )
 
 
 def make_valid_pdf_install_page() -> dict[str, Any]:
-    """Create a valid 46-field installation note citing page 7 of a PDF."""
+    """Create a valid 51-field universal flat v1 installation note citing page 7 of a PDF."""
     return {
         "schema_version": 1,
         "page_id": "page-epel-install",
@@ -37,75 +42,54 @@ def make_valid_pdf_install_page() -> dict[str, Any]:
         "projects": ["infra-linux-base"],
         "categories": ["linux-packaging"],
         "tags": ["epel", "rocky-linux-9", "dnf"],
-        "applicability": {
-            "status": "known",
-            "description": "Applies to Rocky Linux 9 x86_64 hosts with root dnf access.",
-            "source_ids": ["src-pdf-p7"],
-        },
+        "applicability_status": "known",
+        "applicability_description": "Applies to Rocky Linux 9 x86_64 hosts with root dnf access.",
+        "applicability_source_ids": ["src-pdf-p7"],
+        "context_conditions": [
+            "os: Rocky Linux 9.x [^src-pdf-p7]",
+        ],
         "symptoms": [],
         "error_messages": [],
         "components": [
-            {"text": "epel-release RPM package provides Extra Packages for Enterprise Linux.", "source_ids": ["src-pdf-p7"]},
-        ],
-        "environments": [
-            {"dimension": "os", "value": "Rocky Linux 9.x", "source_ids": ["src-pdf-p7"]},
+            "epel-release RPM package provides Extra Packages for Enterprise Linux. [^src-pdf-p7]",
         ],
         "prerequisites": [
-            {"text": "CRB repository should be enabled for full EPEL package compatibility.", "source_ids": ["src-pdf-p7"]},
+            "CRB repository should be enabled for full EPEL package compatibility. [^src-pdf-p7]",
         ],
         "dependencies": [
-            {"text": "dnf package manager", "source_ids": ["src-pdf-p7"]},
+            "dnf package manager [^src-pdf-p7]",
         ],
         "required_access": [
-            {"text": "Root or sudo privileges on target host", "source_ids": ["src-pdf-p7"]},
+            "Root or sudo privileges on target host [^src-pdf-p7]",
         ],
         "steps": [
-            {
-                "block_id": "blk-install-cmd",
-                "purpose": "Install the epel-release repository package.",
-                "source_ids": ["src-pdf-p7"],
-            }
+            "#blk-install-cmd Install the epel-release repository package. [^src-pdf-p7]",
         ],
         "configuration": [],
         "verification": [
-            {
-                "method": "Run dnf repolist and check epel entry is enabled.",
-                "expected": "epel repository appears in enabled repo list.",
-                "status": "passed",
-                "source_ids": ["src-obs-run1"],
-            }
+            "[passed] Run dnf repolist and check epel entry is enabled. => epel repository appears in enabled repo list. [^src-obs-run1]",
         ],
         "rollback": [],
         "failure_modes": [],
         "constraints": [],
-        "blocks": [
-            {
-                "id": "blk-overview",
-                "kind": "text",
-                "source_ids": ["src-pdf-p7"],
-                "value": {
-                    "role": "摘要",
-                    "text": "Vendor guide page 7 specifies installing epel-release with dnf.",
-                },
-            },
-            {
-                "id": "blk-install-cmd",
-                "kind": "code",
-                "source_ids": ["src-pdf-p7"],
-                "value": {
-                    "language": "bash",
-                    "code": "sudo dnf install -y epel-release",
-                },
-            },
-            {
-                "id": "blk-pdf-asset",
-                "kind": "asset",
-                "source_ids": ["src-pdf-p7"],
-                "value": {
-                    "asset_id": "asset-manual-pdf",
-                },
-            },
+        "claims": [
+            "[观察] #blk-install-cmd epel-release installs cleanly via dnf on Rocky Linux 9. [^src-pdf-p7,src-obs-run1]",
         ],
+        "decisions": [],
+        "alternatives": [],
+        "conflicts": [],
+        "open_questions": [],
+        "review_triggers": [
+            "Rocky Linux 9 reaches end of active maintenance. [^src-pdf-p7]",
+        ],
+        "relations": [
+            "depends_on:page-rocky9-crb",
+        ],
+        "changed_blocks": ["blk-overview", "blk-install-cmd", "blk-pdf-asset"],
+        "update_reason": "建页",
+        "affected_pages": [],
+        "review_by": "2027-06-04",
+        "review_basis": "Rocky Linux 9 minor release cycle is roughly 6 months.",
         "sources": [
             {
                 "id": "src-pdf-p7",
@@ -127,41 +111,116 @@ def make_valid_pdf_install_page() -> dict[str, Any]:
                 "caption": "Vendor Linux installation manual PDF",
             }
         ],
-        "claims": [
+        "text_blocks": [
             {
-                "statement": "epel-release installs cleanly via dnf on Rocky Linux 9.",
-                "basis": "观察",
-                "block_ids": ["blk-install-cmd"],
-                "source_ids": ["src-pdf-p7", "src-obs-run1"],
+                "id": "blk-overview",
+                "position": 1,
+                "role": "摘要",
+                "text": "Vendor guide page 7 specifies installing epel-release with dnf.",
+                "source_ids": ["src-pdf-p7"],
             }
         ],
-        "decisions": [],
-        "alternatives": [],
-        "conflicts": [],
-        "open_questions": [],
-        "relations": [
-            {"type": "depends_on", "page_id": "page-rocky9-crb"},
+        "code_blocks": [
+            {
+                "id": "blk-install-cmd",
+                "position": 2,
+                "language": "bash",
+                "code": "sudo dnf install -y epel-release",
+                "source_ids": ["src-pdf-p7"],
+            }
         ],
-        "changed_blocks": ["blk-overview", "blk-install-cmd", "blk-pdf-asset"],
-        "update_reason": "建页",
-        "affected_pages": [],
-        "review_by": "2027-06-04",
-        "review_basis": "Rocky Linux 9 minor release cycle is roughly 6 months.",
-        "review_triggers": [
-            {"text": "Rocky Linux 9 reaches end of active maintenance.", "source_ids": ["src-pdf-p7"]},
+        "asset_blocks": [
+            {
+                "id": "blk-pdf-asset",
+                "position": 3,
+                "asset_id": "asset-manual-pdf",
+                "source_ids": ["src-pdf-p7"],
+            }
         ],
+        "inclusion_blocks": [],
     }
 
 
-def test_schema_declares_all_46_fields() -> None:
-    """Contract schema must enforce exactly 46 required top-level fields."""
-    assert len(PAGE_SCHEMA["properties"]) == 46
-    assert len(PAGE_SCHEMA["required"]) == 46
+def test_schema_declares_all_51_universal_flat_fields_with_zero_multi_level_nesting() -> None:
+    """Contract schema must enforce all 51 universal flat fields with max depth <= 1."""
+    assert FIELD_COUNT == 51
+    assert len(PAGE_SCHEMA["properties"]) == FIELD_COUNT
+    assert len(PAGE_SCHEMA["required"]) == FIELD_COUNT
     assert PAGE_SCHEMA["additionalProperties"] is False
+
+    for prop_name, prop_schema in PAGE_SCHEMA["properties"].items():
+        assert prop_schema.get("type") != "object", f"Unexpected top-level object: {prop_name}"
+        if prop_schema.get("type") == "array":
+            item_schema = prop_schema["items"]
+            if item_schema.get("type") == "object":
+                for sub_name, sub_schema in item_schema["properties"].items():
+                    assert sub_schema.get("type") != "object", (
+                        f"Multi-level nesting detected at {prop_name}[].{sub_name}"
+                    )
+
+
+def test_non_technical_domain_page_passes_cleanly() -> None:
+    """Non-technical SOP/policy pages pass without being forced into ops-specific fields."""
+    page = make_valid_pdf_install_page()
+    page["page_id"] = "page-expense-policy"
+    page["title"] = "员工差旅财务报销流程"
+    page["page_kind"] = "流程"
+    page["purpose"] = "规范员工出差后的发票提交与审批报销步骤。"
+    page["summary"] = "出差结束后 7 个工作日内提交电子发票与行程单，经直属主管和财务复核后打款。"
+    page["tags"] = ["财务报销", "差旅", "oa-flow"]
+    page["context_conditions"] = ["适用对象: 正式员工 [^src-pdf-p7]"]
+    page["steps"] = []
+    page["claims"] = ["[引文] #blk-overview 财务制度要求 7 个工作日内提交报销申请。 [^src-pdf-p7]"]
+    page["verification"] = []
+    page["code_blocks"] = []
+    page["asset_blocks"] = []
+    page["changed_blocks"] = ["blk-overview"]
+    assert validate_page(page) == []
+
+
+def test_canonical_free_style_tag_validation() -> None:
+    """Tags allow free-style lowercase/CJK slugs (centos7, jenkins, jdk, 财务报销) and reject bad style."""
+    ok_page = make_valid_pdf_install_page()
+    ok_page["tags"] = ["centos7", "jenkins", "jdk", "jdk-17", "财务报销"]
+    assert validate_page(ok_page) == []
+
+    empty_tags = make_valid_pdf_install_page()
+    empty_tags["tags"] = []
+    assert any(item["path"] == "$.tags" for item in validate_page(empty_tags))
+
+    for bad_tag in ("Jenkins", "centos 7", "jenkins_ci", "#jdk", "-leading", "trailing-"):
+        bad_page = make_valid_pdf_install_page()
+        bad_page["tags"] = [bad_tag]
+        issues = validate_page(bad_page)
+        assert issues, f"Expected malformed tag {bad_tag!r} to be rejected"
+        assert any("$.tags" in item["path"] for item in issues)
+
+
+def test_declarative_registry_one_line_extensibility() -> None:
+    """Adding one FieldSpec dynamically updates generated JSON Schema and MCP instructions."""
+    extended_registry = (
+        *FIELD_REGISTRY,
+        FieldSpec(
+            name="owner_team",
+            kind="scalar_str",
+            description="Responsible owner or team identifier.",
+            allow_unknown=False,
+            allow_empty=False,
+            unique_items=False,
+            enum_values=(),
+            schema_override=None,
+        ),
+    )
+    extended_schema = build_page_schema(extended_registry)
+    extended_instructions = build_mcp_instructions(extended_registry)
+
+    assert len(extended_schema["properties"]) == FIELD_COUNT + 1
+    assert "owner_team" in extended_schema["required"]
+    assert f"{FIELD_COUNT + 1} top-level fields" in extended_instructions
 
 
 def test_valid_pdf_page_passes_validation() -> None:
-    """A valid 46-field PDF installation page must pass with zero issues."""
+    """A valid 51-field flat v1 PDF installation page must pass with zero issues."""
     page = make_valid_pdf_install_page()
     assert validate_page(page) == []
 
@@ -184,69 +243,76 @@ def test_missing_extra_and_blank_fields_report_paths() -> None:
 
 
 def test_dangling_source_block_and_asset_references_are_reported_together() -> None:
-    """All dangling cross-references must be returned in a single pass with paths."""
+    """All dangling flat citations, anchors, and asset refs must be reported in one pass."""
     page = make_valid_pdf_install_page()
-    page["applicability"]["source_ids"] = ["src-missing-1"]
-    page["steps"][0]["block_id"] = "blk-missing"
-    page["claims"][0]["block_ids"] = ["blk-missing-claim"]
-    page["blocks"][2]["value"]["asset_id"] = "asset-missing"
+    page["applicability_source_ids"] = ["src-missing-1"]
+    page["context_conditions"] = ["os: Rocky Linux 9 [^src-missing-2]"]
+    page["steps"] = ["#blk-missing Install epel-release. [^src-pdf-p7]"]
+    page["claims"] = ["[观察] #blk-missing-claim Verified on host. [^src-pdf-p7]"]
+    page["asset_blocks"][0]["asset_id"] = "asset-missing"
 
     issues = validate_page(page)
     paths = {item["path"] for item in issues}
 
-    assert "$.applicability.source_ids[0]" in paths
-    assert "$.steps[0].block_id" in paths
-    assert "$.claims[0].block_ids[0]" in paths
-    assert "$.blocks[2].value.asset_id" in paths
+    assert "$.applicability_source_ids" in paths
+    assert "$.context_conditions[0]" in paths
+    assert "$.steps[0]" in paths
+    assert "$.claims[0]" in paths
+    assert "$.asset_blocks[0].asset_id" in paths
 
 
-def test_duplicate_identifiers_and_tags_are_rejected() -> None:
-    """Duplicate tags, source IDs, block IDs, attachment IDs, and relations must fail."""
+def test_duplicate_identifiers_positions_and_tags_are_rejected() -> None:
+    """Duplicate tags, source IDs, block IDs/positions across arrays, attachment IDs, and relations fail."""
     page_tags = make_valid_pdf_install_page()
     page_tags["tags"] = ["epel", "epel"]
     assert any(item["path"] == "$.tags" for item in validate_page(page_tags))
 
     page_dups = make_valid_pdf_install_page()
     page_dups["sources"].append(copy.deepcopy(page_dups["sources"][0]))
-    page_dups["blocks"].append(copy.deepcopy(page_dups["blocks"][0]))
+    page_dups["code_blocks"].append(
+        {
+            "id": "blk-overview",
+            "position": 1,
+            "language": "bash",
+            "code": "echo hi",
+            "source_ids": ["src-pdf-p7"],
+        }
+    )
     page_dups["attachments"].append(copy.deepcopy(page_dups["attachments"][0]))
-    page_dups["relations"].append(copy.deepcopy(page_dups["relations"][0]))
+    page_dups["relations"] = ["depends_on:page-rocky9-crb", "depends_on:page-rocky9-crb"]
 
+    assert any(item["path"] == "$.relations" for item in validate_page(page_dups))
+
+    page_dups["relations"] = ["depends_on:page-rocky9-crb"]
     issues = validate_page(page_dups)
     paths = {item["path"] for item in issues}
     assert "$.sources[2].id" in paths
-    assert "$.blocks[3].id" in paths
+    assert "$.code_blocks[1].id" in paths
+    assert "$.code_blocks[1].position" in paths
     assert "$.attachments[1].asset_id" in paths
-    assert "$.relations[1]" in paths
 
 
-def test_unknown_allowed_only_in_applicability_with_evidence() -> None:
-    """Bare unknown outside applicability or unsubstantiated applicability unknown must fail."""
+def test_unknown_allowed_only_on_applicability_with_evidence() -> None:
+    """Evidence-backed unknown passes on applicability; bare unknown/placeholder elsewhere fails."""
     valid_unknown = make_valid_pdf_install_page()
-    valid_unknown["applicability"] = {
-        "status": "unknown",
-        "description": (
-            "Checked vendor manual PDF page 7; it lists Rocky Linux 9 but does not state "
-            "whether ARM64 packages are included."
-        ),
-        "source_ids": ["src-pdf-p7"],
-    }
+    valid_unknown["applicability_status"] = "unknown"
+    valid_unknown["applicability_description"] = (
+        "Checked vendor manual PDF page 7; it lists Rocky Linux 9 but does not state "
+        "whether ARM64 packages are included."
+    )
     assert validate_page(valid_unknown) == []
 
     bare_unknown = make_valid_pdf_install_page()
-    bare_unknown["applicability"] = {
-        "status": "unknown",
-        "description": "未知",
-        "source_ids": ["src-pdf-p7"],
-    }
+    bare_unknown["applicability_status"] = "unknown"
+    bare_unknown["applicability_description"] = "未知"
     bare_unknown["review_basis"] = "unknown"
-    bare_unknown["components"][0]["text"] = "N/A"
+    bare_unknown["components"] = ["unknown: not in manual [^src-pdf-p7]"]
 
     issues = validate_page(bare_unknown)
     paths = {item["path"] for item in issues}
-    assert "$.applicability.description" in paths
+    assert "$.applicability_description" in paths
     assert "$.review_basis" in paths
-    assert "$.components[0].text" in paths
+    assert "$.components[0]" in paths
 
 
 def test_verification_passed_requires_execution_record_source() -> None:
@@ -260,17 +326,21 @@ def test_verification_passed_requires_execution_record_source() -> None:
             "locator": "section Quickstart",
         }
     )
-    page["verification"][0]["source_ids"] = ["src-web-docs"]
+    page["verification"] = [
+        "[passed] Run dnf repolist => epel enabled [^src-web-docs]",
+    ]
 
     issues = validate_page(page)
-    assert any(item["path"] == "$.verification[0].source_ids" for item in issues)
+    assert any(item["path"] == "$.verification[0]" for item in issues)
 
-    page["verification"][0]["status"] = "documented"
+    page["verification"] = [
+        "[documented] Run dnf repolist => epel enabled [^src-web-docs]",
+    ]
     assert validate_page(page) == []
 
 
 def test_conflicts_require_two_distinct_locatable_sources() -> None:
-    """Conflicts must reference at least two distinct source locations."""
+    """Conflicts must cite at least two distinct source locations."""
     page = make_valid_pdf_install_page()
     page["sources"].append(
         {
@@ -281,45 +351,41 @@ def test_conflicts_require_two_distinct_locatable_sources() -> None:
         }
     )
     page["conflicts"] = [
-        {
-            "description": "Manual copy disagrees with itself.",
-            "status": "open",
-            "source_ids": ["src-pdf-p7", "src-pdf-p7-copy"],
-        }
+        "[open] Manual copy disagrees with itself. [^src-pdf-p7,src-pdf-p7-copy]",
     ]
     issues = validate_page(page)
-    assert any(item["path"] == "$.conflicts[0].source_ids" for item in issues)
+    assert any(item["path"] == "$.conflicts[0]" for item in issues)
 
-    page["conflicts"][0]["source_ids"] = ["src-pdf-p7", "src-obs-run1"]
+    page["conflicts"] = [
+        "[open] Manual page 7 and live observation disagree on repo name. [^src-pdf-p7,src-obs-run1]",
+    ]
     assert validate_page(page) == []
 
 
 def test_relations_and_self_inclusion_rules() -> None:
     """Unregistered relation types, self-relations, and self-inclusions must be rejected."""
     page = make_valid_pdf_install_page()
-    page["relations"] = [{"type": "unregistered_rel", "page_id": "page-other"}]
-    assert any("$.relations[0].type" in item["path"] for item in validate_page(page))
+    page["relations"] = ["unregistered_rel:page-other"]
+    assert any(item["path"] == "$.relations[0]" for item in validate_page(page))
 
     page2 = make_valid_pdf_install_page()
-    page2["relations"] = [{"type": REGISTERED_RELATION_TYPES[0], "page_id": page2["page_id"]}]
-    page2["blocks"].append(
+    page2["relations"] = [f"{REGISTERED_RELATION_TYPES[0]}:{page2['page_id']}"]
+    page2["inclusion_blocks"].append(
         {
             "id": "blk-self-inc",
-            "kind": "inclusion",
+            "position": 4,
+            "target_page_id": page2["page_id"],
+            "target_block_id": "blk-overview",
+            "target_revision": page2["revision"],
             "source_ids": ["src-pdf-p7"],
-            "value": {
-                "page_id": page2["page_id"],
-                "block_id": "blk-overview",
-                "revision": page2["revision"],
-            },
         }
     )
     page2["changed_blocks"].append("blk-self-inc")
 
     issues = validate_page(page2)
     paths = {item["path"] for item in issues}
-    assert "$.relations[0].page_id" in paths
-    assert "$.blocks[3].value" in paths
+    assert "$.relations[0]" in paths
+    assert "$.inclusion_blocks[0]" in paths
 
 
 def test_initial_changed_blocks_and_revision_transition_rules() -> None:
@@ -329,16 +395,14 @@ def test_initial_changed_blocks_and_revision_transition_rules() -> None:
     rev1_missing["changed_blocks"] = ["blk-overview"]
     assert any(item["path"] == "$.changed_blocks" for item in validate_page(rev1_missing))
 
-    # Valid rev2: removes blk-pdf-asset, keeps blk-overview & blk-install-cmd, records removal.
     rev2 = copy.deepcopy(rev1)
     rev2["revision"] = 2
     rev2["update_reason"] = "纠错"
     rev2["change_note"] = "Removed redundant PDF asset block after review."
-    rev2["blocks"] = [blk for blk in rev2["blocks"] if blk["id"] != "blk-pdf-asset"]
+    rev2["asset_blocks"] = []
     rev2["changed_blocks"] = ["blk-pdf-asset"]
     assert validate_page_transition(rev2, rev1, frozenset()) == []
 
-    # Invalid rev2: declares a deleted block ID that never existed in rev1.
     rev2_bad_del = copy.deepcopy(rev2)
     rev2_bad_del["changed_blocks"] = ["blk-pdf-asset", "blk-never-existed"]
     assert any(
@@ -346,11 +410,10 @@ def test_initial_changed_blocks_and_revision_transition_rules() -> None:
         for item in validate_page_transition(rev2_bad_del, rev1, frozenset())
     )
 
-    # Invalid rev3: attempts to reuse retired block ID blk-pdf-asset.
     rev3_reuse = copy.deepcopy(rev1)
     rev3_reuse["revision"] = 3
     rev3_reuse["update_reason"] = "新资料"
     rev3_reuse["change_note"] = "Attempted to reuse previously removed block ID."
     rev3_reuse["changed_blocks"] = ["blk-pdf-asset"]
     issues = validate_page_transition(rev3_reuse, rev2, frozenset({"blk-pdf-asset"}))
-    assert any(item["path"] == "$.blocks" for item in issues)
+    assert any(item["path"] == "$.text_blocks" for item in issues)
