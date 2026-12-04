@@ -223,7 +223,7 @@ FIELD_REGISTRY: tuple[FieldSpec, ...] = (
     _f("applicability_status", "enum", "Overall applicability certainty: known or unknown.", True, False, False, ("known", "unknown"), None),
     _f("applicability_description", "scalar_str", "Scope description, or checked material, location, and why unknown.", True, False, False, (), None),
     _f("applicability_source_ids", "str_list", "Source IDs backing applicability_status and description.", False, False, True, (), None),
-    _f("context_conditions", "cited_list", "Universal scope/environment conditions ('<dimension>: <value> [^src-id]', e.g. 'os: Rocky Linux 9 [^s1]' or 'region: CN [^s1]').", False, True, False, (), None),
+    _f("context_conditions", "cited_list", "Self-evident scope/context conditions ending with [^src-id] (e.g. 'centos7 [^s1]', 'Rocky Linux 9 [^s1]', '正式员工 [^s1]'; no 'key: value' prefix needed).", False, True, False, (), None),
     # 4. Flat cited evidence and analysis arrays (18)
     _f("symptoms", "cited_list", "Observable phenomena, issue cues, or triggers ending with [^src-id].", False, True, False, (), None),
     _f("error_messages", "cited_list", "Verbatim searchable error text, status codes, or reference clauses ending with [^src-id].", False, True, False, (), None),
@@ -917,7 +917,7 @@ def build_contract_document() -> dict[str, Any]:
         "execution_record_source_kinds": sorted(EXECUTION_RECORD_SOURCE_KINDS),
         "citation_syntax": {
             "cited_str_and_list": "<fact text> [^src-id] (or [^s1,s2])",
-            "context_conditions": "<dimension>: <value> [^src-id]",
+            "context_conditions": "<self-evident condition> [^src-id] (e.g. 'centos7 [^s1]', '正式员工 [^s1]')",
             "evidence_backed_unknown": "unknown: <checked material and reason> [^src-id]",
             "anchored_steps": "#<block_id> <purpose> [^src-id]",
             "verification": "[documented|passed|failed] <method> => <expected> [^src-id]",

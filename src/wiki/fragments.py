@@ -7,12 +7,15 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from wiki.auth import AccessRule, Action, PageAccessContext, Principal, evaluate_access
 from wiki.contract import iter_all_blocks, parse_cited_entry
 from wiki.storage import WikiStorage
+
+_VERSION_SUFFIX_RE = re.compile(r"[\s_-]*v?[0-9]+(?:\.[0-9x]+)*", re.IGNORECASE)
 
 
 def _strip_citation_body(raw: str) -> str:
@@ -22,34 +25,50 @@ def _strip_citation_body(raw: str) -> str:
     return body.strip().lower()
 
 
-def _env_map(page: Mapping[str, Any]) -> dict[str, set[str]]:
-    """Map normalized universal context_conditions dimensions to declared value sets."""
-    mapping: dict[str, set[str]] = {}
+def _condition_bodies(page: Mapping[str, Any]) -> set[str]:
+    """Return normalized self-evident context condition strings (without [^src-id])."""
+    result: set[str] = set()
     for entry in page.get("context_conditions", []):
         body = _strip_citation_body(str(entry))
-        if ":" in body:
-            dim, val = body.split(":", 1)
-            dim_clean = dim.strip()
-            val_clean = val.strip()
-            if dim_clean and val_clean and not val_clean.startswith("unknown:"):
-                mapping.setdefault(dim_clean, set()).add(val_clean)
-    return mapping
+        if body and not body.startswith("unknown:"):
+            result.add(body)
+    return result
+
+
+def _group_by_family(conditions: set[str]) -> dict[str, set[str]]:
+    """Group versioned conditions by their base family (e.g. 'centos7' -> 'centos')."""
+    families: dict[str, set[str]] = {}
+    for cond in conditions:
+        family = " ".join(_VERSION_SUFFIX_RE.sub("", cond).split())
+        if family and family != cond:
+            families.setdefault(family, set()).add(cond)
+    return families
 
 
 def detect_applicability_conflicts(
     citing_page: Mapping[str, Any],
     target_page: Mapping[str, Any],
 ) -> list[str]:
-    """Compare shared environment dimensions and applicability between citing and target pages."""
+    """Compare self-evident context_conditions and applicability between citing and target pages."""
     conflicts: list[str] = []
-    citing_envs = _env_map(citing_page)
-    target_envs = _env_map(target_page)
+    citing_conds = _condition_bodies(citing_page)
+    target_conds = _condition_bodies(target_page)
 
-    for dim in sorted(set(citing_envs) & set(target_envs)):
-        if citing_envs[dim].isdisjoint(target_envs[dim]):
+    if citing_conds and target_conds:
+        citing_families = _group_by_family(citing_conds)
+        target_families = _group_by_family(target_conds)
+        for family in sorted(set(citing_families) & set(target_families)):
+            if citing_families[family].isdisjoint(target_families[family]):
+                conflicts.append(
+                    f"Context condition mismatch on {family!r}: citing page specifies "
+                    f"{sorted(citing_families[family])}, target revision specifies "
+                    f"{sorted(target_families[family])}."
+                )
+
+        if not conflicts and citing_conds.isdisjoint(target_conds):
             conflicts.append(
-                f"Environment mismatch on {dim!r}: citing page requires "
-                f"{sorted(citing_envs[dim])}, target revision specifies {sorted(target_envs[dim])}."
+                f"Context conditions mismatch: citing page specifies {sorted(citing_conds)}, "
+                f"target revision specifies {sorted(target_conds)}."
             )
 
     if (

@@ -70,7 +70,7 @@ def _build_page_payload(
         "applicability_description": "Applies to Rocky Linux 9 hosts with root/sudo dnf access per vendor manual page 7.",
         "applicability_source_ids": ["src-pdf-p7"],
         "context_conditions": [
-            "os: Rocky Linux 9 [^src-pdf-p7]",
+            "Rocky Linux 9 [^src-pdf-p7]",
         ],
         "symptoms": [],
         "error_messages": [],
@@ -210,6 +210,19 @@ def run_live_acceptance(
     live_sha = root.json().get("build", {}).get("commit_sha")
     if expected_commit and live_sha != expected_commit:
         print(f"[e2e] FAIL: commit mismatch expected={expected_commit} live={live_sha}")
+        return 1
+
+    # Wait briefly for Cloudflare edge secret propagation when using an ephemeral bearer token.
+    auth_ready = False
+    for _ in range(10):
+        who_res, _ = _post_mcp(base_url, "whoami", {}, token)
+        who_data = json.loads(who_res["content"][0]["text"])
+        if who_data.get("authenticated") is True and who_data.get("actor_id") == actor_id:
+            auth_ready = True
+            break
+        time.sleep(1.5)
+    if not auth_ready:
+        print(f"[e2e] FAIL: bearer token did not authenticate as {actor_id!r} on live Worker.")
         return 1
 
     run_tag = uuid.uuid4().hex[:8]

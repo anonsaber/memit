@@ -58,7 +58,7 @@ Memit 面向 AI Agent 以及跨领域知识协作者（不仅服务运维与研�
 | applicability_status | 枚举 | 是（`unknown`） | 取 `known` 或 `unknown`。 |
 | applicability_description | 字符串 | 须附证据 | `known` 时描述适用范围；`unknown` 时须写明查过的材料、精确位置及无法判断的原因。 |
 | applicability_source_ids | 字符串数组 | - | 至少 1 个本版本 `sources` 中声明的去重来源 ID。 |
-| context_conditions | 带引用字符串数组 | 否 | 通用适用条件／环境维度（`<维度>: <取值> [^src-id]`，如 `os: Rocky Linux 9 [^s1]` 或 `适用地区: 中国大陆 [^s1]`）。无特定前提时允许 `[]`；片段引用时自动按相同维度检测适用冲突。 |
+| context_conditions | 带引用字符串数组 | 否 | 显而易见的通用适用条件／上下文取值（直接写自然值 + `[^src-id]`，如 `centos7 [^s1]`、`Rocky Linux 9 [^s1]`、`中国大陆正式员工 [^s1]`，无需人为拼接 `<维度>:` 前缀）。无特定前提时允许 `[]`；片段引用时自动检测版本或适用条件冲突。 |
 
 ## 4. 扁平带证据引用事实与分析数组（18 个纯字符串数组）
 

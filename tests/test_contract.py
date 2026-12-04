@@ -46,7 +46,7 @@ def make_valid_pdf_install_page() -> dict[str, Any]:
         "applicability_description": "Applies to Rocky Linux 9 x86_64 hosts with root dnf access.",
         "applicability_source_ids": ["src-pdf-p7"],
         "context_conditions": [
-            "os: Rocky Linux 9.x [^src-pdf-p7]",
+            "Rocky Linux 9.x [^src-pdf-p7]",
         ],
         "symptoms": [],
         "error_messages": [],
@@ -168,7 +168,7 @@ def test_non_technical_domain_page_passes_cleanly() -> None:
     page["purpose"] = "规范员工出差后的发票提交与审批报销步骤。"
     page["summary"] = "出差结束后 7 个工作日内提交电子发票与行程单，经直属主管和财务复核后打款。"
     page["tags"] = ["财务报销", "差旅", "oa-flow"]
-    page["context_conditions"] = ["适用对象: 正式员工 [^src-pdf-p7]"]
+    page["context_conditions"] = ["中国大陆正式员工 [^src-pdf-p7]"]
     page["steps"] = []
     page["claims"] = ["[引文] #blk-overview 财务制度要求 7 个工作日内提交报销申请。 [^src-pdf-p7]"]
     page["verification"] = []
@@ -246,7 +246,7 @@ def test_dangling_source_block_and_asset_references_are_reported_together() -> N
     """All dangling flat citations, anchors, and asset refs must be reported in one pass."""
     page = make_valid_pdf_install_page()
     page["applicability_source_ids"] = ["src-missing-1"]
-    page["context_conditions"] = ["os: Rocky Linux 9 [^src-missing-2]"]
+    page["context_conditions"] = ["centos7 [^src-missing-2]"]
     page["steps"] = ["#blk-missing Install epel-release. [^src-pdf-p7]"]
     page["claims"] = ["[观察] #blk-missing-claim Verified on host. [^src-pdf-p7]"]
     page["asset_blocks"][0]["asset_id"] = "asset-missing"

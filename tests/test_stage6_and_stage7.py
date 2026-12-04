@@ -181,7 +181,7 @@ async def test_fragment_resolution_historical_views_missing_anchors_and_conflict
     source_v2["revision"] = 2
     source_v2["update_reason"] = "环境变化"
     source_v2["change_note"] = "Updated command for Rocky Linux 10."
-    source_v2["context_conditions"] = ["os: Rocky Linux 10.x [^src-pdf-p7]"]
+    source_v2["context_conditions"] = ["Rocky Linux 10.x [^src-pdf-p7]"]
     source_v2["code_blocks"][0]["code"] = "sudo dnf install -y epel-next-release"
     source_v2["changed_blocks"] = ["blk-install-cmd"]
 

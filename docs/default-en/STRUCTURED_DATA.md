@@ -58,7 +58,7 @@ These four flat fields work uniformly for technical systems, business workflows,
 | applicability_status | enum | yes (`unknown`) | `known` or `unknown`. |
 | applicability_description | string | with evidence | Scope description when `known`; when `unknown`, must identify checked material, source location and why scope cannot be established. |
 | applicability_source_ids | string array | - | At least one unique source ID declared in `sources`. |
-| context_conditions | cited string array | no | General-purpose applicability/environment/scope conditions (`<dimension>: <value> [^src-id]`, e.g. `os: Rocky Linux 9 [^s1]` or `region: China Mainland [^s1]`). Empty array allowed when no specific conditions apply; shared dimensions are compared for fragment applicability conflicts. |
+| context_conditions | cited string array | no | Self-evident applicability/context conditions ending with `[^src-id]` (e.g. `centos7 [^s1]`, `Rocky Linux 9 [^s1]`, `中国大陆正式员工 [^s1]`; write natural values directly without synthetic `<dimension>:` prefixes). Empty array allowed when no specific conditions apply; fragment resolution detects version or condition conflicts automatically. |
 
 ## 4. Flat cited evidence and analysis arrays (18 flat string arrays)
 
