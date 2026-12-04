@@ -1,0 +1,115 @@
+---
+name: memit
+description: Use or self-host memit, an AI-agent-oriented structured wiki on Cloudflare Workers with MCP, email and HTTP API entry points. Use when the user wants to save, find, update or maintain structured knowledge in a memit instance; when they ask to set up, deploy, connect to, or troubleshoot a memit deployment; or when working inside the memit repository itself.
+---
+
+# memit
+
+Memit is a wiki built for AI agents first and humans second. An agent throws
+raw material at it (chat, email, API); memit forces the material into a
+strict, flat, fully-required page contract, with evidence citations, a
+shelf-life date, and version history. There is no frontend yet: the only
+entries are MCP, email, and the HTTP API.
+
+Key facts (verify against the live instance; the contract is the source of
+truth, not this file):
+
+- Runtime: Cloudflare Python Workers. Storage: D1 (relational) + R2
+  (attachments). No Vectorize, no Redis, no Docker/Kubernetes in the
+  reference deployment.
+- Contract: flat v1, 36 required top-level fields, zero nesting. Schema
+  version 1. Field count may grow; always discover it live.
+- LLM review is server-side over an OpenAI-compatible endpoint. The
+  reference deployment uses a self-hosted gateway, not Workers AI.
+- Identity: static bearer tokens and/or OIDC (Dex). Default: new pages are
+  publicly readable; restrictions must be set explicitly.
+
+## Two modes
+
+### A. Use an existing memit
+
+1. Get the base URL of the deployment (e.g.
+   `https://memit.<subdomain>.workers.dev`) and, if the deployment requires
+   it, a bearer token.
+2. Check the deployment first:
+   `GET /` (service, api/schema version, field count, build commit) and
+   `GET /v1/health`. Or run `scripts/check_memit.py <base-url>`.
+3. Connect to MCP: Streamable HTTP `POST /mcp`. Authenticate with
+   `Authorization: Bearer <token>` when the deployment requires it.
+4. **Call `get_wiki_contract` first, before any read or write.** It returns
+   the complete active contract: field specs, enums, citation syntax, tag
+   rules, and rejection consequences. Never hardcode the field list from
+   this skill; the live contract wins if they disagree.
+5. Call `whoami` to confirm your identity and roles.
+6. Search before writing: `search_wiki`, then `find_similar_pages`. If a
+   similar page already exists, update it (with `base_revision`) instead of
+   creating a duplicate. See `references/usage.md`.
+7. Validate, then submit: `validate_wiki_page` first, fix every reported
+   error, then `submit_wiki_page`. A failed submission creates no version;
+   read the returned reasons, fix them, and resubmit. Never resubmit an
+   identical rejected payload.
+8. For email material, see the pending-email flow in
+   `references/usage.md`.
+
+### B. Set up your own memit
+
+Follow `references/setup.md`: clone the repo, `uv sync`, create the D1
+database and R2 bucket, apply migrations, configure the LLM endpoint and
+identity, `wrangler deploy`, then verify with `scripts/check_memit.py`.
+Optional: Dex OIDC and Cloudflare Email Routing.
+
+## Rules that are enforced, not suggested
+
+These are checked by the server (structural validation + LLM review). A
+submission that breaks them is rejected whole; no version is created.
+
+- **All 36 fields are required.** There are no optional fields. When a
+  value genuinely cannot be determined, the field may carry `unknown` only
+  where the contract allows it, and only with evidence: state which
+  materials were checked, their exact locations, and why they are
+  insufficient. "Not found", copy-pasted filler, or the same excuse on
+  multiple fields is rejected.
+- **Flat only.** No nested objects, no grouping wrappers, no `blocks[]`
+  polymorphism. New fields are added as one top-level `FieldSpec` each.
+- **Every fact carries its evidence.** Fact strings end with a trailing
+  citation `[^src-id]` (or `[^src-1,src-2]`) pointing at an entry in the
+  page's own `sources` array. Claims distinguish quote, observation, and
+  inference via block roles (`原文` / `摘要` / `观察` / `推断`); never mix
+  source text and inference in one block.
+- **Tags are canonical and free-form.** Lowercase ASCII/digits/Chinese,
+  single `-` separators, 1-48 chars, deduplicated, at least one tag. Tags
+  drive cross-page lookup, the knowledge graph, permission rules, and
+  version-conflict detection.
+- **Shelf-life, not reminders.** Every page carries `review_by`
+  (a `YYYY-MM-DD` date) and `review_basis`. The date is shown to readers;
+  memit never sends reminders about it.
+- **Updates are versioned and concurrent-safe.** Pass `base_revision`
+  (the revision you read) when updating; a stale base is rejected.
+  Every update records `change_note` (what changed and on what basis) and
+  `changed_blocks`.
+- **Permissions are independent.** Read, write, modify, delete, create,
+  lock, and unlock are separate grants. A rule may combine page, identity,
+  source IP/CIDR, and actions. See `references/auth.md`.
+
+## References
+
+- `references/contract.md` — the 36-field flat v1 contract, condensed.
+- `references/usage.md` — MCP tool catalog and the read/search/submit/
+  email/maintenance flows.
+- `references/setup.md` — self-hosting: deploy, D1/R2, LLM, identity,
+  email routing, local dev.
+- `references/auth.md` — identity adapters, the 7 actions, and rule
+  conditions.
+- `scripts/check_memit.py` — stdlib-only deployment health check.
+
+## Freshness
+
+This skill ships inside `skill.zip`, built from the `skill/` directory in
+the memit repository and republished on every deployment (see
+`scripts/build_skill_zip.py` and `.github/workflows/deploy.yml`). The zip
+contains `skill.json` with the source commit, `schema_version`, and
+`field_count` it was built from. If the live `get_wiki_contract` disagrees
+with this skill, the live contract wins. When working inside the memit
+repository, keep this skill in sync: if a change alters the contract, the
+endpoints, or the setup steps, update the matching reference file in the
+same change.
