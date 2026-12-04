@@ -14,6 +14,7 @@ Before every state-changing tool invocation, quote the relevant rules from this 
 6. Follow docs/default-en/ACCEPTANCE.md and docs/default-en/PLANS.md. Annotate logic with `# [ACCEPTANCE]: <original text>` and `# [PLANS]: <original text>`.
 7. Before each coding session, check via Git whether acceptance and plans changed. Adjust existing code when needed.
 8. Place behavioral constraints in AGENTS.md and synchronize them under Documentation Rules.
+9. Enforce flat-first design ("big-flat"): never introduce nested structures (data schemas, APIs, configurations, or hierarchies) unless there is strictly no viable flat alternative; if nesting is genuinely unavoidable, obtain the user's explicit personal approval before introducing it.
 
 ## Code Style
 
