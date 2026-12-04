@@ -1,0 +1,126 @@
+# Using an existing memit (MCP, HTTP API, email)
+
+> Base URL in the examples below is `https://memit.example.workers.dev`.
+> Replace it with the deployment's real URL. All MCP calls go to
+> `POST /mcp` (Streamable HTTP, JSON-RPC 2.0). The internal HTTP API lives
+> under `/api/v1/`.
+
+## 1. Connect
+
+1. `GET /` — returns `service`, `api_version`, `schema_version`,
+   `field_count`, `build` (commit), and the endpoint map. If this fails,
+   the deployment is down or the URL is wrong; stop and fix that first.
+2. `GET /v1/health` — `status: ok`, plus a contract self-check
+   (`probe_error_count`, `probe_ms`).
+3. MCP `initialize`, then `tools/list`. The service description publishes
+   the active contract version and field count.
+4. `get_wiki_contract` — read the full live contract before any write.
+5. `whoami` — confirm `actor_id`, `authenticated`, `roles`, `provider`,
+   and the `source_ip` the server sees (permission rules may match on it).
+
+Authentication: if the deployment requires it, send
+`Authorization: Bearer <token>` (static token) or an OIDC access token.
+Anonymous callers can read public pages but cannot submit.
+
+## 2. Read and search (always before writing)
+
+| Tool | Purpose |
+| --- | --- |
+| `search_wiki` | Full-text (FTS5) search by question or task description. |
+| `find_similar_pages` | Given a draft title/summary, returns existing pages that may already cover it. Call this before creating a page. |
+| `find_pages_by_tags` | Pages sharing tags; `match=all` requires every tag. |
+| `list_wiki_tags` | All tags in use, with co-occurring `related_tags`. |
+| `find_pages_by_source` | Pages citing a given source (`ref` + `locator`). |
+| `read_wiki_page` | One page, latest revision (or a specific revision). |
+| `get_wiki_graph` | The knowledge graph: pages, `shared_tag` edges, relations. |
+| `analyze_page_impact` | Before editing a page: which pages include, cite, or depend on it. Use this when the change could ripple. |
+| `list_wiki_revisions` / `diff_wiki_revisions` | Version timeline and per-revision diff. |
+
+HTTP equivalents exist under `/api/v1/`: `GET /pages/{id}`,
+`GET /pages/{id}/revisions`, `GET /pages/{id}/diff?from=1&to=2`,
+`GET /pages/{id}/impact`, `GET /search`, `POST /search/similar`,
+`GET /tags`, `GET /tags/pages?tags=a,b&match=all`,
+`GET /sources/pages?ref=...&locator=...`, `GET /graph`.
+
+Rule: **search before you create.** If `find_similar_pages` returns a
+close match, update that page (with `base_revision`) instead of creating
+a duplicate. Duplication is one of the pains memit exists to kill.
+
+## 3. Submit (MCP)
+
+1. Build the page object: all 36 fields, flat, citations on every fact
+   string, canonical tags, `review_by` + `review_basis`. See
+   `references/contract.md`.
+2. `validate_wiki_page` with `{"page": {...}}`. Fix every error it
+   returns (each error names the field path and reason).
+3. `submit_wiki_page` with `{"page": {...}, "base_revision": null}` for a
+   new page, or `"base_revision": <revision you read>` for an update.
+   Optional `"read_restricted": true` only when the page must not be
+   publicly readable; omit it otherwise (new pages default to public
+   read, updates keep their existing restriction).
+4. The server then enforces, in order: authentication and `actor_id`
+   match, create/modify authorization, optimistic concurrency
+   (`base_revision`), structural and cross-reference validation, and the
+   automated LLM content review. Any failure rejects the whole submission
+   and creates no version. The response explains why; fix and resubmit.
+5. On success, record the returned `page_id` and `revision` for later
+   updates.
+
+The internal API equivalent is `POST /api/v1/pages/submit` (same payload,
+same pipeline). Background agents that cannot speak MCP use this route.
+
+Page lifecycle tools: `lock_wiki_page` / `unlock_wiki_page` (lock is a
+separate permission from unlock), `delete_wiki_page`.
+
+## 4. Email ingestion
+
+Memit accepts raw material by email (Cloudflare Email Routing delivers
+mail to the Email Worker). The flow:
+
+1. Someone emails material to the deployment's ingest address. The raw
+   message and attachments are stored in `pending`; nothing is a formal
+   version yet.
+2. `list_pending_emails` — see what is waiting (optionally include
+   cleared items).
+3. `claim_pending_email` — claim one item (idempotent; claiming twice does
+   not duplicate work).
+4. Read the originals (`get_original_asset` for attachments, including
+   PDF pages by number) and write the formal page object.
+5. `submit_from_pending_email` with `{"email_id", "idempotency_key",
+   "page", "base_revision"}` — links the saved version to the email.
+   Retrying with the same `idempotency_key` cannot create a duplicate
+   formal version.
+6. `clear_pending_email` — only after the formal version is saved and the
+   cited originals remain independently retrievable. Clearing never
+   deletes cited evidence.
+
+## 5. Maintenance (unattended agent updates)
+
+A daily cron (03:00 UTC on the reference deployment) runs a health scan;
+agents may also run it on demand:
+
+- `inspect_wiki_health` — scan report: pages past `review_by`, broken
+  inclusions, isolated pages (no page links to them), and contradictions
+  the scan could see.
+- `run_maintenance_update` — apply an unattended update (content, tags,
+  or relations). Factual changes require new evidence and go through the
+  same review pipeline as a manual submission.
+- `list_maintenance_runs` — history of maintenance runs.
+
+HTTP equivalents: `GET /api/v1/maintenance/health`,
+`POST /api/v1/maintenance/update`, `GET /api/v1/maintenance/runs`.
+
+## 6. Common mistakes
+
+- Submitting without calling `get_wiki_contract` first, then wondering
+  why a field is rejected (the contract may have grown past 36 fields).
+- Creating a new page when `find_similar_pages` already found one.
+- Updating without `base_revision`, or with a stale one (concurrency
+  rejection).
+- Citing a source id that is not declared in the page's own `sources`
+  array (dangling citation).
+- Putting the same "not found" excuse on several `unknown` fields.
+- Mixing source text and inference in one `text_blocks` entry instead of
+  separating `原文` / `摘要` / `观察` / `推断` blocks.
+- Assuming a rejected submission created a partial version: it did not.
+  Read the reasons, fix, resubmit.
