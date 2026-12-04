@@ -1,0 +1,164 @@
+# Self-hosting memit
+
+> Reference deployment: Cloudflare Python Workers + D1 + R2, free tier
+> preferred. The LLM is reached over an OpenAI-compatible endpoint (the
+> reference uses a self-hosted gateway); Workers AI is not required. There
+> is no frontend yet.
+
+## Prerequisites
+
+- A Cloudflare account with Workers, D1, and R2 enabled.
+- Node.js 22 and Wrangler (`npm install -g wrangler`, or use the
+  `cloudflare/wrangler-action` in CI).
+- Python 3.12 and `uv` (`https://astral.sh/uv/install.sh`).
+- Git.
+
+## 1. Get the code
+
+```bash
+git clone https://github.com/anonsaber/memit.git
+cd memit
+uv sync --python 3.12 --group dev
+```
+
+Local checks (also what CI runs):
+
+```bash
+uv run ruff check src tests acceptance scripts/write_build_info.py
+uv run mypy src
+uv run pytest -v
+```
+
+Or everything inside the dev container (see `Dockerfile.dev`):
+
+```bash
+scripts/dev-container.sh build
+scripts/dev-container.sh sync     # uv sync + pywrangler sync
+scripts/dev-container.sh test
+scripts/dev-container.sh lint
+```
+
+## 2. Create the Cloudflare resources
+
+```bash
+wrangler login
+wrangler d1 create memit-wiki
+# Copy the returned database_id into wrangler.jsonc (d1_databases[0]).
+wrangler r2 bucket create memit-wiki-blobs
+```
+
+Apply the migrations (they live in `migrations/`, numbered `0001` to
+`0005`: initial schema, email and assets, FTS5 search and maintenance,
+page tags, page sources):
+
+```bash
+wrangler d1 migrations apply memit-wiki --remote
+```
+
+## 3. Configure the LLM endpoint
+
+In `wrangler.jsonc` (`vars`) or as Worker secrets:
+
+- `LLM_BASE_URL` — OpenAI-compatible base URL, e.g.
+  `https://<your-gateway>/v1`.
+- `LLM_MODEL` — model name, e.g. `free-power`.
+- `LLM_API_KEY` — set as a secret, never in `wrangler.jsonc`:
+  `wrangler secret put LLM_API_KEY`.
+
+The server-side reviewer calls this endpoint for every formal submission.
+Keep the model cheap: review traffic is the main ongoing cost.
+
+## 4. Configure identity
+
+Two adapters, either or both; both are optional and replaceable, and the
+main service never hardcodes a provider.
+
+**Static bearer tokens** (simplest; good for a personal instance):
+
+```bash
+wrangler secret put AUTH_TOKENS_JSON
+# value: {"<token>": {"actor_id": "you", "roles": ["admin"], "provider": "static-token"}}
+```
+
+**OIDC via Dex** (for shared instances):
+
+```bash
+# config/dex.yaml holds the Dex configuration; edit the issuer, clients,
+# and connectors for your IdP, then:
+docker compose -f docker-compose.oidc.yml up -d   # serves Dex on :5556
+```
+
+Set as Worker secrets/vars: `OIDC_ISSUER`, `OIDC_AUDIENCE`,
+`OIDC_JWKS_URL` (optional; derived from the issuer when omitted),
+`OIDC_ALGORITHMS` (default `RS256,ES256,PS256`),
+`OIDC_ACTOR_CLAIM` (default `sub`), `OIDC_ROLES_CLAIM` (default
+`groups`). Note: the compose file pulls its Dex image from
+`repo-home.motofans.club/dockerhub/dexidp/dex:latest`, a private mirror;
+point it at `dexidp/dex:latest` on Docker Hub if you do not run that
+mirror.
+
+See `references/auth.md` for the permission model.
+
+## 5. Deploy
+
+```bash
+uv run python scripts/write_build_info.py   # embeds the git commit into the build
+uv run pywrangler sync                       # sync Python Worker packages
+wrangler deploy
+```
+
+CI (`.github/workflows/deploy.yml`) does the same on every push to
+`master`/`main` touching `src/`, `migrations/`, `pyproject.toml`,
+`pylock.toml`, `wrangler.jsonc`, `tests/`, or the workflow itself, then
+verifies the live Worker serves the deployed commit on `GET /`. It also
+rebuilds this skill and publishes `skill.zip` to R2 (see the
+"Skill package" section below).
+
+## 6. Verify
+
+```bash
+python3 skill/scripts/check_memit.py https://memit.<subdomain>.workers.dev
+```
+
+It checks `GET /` (service, versions, field count, build commit),
+`GET /v1/health`, and `GET /download/skill.zip`. Then connect an MCP
+client to `POST /mcp`, call `get_wiki_contract`, and submit one test
+page through `validate_wiki_page` + `submit_wiki_page`.
+
+## 7. Optional: email ingestion
+
+In the Cloudflare dashboard, Email Routing → Routing rules → create a
+rule sending mail addressed to your ingest address to the Worker. The
+Email Worker stores the raw message and attachments in `pending`; agents
+process them through the MCP pending-email tools (see
+`references/usage.md`, section 4).
+
+## 8. Optional: custom domain and cron
+
+- `wrangler.jsonc` sets `workers_dev: true` and a daily cron
+  (`0 3 * * *`) for the unattended health scan. Add a `routes` entry for
+  a custom domain when you have one; the skill download stays at
+  `/download/skill.zip` on whatever host serves the Worker.
+
+## Skill package (how `/download/skill.zip` stays current)
+
+- Source: the `skill/` directory in this repository
+  (`SKILL.md` + `references/` + `scripts/`).
+- Build: `scripts/build_skill_zip.py` packs `skill/` into a deterministic
+  zip (sorted entries, fixed timestamps) with a top-level `memit/`
+  directory and a generated `skill.json` (source commit,
+  `schema_version`, `field_count`, build time). Run it directly:
+  `uv run python scripts/build_skill_zip.py --out dist/skill.zip`.
+- Publish: CI uploads the built zip to the `memit-wiki-blobs` R2 bucket
+  as `skill.zip` after every successful deploy.
+- Serve: the Worker answers `GET /download/skill.zip` from R2
+  (`application/zip`, `Content-Disposition: attachment`).
+  `GET /` lists it under `endpoints.skill_download`. If the zip was never
+  published, the route returns 404 with a hint to check the deploy.
+- Tests: `tests/test_skill_package.py` verifies the frontmatter, that
+  every referenced file exists, that the build is deterministic, and that
+  `skill.json` matches the live contract values in
+  `src/wiki/contract.py`. CI runs it with the rest of the suite.
+- Rule for contributors: if a change alters the contract, the endpoints,
+  or the setup steps, update the matching file under `skill/` in the same
+  change. The skill is documentation that ships; a stale skill is a bug.
