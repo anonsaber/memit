@@ -3,26 +3,43 @@
 These tests guard the distributable skill (``skill.zip`` served at
 ``/download/skill.zip``): if the contract, the endpoints, or the setup
 steps change without updating ``skill/``, the package is stale and this
-suite fails.
+suite fails. The Worker builds the zip itself from the embedded module
+(``src/wiki/skill_package.py``), so the suite also guards that the module
+is in sync with ``skill/`` and that the Worker's zip matches the local
+build.
 """
 
 from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import re
+import sys
 import zipfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = PROJECT_ROOT / "skill"
 BUILD_SCRIPT = PROJECT_ROOT / "scripts" / "build_skill_zip.py"
+GENERATE_SCRIPT = PROJECT_ROOT / "scripts" / "generate_skill_package.py"
+
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 
 def load_build_script():
     """Load scripts/build_skill_zip.py as a module without importing the package."""
     spec = importlib.util.spec_from_file_location("build_skill_zip", BUILD_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_generate_script():
+    """Load scripts/generate_skill_package.py as a module."""
+    spec = importlib.util.spec_from_file_location("generate_skill_package", GENERATE_SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -77,9 +94,6 @@ def test_skill_zip_builds_deterministically(tmp_path: Path) -> None:
 
 
 def test_skill_json_matches_live_contract(tmp_path: Path) -> None:
-    import sys
-
-    sys.path.insert(0, str(PROJECT_ROOT / "src"))
     from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION
 
     module = load_build_script()
@@ -94,3 +108,51 @@ def test_skill_json_matches_live_contract(tmp_path: Path) -> None:
     assert embedded == manifest
     digest = hashlib.sha256(out_path.read_bytes()).hexdigest()
     assert len(digest) == 64
+
+
+def test_embedded_skill_package_in_sync(tmp_path: Path) -> None:
+    """The committed src/wiki/skill_package.py must match skill/ exactly.
+
+    A forgotten regeneration ships a stale skill, so this fails CI until
+    the module is regenerated and committed with the skill change.
+    """
+    module = load_generate_script()
+    regenerated = tmp_path / "skill_package.py"
+    module.generate(SKILL_DIR, regenerated)
+    committed = PROJECT_ROOT / "src" / "wiki" / "skill_package.py"
+    assert committed.is_file(), "src/wiki/skill_package.py is required"
+    assert regenerated.read_bytes() == committed.read_bytes(), (
+        "src/wiki/skill_package.py is out of sync with skill/; "
+        "run: uv run python scripts/generate_skill_package.py"
+    )
+
+
+def test_worker_zip_matches_local_build(tmp_path: Path) -> None:
+    """The zip the Worker builds must match the local build file for file.
+
+    Only the manifest's version/built_at may differ: the local build
+    stamps the git commit, the Worker stamps the deployed commit from
+    BUILD_INFO. Contract values in both manifests must agree.
+    """
+    from wiki.build_info import BUILD_INFO
+    from wiki.skill_zip import build_skill_zip_bytes
+
+    module = load_build_script()
+    local_path = tmp_path / "skill.zip"
+    module.build_zip(SKILL_DIR, local_path)
+    with zipfile.ZipFile(local_path) as zf:
+        local_entries = {name: zf.read(name) for name in zf.namelist()}
+    worker_bytes = build_skill_zip_bytes()
+    with zipfile.ZipFile(io.BytesIO(worker_bytes)) as zf:
+        worker_entries = {name: zf.read(name) for name in zf.namelist()}
+    assert sorted(worker_entries) == sorted(local_entries)
+    for name in sorted(local_entries):
+        if name == "memit/skill.json":
+            continue
+        assert worker_entries[name] == local_entries[name], f"entry differs: {name}"
+    local_manifest = json.loads(local_entries["memit/skill.json"])
+    worker_manifest = json.loads(worker_entries["memit/skill.json"])
+    for key in ("api_version", "schema_version", "field_count"):
+        assert worker_manifest[key] == local_manifest[key], f"manifest {key} differs"
+    assert worker_manifest["version"] == BUILD_INFO.get("commit_sha", "local-dev")
+    assert worker_manifest["version"], "manifest version must not be empty"

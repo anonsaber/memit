@@ -104,12 +104,16 @@ submission that breaks them is rejected whole; no version is created.
 
 ## Freshness
 
-This skill ships inside `skill.zip`, built from the `skill/` directory in
-the memit repository and republished on every deployment (see
-`scripts/build_skill_zip.py` and `.github/workflows/deploy.yml`). The zip
-contains `skill.json` with the source commit, `schema_version`, and
-`field_count` it was built from. If the live `get_wiki_contract` disagrees
-with this skill, the live contract wins. When working inside the memit
-repository, keep this skill in sync: if a change alters the contract, the
-endpoints, or the setup steps, update the matching reference file in the
-same change.
+This skill ships inside `skill.zip`, which the Worker packages itself
+from the `skill/` directory embedded in the deployment:
+`scripts/generate_skill_package.py` renders `skill/` into
+`src/wiki/skill_package.py`, and `GET /download/skill.zip` zips it in
+memory on first request (cached after). No object is uploaded anywhere
+and no CI step is involved — a skill change ships by regenerating the
+module and committing it with the change, which deploys like any other
+source file. The zip contains `skill.json` with the deployed commit,
+`schema_version`, and `field_count` it was built from. If the live
+`get_wiki_contract` disagrees with this skill, the live contract wins.
+When working inside the memit repository, keep this skill in sync: if a
+change alters the contract, the endpoints, or the setup steps, update the
+matching reference file in the same change.

@@ -110,9 +110,9 @@ wrangler deploy
 CI (`.github/workflows/deploy.yml`) does the same on every push to
 `master`/`main` touching `src/`, `migrations/`, `pyproject.toml`,
 `pylock.toml`, `wrangler.jsonc`, `tests/`, or the workflow itself, then
-verifies the live Worker serves the deployed commit on `GET /`. It also
-rebuilds this skill and publishes `skill.zip` to R2 (see the
-"Skill package" section below).
+verifies the live Worker serves the deployed commit on `GET /`. The
+skill download needs no CI step: the Worker packages the embedded skill
+files itself (see the "Skill package" section below).
 
 ## 6. Verify
 
@@ -144,21 +144,30 @@ process them through the MCP pending-email tools (see
 
 - Source: the `skill/` directory in this repository
   (`SKILL.md` + `references/` + `scripts/`).
-- Build: `scripts/build_skill_zip.py` packs `skill/` into a deterministic
-  zip (sorted entries, fixed timestamps) with a top-level `memit/`
-  directory and a generated `skill.json` (source commit,
-  `schema_version`, `field_count`, build time). Run it directly:
+- Generate: `scripts/generate_skill_package.py` renders `skill/` into
+  `src/wiki/skill_package.py`, an embedded copy that deploys with the
+  Worker. Run it whenever `skill/` changes and commit the regenerated
+  module in the same change:
+  `uv run python scripts/generate_skill_package.py`.
+  The deploy triggers on `src/` changes, so the new skill ships with the
+  next deploy. `tests/test_skill_package.py` fails CI while the module
+  and `skill/` are out of sync, so a forgotten regeneration blocks the
+  deploy instead of shipping a stale skill.
+- Serve: the Worker answers `GET /download/skill.zip` by zipping the
+  embedded files in memory on first request (cached after;
+  `application/zip`, `Content-Disposition: attachment`).
+  `GET /` lists it under `endpoints.skill_download`. The embedded
+  `skill.json` carries the live contract values and the deployed commit
+  from `BUILD_INFO`. No object is uploaded to R2 and no CI step publishes
+  anything.
+- Verify locally: `scripts/build_skill_zip.py` packs the same files into
+  a deterministic zip for inspection:
   `uv run python scripts/build_skill_zip.py --out dist/skill.zip`.
-- Publish: CI uploads the built zip to the `memit-wiki-blobs` R2 bucket
-  as `skill.zip` after every successful deploy.
-- Serve: the Worker answers `GET /download/skill.zip` from R2
-  (`application/zip`, `Content-Disposition: attachment`).
-  `GET /` lists it under `endpoints.skill_download`. If the zip was never
-  published, the route returns 404 with a hint to check the deploy.
 - Tests: `tests/test_skill_package.py` verifies the frontmatter, that
-  every referenced file exists, that the build is deterministic, and that
+  every referenced file exists, that the build is deterministic, that
   `skill.json` matches the live contract values in
-  `src/wiki/contract.py`. CI runs it with the rest of the suite.
+  `src/wiki/contract.py`, and that the embedded module is in sync with
+  `skill/`. CI runs it with the rest of the suite.
 - Rule for contributors: if a change alters the contract, the endpoints,
   or the setup steps, update the matching file under `skill/` in the same
   change. The skill is documentation that ships; a stale skill is a bug.

@@ -72,7 +72,7 @@ def main(argv: list[str]) -> int:
     if status == 200 and content_type.startswith("application/zip"):
         print("[OK] GET /download/skill.zip -> 200 application/zip")
     elif status == 404:
-        print("[WARN] GET /download/skill.zip -> 404 (skill package not published yet; check the deploy)")
+        print("[WARN] GET /download/skill.zip -> 404 (this Worker predates the skill download route; redeploy)")
     else:
         print(f"[FAIL] GET /download/skill.zip -> HTTP {status} Content-Type: {content_type!r}")
         ok = False
