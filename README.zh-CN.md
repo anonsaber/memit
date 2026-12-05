@@ -2,16 +2,29 @@
 
 [English](README.md) | **简体中文**
 
-面向 AI Agent 的结构化 Wiki，部署在 Cloudflare Python Workers 上，提供 MCP（`POST /mcp`）、Email Routing 邮件接入与版本化 HTTP API（`/api/v1/*`）三个入口。
+**面向 AI Agent 优先设计、让人类也能放心查阅的结构化循证知识库。**
 
-## 核心特性
+AI 助手很擅长解决眼前的问题，却常常记不住上个月究竟是怎么修好的——经验最终散落在聊天记录、零碎的 Markdown 文件或似是而非的总结里。**Memit** 为你的 AI Agent 提供了一座共享的、自带核验机制的知识库，把零散的对话、邮件、PDF 手册和排障记录，沉淀为可追溯、可检索、有保质期的可靠知识。
 
-- **连横合纵（Horizontal-Vertical Weaving）扁平 v1 契约**：36 个收敛、零嵌套的必填顶层字段统一注册于 `FIELD_REGISTRY`（`src/wiki/contract.py`），以规范化 `tags` 驱动跨页关联、知识图谱、权限控制与片段冲突检测。
-- **服务端自动校验**：在保存任何正式版本前，均执行结构化契约校验与兼容 OpenAI API 的服务端 LLM 内容审核。
-- **Cloudflare 免费层架构**：基于 Python Workers + D1（关系数据 + FTS5 全文检索）+ R2（不可变原始邮件/PDF 归档）+ Vectorize（通过 Workers AI 使用 `@cf/baai/bge-m3`）+ Cron Trigger 定时维护。
-- **解耦的身份与授权体系**：支持可替换的本地邮箱/密码认证与个人 MCP Token、静态 Bearer Token，以及基于邮箱自动绑定的 OIDC JWKS；支持 7 项独立操作权限（`read`、`write`、`modify`、`delete`、`create`、`lock`、`unlock`）及 `manage_permissions`。
+## Memit 有什么特色？
 
-## 文档导航
+- **有据可查，拒绝幻觉**：Memit 拒收含糊的占位描述与编造出处。每条结论都必须对应可定位的真实来源（例如原始邮件、PDF 具体页码或实测记录），每篇页面也会标注预计保质期，让读者清楚信息的时效性。
+- **服务端自动把关**：任何内容在成为正式版本前，都会先经过服务端的结构校验与 AI 内容审核。证据不足或字段缺失的提交会被退回，并明确告知需要补充哪些材料。
+- **精确 + 语义双通道检索**：无论是精确查找版本号、CVE 编号、命令行，还是用自然语言描述故障现象，Memit 都能快速命中；在新建记录前还会主动提示相似已有页面，减少重复建设。
+- **“连横合纵”的知识网络**：知识不是孤立的文档堆。通过统一标签、跨页引用与影响范围分析，把分散记录编织成可追踪的知识图谱——当某个上游来源或步骤变化时，可以立刻看清哪些页面会受影响。
+- **多入口协同：MCP、邮件与 HTTP API**：
+  - **MCP**：直接接入 Claude、Cursor、Codex 等 AI 客户端，让 Agent 在日常协作中随时检索、核对并沉淀知识。
+  - **邮件接入**：把原始邮件、报告或 PDF 附件转发到指定邮箱，由获授权的 Agent 整理归档，同时完整保留原件。
+  - **HTTP API**：方便脚本、自动化流程与外部系统集成调用。
+- **统一账号与细粒度权限**：支持本地邮箱注册登录与 OpenID Connect（OIDC）单点登录，同一已验证邮箱自动匹配绑定；每位用户都能自助生成自己的个人 MCP Token 供 AI 客户端使用，管理员也可按页面、分类、标签、用户或来源 IP 精细控制访问权限。
+- **轻量零运维**：专为 Cloudflare 免费层设计，个人与小团队无需维护服务器、独立数据库或 Redis 集群即可稳定自托管。
+
+## 快速上手
+
+- **接入 AI 客户端**：使用内置的 [Agent Skill](skill/SKILL.md)（或直接从运行中的实例 `/download/skill.zip` 下载），即可让 AI 客户端开箱掌握如何检索、引用和向 Memit 写入知识。
+- **自托管与部署**：参考 [skill/SKILL.md](skill/SKILL.md) 中的部署与认证指南。
+
+## 项目文档
 
 - [第一性原理](docs/mirror-cn/FIRST_PRINCIPLES.md)
 - [基本需求](docs/mirror-cn/REQUIREMENTS.md)
@@ -19,12 +32,3 @@
 - [验收标准](docs/mirror-cn/ACCEPTANCE.md)
 - [实施计划](docs/mirror-cn/PLANS.md)
 - [已废弃方案](docs/mirror-cn/DEPRECATED.md)
-- [Agent Skill 与自托管指南](skill/SKILL.md)
-
-## 快速检查（开发容器）
-
-```bash
-scripts/dev-container.sh build
-scripts/dev-container.sh lint
-scripts/dev-container.sh test
-```
