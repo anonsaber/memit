@@ -51,15 +51,38 @@ def normalize_email(raw_email: str) -> str:
     return cleaned
 
 
-def validate_password_strength(password: str) -> None:
+# Password policy: the minimum length is configurable through the PASSWORD_MIN_LENGTH
+# Worker variable and must stay within 12-128; unset or out-of-range values fall back
+# to the default. The 256 maximum is fixed.
+DEFAULT_MIN_PASSWORD_LENGTH = 12
+MIN_PASSWORD_LENGTH_FLOOR = 12
+MIN_PASSWORD_LENGTH_CEILING = 128
+MAX_PASSWORD_LENGTH = 256
+
+
+def resolve_min_password_length(raw: object) -> int:
+    """Resolve a configured minimum password length, accepting only 12-128."""
+    try:
+        value = int(str(raw).strip()) if raw is not None else DEFAULT_MIN_PASSWORD_LENGTH
+    except (TypeError, ValueError):
+        return DEFAULT_MIN_PASSWORD_LENGTH
+    if MIN_PASSWORD_LENGTH_FLOOR <= value <= MIN_PASSWORD_LENGTH_CEILING:
+        return value
+    return DEFAULT_MIN_PASSWORD_LENGTH
+
+
+def validate_password_strength(
+    password: str, min_length: int = DEFAULT_MIN_PASSWORD_LENGTH
+) -> None:
     """Enforce baseline password length without imposing brittle character-class rules."""
-    if not isinstance(password, str) or len(password) < 12 or len(password) > 256:
-        raise ValueError("Password must be between 12 and 256 characters.")
+    resolved = resolve_min_password_length(min_length)
+    if not isinstance(password, str) or len(password) < resolved or len(password) > MAX_PASSWORD_LENGTH:
+        raise ValueError(f"Password must be between {resolved} and {MAX_PASSWORD_LENGTH} characters.")
 
 
-def hash_password(password: str) -> str:
+def hash_password(password: str, min_length: int = DEFAULT_MIN_PASSWORD_LENGTH) -> str:
     """Hash a plaintext password using stdlib PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
-    validate_password_strength(password)
+    validate_password_strength(password, min_length)
     salt = os.urandom(16)
     digest = hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS
@@ -122,9 +145,11 @@ async def _webcrypto_pbkdf2_sha256(password: str, salt: bytes, iterations: int) 
     return bytes(js.Uint8Array.new(bits).to_py())
 
 
-async def hash_password_async(password: str) -> str:
+async def hash_password_async(
+    password: str, min_length: int = DEFAULT_MIN_PASSWORD_LENGTH
+) -> str:
     """Hash a password using native WebCrypto PBKDF2 in Workers, else stdlib PBKDF2."""
-    validate_password_strength(password)
+    validate_password_strength(password, min_length)
     salt = os.urandom(16)
     digest = await _webcrypto_pbkdf2_sha256(password, salt, WEBCRYPTO_PBKDF2_ITERATIONS)
     iterations = WEBCRYPTO_PBKDF2_ITERATIONS

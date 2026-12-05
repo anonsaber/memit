@@ -26,6 +26,7 @@ from workers import WorkerEntrypoint, asgi
 
 from wiki.auth import (
     ANONYMOUS_PRINCIPAL,
+    DEFAULT_MIN_PASSWORD_LENGTH,
     AsyncIdentityAdapter,
     AuthMiddleware,
     ChainIdentityAdapter,
@@ -36,6 +37,7 @@ from wiki.auth import (
     Principal,
     StaticTokenIdentityAdapter,
     WorkersFetchJsonGetter,
+    resolve_min_password_length,
 )
 from wiki.blobs import BlobStore, MemoryBlobStore, R2BlobStore
 from wiki.build_info import BUILD_INFO
@@ -190,6 +192,11 @@ def _read_force_https_redirect(env: Any) -> bool:
     return _read_bool_env(env, "FORCE_HTTPS_REDIRECT", True)
 
 
+def _read_min_password_length(env: Any) -> int:
+    """Read PASSWORD_MIN_LENGTH, accepting only 12-128 and defaulting to 12."""
+    return resolve_min_password_length(_read_env_str(env, "PASSWORD_MIN_LENGTH") or None)
+
+
 def _read_allowed_email_senders(env: Any) -> tuple[str, ...]:
     raw = _read_env_str(env, "EMAIL_ALLOWED_SENDERS")
     if not raw:
@@ -312,6 +319,7 @@ def build_asgi_app(
     bootstrap_admin_emails: Sequence[str] = (),
     allow_self_registration: bool = True,
     force_https_redirect: bool = False,
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -414,6 +422,7 @@ def build_asgi_app(
         user_store=user_store,
         bootstrap_admin_emails=bootstrap_admin_emails,
         allow_self_registration=allow_self_registration,
+        min_password_length=min_password_length,
     ):
         app.router.routes.append(route)
 
@@ -535,6 +544,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
         allow_self_registration=_read_allow_self_registration(env),
         force_https_redirect=_read_force_https_redirect(env),
+        min_password_length=_read_min_password_length(env),
     )
 
 

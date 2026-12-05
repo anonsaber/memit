@@ -16,7 +16,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from wiki.auth import Action, evaluate_access, get_current_security_state, is_admin_principal
+from wiki.auth import (
+    DEFAULT_MIN_PASSWORD_LENGTH,
+    Action,
+    evaluate_access,
+    get_current_security_state,
+    is_admin_principal,
+)
 from wiki.blobs import BlobStore
 from wiki.email_ingest import (
     PENDING_QUEUE_RESOURCE,
@@ -69,6 +75,7 @@ def build_internal_api_routes(
     user_store: UserStore | None = None,
     bootstrap_admin_emails: Sequence[str] = (),
     allow_self_registration: bool = True,
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
@@ -539,6 +546,7 @@ def build_internal_api_routes(
             display_name=str(body.get("display_name") or ""),
             bootstrap_admin_emails=bootstrap_admin_emails,
             allow_self_registration=allow_self_registration,
+            min_password_length=min_password_length,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -578,6 +586,7 @@ def build_internal_api_routes(
             principal=sec.principal,
             new_password=str(body.get("new_password") or ""),
             current_password=str(current_pw) if current_pw is not None else None,
+            min_password_length=min_password_length,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -682,6 +691,7 @@ def build_internal_api_routes(
             roles=roles,
             status=str(raw_status) if raw_status is not None else None,
             password=str(raw_pw) if raw_pw is not None else None,
+            min_password_length=min_password_length,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 

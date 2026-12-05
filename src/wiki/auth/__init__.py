@@ -48,6 +48,7 @@ from wiki.auth.runtime import (
     get_current_security_state,
 )
 from wiki.auth.users import (
+    DEFAULT_MIN_PASSWORD_LENGTH,
     LocalTokenIdentityAdapter,
     OidcEmailBindingIdentityAdapter,
     generate_bearer_token,
@@ -57,6 +58,7 @@ from wiki.auth.users import (
     is_admin_principal,
     normalize_email,
     principal_from_user,
+    resolve_min_password_length,
     utc_future_iso,
     utc_now_iso,
     validate_password_strength,
@@ -73,6 +75,7 @@ __all__ = [
     "AuthorizationDecision",
     "Authorizer",
     "ChainIdentityAdapter",
+    "DEFAULT_MIN_PASSWORD_LENGTH",
     "HttpJsonGetter",
     "HttpxJsonGetter",
     "IdentityAdapter",
@@ -110,6 +113,7 @@ __all__ = [
     "parse_bearer_token",
     "parse_cidr_network",
     "principal_from_user",
+    "resolve_min_password_length",
     "resolve_page_policy_state",
     "serialize_rule",
     "utc_future_iso",

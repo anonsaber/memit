@@ -11,6 +11,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from wiki.auth import (
+    DEFAULT_MIN_PASSWORD_LENGTH,
     AccessRule,
     Action,
     Principal,
@@ -95,6 +96,7 @@ async def register_local_user(
     display_name: str,
     bootstrap_admin_emails: Iterable[str],
     allow_self_registration: bool = True,
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
 ) -> OperationResult:
     """Register a local email+password user (first user when no bootstrap list is set, or bootstrap email, becomes admin)."""
     if not allow_self_registration:
@@ -103,7 +105,7 @@ async def register_local_user(
         )
     try:
         clean_email = normalize_email(email)
-        validate_password_strength(password)
+        validate_password_strength(password, min_password_length)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
@@ -116,7 +118,7 @@ async def register_local_user(
             {},
         )
 
-    pw_hash = await hash_password_async(password)
+    pw_hash = await hash_password_async(password, min_password_length)
 
     clean_name = display_name.strip() or clean_email.split("@", 1)[0]
     admin_set = frozenset(e.strip().lower() for e in bootstrap_admin_emails if e.strip())
@@ -267,6 +269,7 @@ async def set_my_password(
     principal: Principal,
     new_password: str,
     current_password: str | None,
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
 ) -> OperationResult:
     """Allow an authenticated local or OIDC-bound user to set or change their local password."""
     unauth = _require_authenticated(principal)
@@ -283,7 +286,7 @@ async def set_my_password(
     ):
         return OperationResult(False, "forbidden", 403, "Current password is incorrect.", {})
     try:
-        pw_hash = await hash_password_async(new_password)
+        pw_hash = await hash_password_async(new_password, min_password_length)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
@@ -442,6 +445,7 @@ async def admin_create_user(
     display_name: str,
     password: str | None,
     roles: Sequence[str],
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
 ) -> OperationResult:
     """Pre-create or register a user account with explicit roles (admin only)."""
     denied = _require_admin(principal)
@@ -449,7 +453,11 @@ async def admin_create_user(
         return denied
     try:
         clean_email = normalize_email(email)
-        pw_hash = await hash_password_async(password) if password is not None else None
+        pw_hash = (
+            await hash_password_async(password, min_password_length)
+            if password is not None
+            else None
+        )
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
@@ -491,6 +499,7 @@ async def admin_update_user(
     roles: Sequence[str] | None,
     status: str | None,
     password: str | None,
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
 ) -> OperationResult:
     """Update a user's roles, active/disabled status, display name, or password (admin only)."""
     denied = _require_admin(principal)
@@ -529,8 +538,8 @@ async def admin_update_user(
     next_pw: str | None = existing.password_hash
     if password is not None:
         try:
-            validate_password_strength(password)
-            next_pw = await hash_password_async(password)
+            validate_password_strength(password, min_password_length)
+            next_pw = await hash_password_async(password, min_password_length)
         except ValueError as exc:
             return OperationResult(False, "validation_failed", 422, str(exc), {})
 
