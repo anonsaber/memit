@@ -138,8 +138,10 @@ async def test_health_and_mcp_discovery() -> None:
 async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() -> None:
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 
-    API clients (default Accept */*) keep receiving the JSON summary, so the
-    deploy verify step and skill clients are unaffected.
+    The page states what memit is in plain words and shows one real page as
+    an example; it renders no build metadata. API clients (default Accept
+    */*) keep receiving the JSON summary, so the deploy verify step and
+    skill clients are unaffected.
     """
     app = create_asgi_app()
     async with app.router.lifespan_context(app):
@@ -159,7 +161,9 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" in body
             assert "memit-lang" in body
-            assert BUILD_INFO["commit_short"] in body
+            assert "Context is lost" in body
+            assert "PAIN_POINTS.md" in body
+            assert BUILD_INFO["commit_short"] not in body
 
             json_resp = await client.get("/")
             assert json_resp.status_code == 200

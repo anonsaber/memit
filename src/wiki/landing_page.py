@@ -6,9 +6,14 @@
 The page is one HTML document with inline CSS and JS: no external
 requests, no web fonts, no analytics. It is bilingual (Chinese/English,
 frontend only) and picks its language from the browser language first,
-then the browser timezone, falling back to English. Build values come
-from BUILD_INFO; commit short, commit time, and deployed time are hex
-or ISO strings, so plain substitution is safe.
+then the browser timezone, falling back to English.
+
+The page states what memit is in plain words, shows one real page as an
+example (pain point 2 from PAIN_POINTS.md, quoted verbatim in both
+languages), and says how to start. It does not list features or render
+build metadata: the field count is the only live value, and the build
+info stays available from GET / as JSON. No copy on this page is invented:
+every claim traces to the contract, the pain list, or the skill docs.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="memit — a personal wiki on Cloudflare. Throw content in; find it back by search, graph, or vectors.">
+<meta name="description" content="memit — a personal wiki on Cloudflare for things you paste in and forget. Every page is one flat record, so you can find it back months later and still know why it's there.">
 <title>memit — personal wiki on Cloudflare</title>
 <style>
 :root {
@@ -84,27 +89,27 @@ header.top {
   border-color: var(--color-border);
 }
 .btn-ghost:hover { border-color: var(--color-accent); }
-.status {
-  display: flex; flex-wrap: wrap; gap: 0.5rem 2rem;
-  margin: 2rem 0 0; padding: 1rem 1.25rem;
-  background: var(--color-surface); border: 1px solid var(--color-border);
-  border-radius: 0.75rem; font-size: 0.875rem;
-}
-.status dt { color: var(--color-muted); }
-.status dd { margin: 0; font-variant-numeric: tabular-nums; }
-.status .pair { display: flex; gap: 0.5rem; }
-.status code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 section.block { padding-top: 2.5rem; }
 section.block h2 {
   margin: 0 0 1.25rem; font-size: 1.5rem; line-height: 1.3; letter-spacing: -0.01em;
 }
-.features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
-.feature {
+.example {
   background: var(--color-surface); border: 1px solid var(--color-border);
-  border-radius: 0.75rem; padding: 1.25rem;
+  border-radius: 0.75rem; padding: 1.25rem 1.5rem;
 }
-.feature h3 { margin: 0 0 0.375rem; font-size: 1.0625rem; line-height: 1.3; }
-.feature p { margin: 0; color: var(--color-muted); font-size: 0.9375rem; }
+.example .field { padding: 0.75rem 0; border-top: 1px solid var(--color-border); }
+.example .field:first-child { border-top: 0; padding-top: 0; }
+.example .field:last-child { padding-bottom: 0; }
+.example .field-head {
+  display: flex; gap: 0.5rem; align-items: baseline;
+  font-size: 0.8125rem; color: var(--color-muted); margin-bottom: 0.25rem;
+}
+.example .field-head code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--color-accent);
+}
+.example .field p { margin: 0; }
+.ex-note { margin: 0.75rem 0 0; font-size: 0.875rem; color: var(--color-muted); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .steps li {
   display: flex; gap: 1rem; background: var(--color-surface);
@@ -117,6 +122,7 @@ section.block h2 {
 }
 .steps h3 { margin: 0 0 0.25rem; font-size: 1.0625rem; line-height: 1.3; }
 .steps p { margin: 0; color: var(--color-muted); font-size: 0.9375rem; }
+.plain { margin: 0; max-width: 38rem; }
 footer.foot {
   margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border);
   color: var(--color-muted); font-size: 0.875rem;
@@ -153,7 +159,6 @@ footer.foot a:hover { color: var(--color-accent); }
 @media (max-width: 40rem) {
   .hero { padding-top: 2.5rem; }
   .hero h1 { font-size: 2rem; }
-  .features { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast { transition: none; }
@@ -169,50 +174,49 @@ footer.foot a:hover { color: var(--color-accent); }
 
   <main>
     <div class="hero">
-      <h1 data-i18n="hero_title">Throw content in. It files the rest.</h1>
-      <p class="lede" data-i18n="hero_lede">A personal wiki on Cloudflare. Content is filed into 36 flat fields, and found back by search, graph, or vectors.</p>
+      <h1 data-i18n="hero_title">memit is a personal wiki for things you paste in and forget about.</h1>
+      <p class="lede" data-i18n="hero_lede">Paste something in and the AI files it into one flat record — title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.</p>
       <div class="cta-row">
         <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_install">Install the skill</button>
         <a class="btn btn-ghost" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>
         <button class="btn btn-ghost" id="copyMcpBtn" type="button" data-i18n="cta_copy_mcp">Copy MCP URL</button>
       </div>
-      <dl class="status">
-        <div class="pair"><dt data-i18n="status_runtime">Runtime</dt><dd>Cloudflare Python Worker</dd></div>
-        <div class="pair"><dt data-i18n="status_contract">Contract</dt><dd id="contractLine" data-count="__FIELD_COUNT__">API v1 · __FIELD_COUNT__ fields</dd></div>
-        <div class="pair"><dt data-i18n="status_commit">Commit</dt><dd><code>__COMMIT_SHORT__</code></dd></div>
-        <div class="pair" id="deployedRow"><dt data-i18n="status_deployed">Deployed</dt><dd><time id="deployedAt" datetime="__DEPLOYED_AT__">__DEPLOYED_AT__</time></dd></div>
-      </dl>
     </div>
 
     <section class="block">
-      <h2 data-i18n="features_title">What it does</h2>
-      <div class="features">
-        <div class="feature">
-          <h3 data-i18n="f1_title">Flat, 36 fields</h3>
-          <p data-i18n="f1_body">No nesting. Every page is one flat record — fields, tags, and citations laid out plain, so an AI can read it without guessing the shape.</p>
+      <h2 data-i18n="example_title">One page looks like this</h2>
+      <div class="example">
+        <div class="field">
+          <div class="field-head"><span data-i18n="ex_title_label">Title</span> <code>title</code></div>
+          <p data-i18n="ex_title">Context is lost</p>
         </div>
-        <div class="feature">
-          <h3 data-i18n="f2_title">Three ways back</h3>
-          <p data-i18n="f2_body">Exact matches go through FTS5 full-text search, near-meanings through vectors, related pages through the graph. Combined, less slips through.</p>
+        <div class="field">
+          <div class="field-head"><span data-i18n="ex_summary_label">Summary</span> <code>summary</code></div>
+          <p data-i18n="ex_summary">Months later the author forgets what was pasted, why, what problem it solved, or where to find it.</p>
         </div>
-        <div class="feature">
-          <h3 data-i18n="f3_title">MCP first, HTTP too</h3>
-          <p data-i18n="f3_body">Agents submit and read over standard MCP; background jobs can use the internal HTTP API. One auth, one set of checks.</p>
+        <div class="field">
+          <div class="field-head"><span data-i18n="ex_tags_label">Tags</span> <code>tags</code></div>
+          <p data-i18n="ex_tags">context-loss</p>
         </div>
-        <div class="feature">
-          <h3 data-i18n="f4_title">You decide who sees it</h3>
-          <p data-i18n="f4_body">Public by default, and the creator can pull it back anytime: private to you, or shared with named readers. Admins can transfer ownership.</p>
+        <div class="field">
+          <div class="field-head"><span data-i18n="ex_sources_label">Sources</span> <code>sources</code></div>
+          <p data-i18n="ex_sources">PAIN_POINTS.md · item 2</p>
         </div>
       </div>
+      <p class="ex-note" data-i18n="ex_note">A page has __FIELD_COUNT__ fields; this shows four.</p>
     </section>
 
     <section class="block">
       <h2 data-i18n="steps_title">How it works</h2>
       <ol class="steps">
-        <li><span class="num">1</span><div><h3 data-i18n="s1_title">Connect</h3><p data-i18n="s1_body">Give your AI the MCP endpoint and your personal token.</p></div></li>
-        <li><span class="num">2</span><div><h3 data-i18n="s2_title">Throw content in</h3><p data-i18n="s2_body">Paste text, links, or code snippets — or let an agent process them from email.</p></div></li>
-        <li><span class="num">3</span><div><h3 data-i18n="s3_title">Find it back</h3><p data-i18n="s3_body">Search by symptom, task, or keyword — or follow tags and citations from page to page.</p></div></li>
+        <li><span class="num">1</span><div><h3 data-i18n="s1_title">Connect</h3><p data-i18n="s1_body">Give your AI the MCP endpoint and a personal token.</p></div></li>
+        <li><span class="num">2</span><div><h3 data-i18n="s2_title">Paste it in</h3><p data-i18n="s2_body">Text, links, code. The AI fills in the card — you don't fill in every field by hand.</p></div></li>
+        <li><span class="num">3</span><div><h3 data-i18n="s3_title">Find it back</h3><p data-i18n="s3_body">Search by the problem you had, not the title you gave it.</p></div></li>
       </ol>
+    </section>
+
+    <section class="block">
+      <p class="plain" data-i18n="after_note">Three ways back: exact words, near meanings, or following tags and citations. Pages are public by default. If you wrote it, you can pull it back anytime: private to you, or shared with named readers.</p>
     </section>
   </main>
 
@@ -243,30 +247,28 @@ footer.foot a:hover { color: var(--color-accent); }
   var I18N = {
     en: {
       title: "memit — personal wiki on Cloudflare",
-      hero_title: "Throw content in. It files the rest.",
-      hero_lede: "A personal wiki on Cloudflare. Content is filed into 36 flat fields, and found back by search, graph, or vectors.",
+      hero_title: "memit is a personal wiki for things you paste in and forget about.",
+      hero_lede: "Paste something in and the AI files it into one flat record — title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.",
       cta_install: "Install the skill",
       cta_copy_mcp: "Copy MCP URL",
-      status_runtime: "Runtime",
-      status_contract: "Contract",
-      status_commit: "Commit",
-      status_deployed: "Deployed",
-      features_title: "What it does",
-      f1_title: "Flat, 36 fields",
-      f1_body: "No nesting. Every page is one flat record — fields, tags, and citations laid out plain, so an AI can read it without guessing the shape.",
-      f2_title: "Three ways back",
-      f2_body: "Exact matches go through FTS5 full-text search, near-meanings through vectors, related pages through the graph. Combined, less slips through.",
-      f3_title: "MCP first, HTTP too",
-      f3_body: "Agents submit and read over standard MCP; background jobs can use the internal HTTP API. One auth, one set of checks.",
-      f4_title: "You decide who sees it",
-      f4_body: "Public by default, and the creator can pull it back anytime: private to you, or shared with named readers. Admins can transfer ownership.",
+      example_title: "One page looks like this",
+      ex_title_label: "Title",
+      ex_title: "Context is lost",
+      ex_summary_label: "Summary",
+      ex_summary: "Months later the author forgets what was pasted, why, what problem it solved, or where to find it.",
+      ex_tags_label: "Tags",
+      ex_tags: "context-loss",
+      ex_sources_label: "Sources",
+      ex_sources: "PAIN_POINTS.md · item 2",
+      ex_note: "A page has __FIELD_COUNT__ fields; this shows four.",
       steps_title: "How it works",
       s1_title: "Connect",
-      s1_body: "Give your AI the MCP endpoint and your personal token.",
-      s2_title: "Throw content in",
-      s2_body: "Paste text, links, or code snippets — or let an agent process them from email.",
+      s1_body: "Give your AI the MCP endpoint and a personal token.",
+      s2_title: "Paste it in",
+      s2_body: "Text, links, code. The AI fills in the card — you don't fill in every field by hand.",
       s3_title: "Find it back",
-      s3_body: "Search by symptom, task, or keyword — or follow tags and citations from page to page.",
+      s3_body: "Search by the problem you had, not the title you gave it.",
+      after_note: "Three ways back: exact words, near meanings, or following tags and citations. Pages are public by default. If you wrote it, you can pull it back anytime: private to you, or shared with named readers.",
       foot_skill: "Skill package",
       foot_health: "Health",
       foot_mcp: "MCP endpoint",
@@ -282,30 +284,28 @@ footer.foot a:hover { color: var(--color-accent); }
     },
     zh: {
       title: "memit — 跑在 Cloudflare 上的个人 wiki",
-      hero_title: "把内容扔进来，剩下的交给它。",
-      hero_lede: "跑在 Cloudflare 上的个人 wiki。内容按 36 个扁平字段归档，搜索、图谱、向量三种方式找回来。",
+      hero_title: "memit 是给随手粘进来的东西用的个人 wiki。",
+      hero_lede: "东西粘进来，AI 帮你填好一张平表：标题、摘要、为什么留它、解决了什么问题、从哪儿来的。几个月后再翻出来，还知道它为什么在那儿。没有来源的说法，填不进表里。",
       cta_install: "安装技能",
       cta_copy_mcp: "复制 MCP 地址",
-      status_runtime: "运行环境",
-      status_contract: "契约",
-      status_commit: "提交",
-      status_deployed: "部署于",
-      features_title: "它能做什么",
-      f1_title: "扁平 36 字段",
-      f1_body: "没有嵌套。每个页面一张平表，字段、标签、引用都平铺着，AI 直接读，不用猜结构。",
-      f2_title: "三种找回方式",
-      f2_body: "精确查走 FTS5 全文索引，意思相近走向量，关联走图谱。三种方式拼在一起，少漏东西。",
-      f3_title: "先 MCP，再 HTTP",
-      f3_body: "Agent 走标准 MCP 提交和读取，后台任务也可以用内部 HTTP API。同一个鉴权，同一套检查。",
-      f4_title: "谁能看，你说了算",
-      f4_body: "默认公开，创建者随时可以收回：仅自己可见，或点名给几个人看。管理员可以转移所有权。",
+      example_title: "一页长这样",
+      ex_title_label: "标题",
+      ex_title: "记录失去上下文",
+      ex_summary_label: "摘要",
+      ex_summary: "几个月后忘了粘贴的内容是什么、为什么记录、解决什么问题，甚至找不到这篇记录。",
+      ex_tags_label: "标签",
+      ex_tags: "上下文丢失",
+      ex_sources_label: "来源",
+      ex_sources: "PAIN_POINTS.md · 第 2 条",
+      ex_note: "一页有 __FIELD_COUNT__ 个字段，这里只列了 4 个。",
       steps_title: "怎么用",
       s1_title: "接进来",
-      s1_body: "把 MCP 端点和你的个人 token 交给你的 AI。",
-      s2_title: "扔内容",
-      s2_body: "粘贴文字、链接、代码片段，或者让 Agent 从邮件里处理。",
+      s1_body: "把 MCP 地址和你的个人 token 交给你的 AI。",
+      s2_title: "粘进来",
+      s2_body: "文字、链接、代码片段都行。AI 填表，你不用一个个字段自己填。",
       s3_title: "找回来",
-      s3_body: "按症状、任务、关键词搜，或者沿着标签和引用一路找过去。",
+      s3_body: "按你当时遇到的问题搜，不用记得标题起的是什么。",
+      after_note: "找回来有三种办法：按词查、按意思查、顺着标签和引用找。写的东西默认公开，是你写的，你随时可以收回，只给自己看，或者点名给几个人看。",
       foot_skill: "技能包",
       foot_health: "健康检查",
       foot_mcp: "MCP 端点",
@@ -338,19 +338,6 @@ footer.foot a:hover { color: var(--color-accent); }
     return "en";
   }
 
-  function formatDeployed() {
-    var el = document.getElementById("deployedAt");
-    var row = document.getElementById("deployedRow");
-    var raw = el.getAttribute("datetime") || "";
-    if (!raw) { row.style.display = "none"; return; }
-    var d = new Date(raw);
-    if (isNaN(d.getTime())) { row.style.display = "none"; return; }
-    el.textContent = d.toLocaleString(lang === "zh" ? "zh-CN" : "en-US", {
-      year: "numeric", month: "short", day: "numeric",
-      hour: "2-digit", minute: "2-digit"
-    });
-  }
-
   function applyLang(next) {
     lang = next;
     var dict = I18N[lang];
@@ -363,13 +350,7 @@ footer.foot a:hover { color: var(--color-accent); }
     }
     document.getElementById("langToggle").textContent = dict.toggle_label;
     document.getElementById("installPrompt").value = dict.prompt.replace(/__ORIGIN__/g, origin);
-    var contractLine = document.getElementById("contractLine");
-    var count = contractLine.getAttribute("data-count") || "36";
-    contractLine.textContent = lang === "zh"
-      ? "API v1 · " + count + " 个字段"
-      : "API v1 · " + count + " fields";
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
-    formatDeployed();
   }
 
   var toastTimer = null;
@@ -438,9 +419,10 @@ footer.foot a:hover { color: var(--color-accent); }
 
 
 def build_landing_html(build_info: Mapping[str, str], field_count: int) -> str:
-    """Render the landing page with live build metadata substituted in."""
-    return (
-        _LANDING_TEMPLATE.replace("__FIELD_COUNT__", str(field_count))
-        .replace("__COMMIT_SHORT__", build_info.get("commit_short", ""))
-        .replace("__DEPLOYED_AT__", build_info.get("deployed_at", ""))
-    )
+    """Render the landing page with the live field count substituted in.
+
+    `build_info` is accepted for call-site compatibility; the page no longer
+    renders build metadata (commit, deploy time) — it stays available from
+    GET / as JSON.
+    """
+    return _LANDING_TEMPLATE.replace("__FIELD_COUNT__", str(field_count))
