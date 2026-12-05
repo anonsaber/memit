@@ -25,8 +25,8 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="memit — a personal wiki on Cloudflare for things you paste in and forget. Every page is one flat record, so you can find it back months later and still know why it's there.">
-<title>memit — personal wiki on Cloudflare</title>
+<meta name="description" content="memit · a personal wiki on Cloudflare for things you paste in and forget. Every page is one flat record, so you can find it back months later and still know why it's there.">
+<title>memit · personal wiki on Cloudflare</title>
 <style>
 :root {
   --ink-950: #17171a; --ink-700: #3f3f46; --ink-500: #71717a;
@@ -75,7 +75,7 @@ header.top {
   margin: 0 0 0.75rem; font-size: 2.5rem; line-height: 1.1;
   letter-spacing: -0.02em; text-wrap: balance;
 }
-.hero .lede { margin: 0; font-size: 1.125rem; color: var(--color-muted); text-wrap: pretty; max-width: 38rem; }
+.hero .lede { margin: 0; font-size: 1rem; color: var(--color-muted); text-wrap: pretty; max-width: 38rem; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
 .btn {
   display: inline-flex; align-items: center; gap: 0.5rem;
@@ -102,7 +102,7 @@ section.block h2 {
 .example .field:last-child { padding-bottom: 0; }
 .example .field-head {
   display: flex; gap: 0.5rem; align-items: baseline;
-  font-size: 0.8125rem; color: var(--color-muted); margin-bottom: 0.25rem;
+  font-size: 0.875rem; color: var(--color-muted); margin-bottom: 0.25rem;
 }
 .example .field-head code {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -118,10 +118,10 @@ section.block h2 {
 .steps .num {
   flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%;
   background: var(--color-accent-soft); color: var(--color-accent);
-  font-weight: 700; font-size: 0.9375rem; line-height: 1.75rem; text-align: center;
+  font-weight: 700; font-size: 0.875rem; line-height: 1.75rem; text-align: center;
 }
-.steps h3 { margin: 0 0 0.25rem; font-size: 1.0625rem; line-height: 1.3; }
-.steps p { margin: 0; color: var(--color-muted); font-size: 0.9375rem; }
+.steps h3 { margin: 0 0 0.25rem; font-size: 1rem; line-height: 1.3; }
+.steps p { margin: 0; color: var(--color-muted); font-size: 1rem; }
 .plain { margin: 0; max-width: 38rem; }
 footer.foot {
   margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border);
@@ -130,6 +130,11 @@ footer.foot {
 }
 footer.foot a { color: var(--color-muted); }
 footer.foot a:hover { color: var(--color-accent); }
+.foot-btn {
+  font: inherit; color: var(--color-muted);
+  background: none; border: 0; padding: 0; cursor: pointer;
+}
+.foot-btn:hover { color: var(--color-accent); }
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45);
   display: none; align-items: flex-start; justify-content: center; padding: 4rem 1rem 1rem;
@@ -141,7 +146,7 @@ footer.foot a:hover { color: var(--color-accent); }
   box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.25);
 }
 .modal h2 { margin: 0 0 0.5rem; font-size: 1.25rem; line-height: 1.3; }
-.modal p { margin: 0 0 1rem; color: var(--color-muted); font-size: 0.9375rem; }
+.modal p { margin: 0 0 1rem; color: var(--color-muted); font-size: 1rem; }
 .modal textarea {
   width: 100%; min-height: 8rem; resize: vertical;
   font: inherit; font-size: 0.875rem; line-height: 1.6;
@@ -175,11 +180,9 @@ footer.foot a:hover { color: var(--color-accent); }
   <main>
     <div class="hero">
       <h1 data-i18n="hero_title">memit is a personal wiki for things you paste in and forget about.</h1>
-      <p class="lede" data-i18n="hero_lede">Paste something in and the AI files it into one flat record — title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.</p>
+      <p class="lede" data-i18n="hero_lede">Paste something in and the AI files it into one flat record: title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.</p>
       <div class="cta-row">
         <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_install">Install the skill</button>
-        <a class="btn btn-ghost" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>
-        <button class="btn btn-ghost" id="copyMcpBtn" type="button" data-i18n="cta_copy_mcp">Copy MCP URL</button>
       </div>
     </div>
 
@@ -210,7 +213,7 @@ footer.foot a:hover { color: var(--color-accent); }
       <h2 data-i18n="steps_title">How it works</h2>
       <ol class="steps">
         <li><span class="num">1</span><div><h3 data-i18n="s1_title">Connect</h3><p data-i18n="s1_body">Give your AI the MCP endpoint and a personal token.</p></div></li>
-        <li><span class="num">2</span><div><h3 data-i18n="s2_title">Paste it in</h3><p data-i18n="s2_body">Text, links, code. The AI fills in the card — you don't fill in every field by hand.</p></div></li>
+        <li><span class="num">2</span><div><h3 data-i18n="s2_title">Paste it in</h3><p data-i18n="s2_body">Text, links, code. The AI fills in the card. You don't fill in every field by hand.</p></div></li>
         <li><span class="num">3</span><div><h3 data-i18n="s3_title">Find it back</h3><p data-i18n="s3_body">Search by the problem you had, not the title you gave it.</p></div></li>
       </ol>
     </section>
@@ -224,6 +227,8 @@ footer.foot a:hover { color: var(--color-accent); }
     <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
     <a href="/v1/health" data-i18n="foot_health">Health</a>
     <a href="/mcp" data-i18n="foot_mcp">MCP endpoint</a>
+    <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>
+    <button class="foot-btn" id="copyMcpBtn" type="button" data-i18n="cta_copy_mcp">Copy MCP URL</button>
     <span data-i18n="foot_note">Runs on Cloudflare Workers · D1 · R2 · Vectorize</span>
   </footer>
 </div>
@@ -246,9 +251,9 @@ footer.foot a:hover { color: var(--color-accent); }
 (function () {
   var I18N = {
     en: {
-      title: "memit — personal wiki on Cloudflare",
+      title: "memit · personal wiki on Cloudflare",
       hero_title: "memit is a personal wiki for things you paste in and forget about.",
-      hero_lede: "Paste something in and the AI files it into one flat record — title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.",
+      hero_lede: "Paste something in and the AI files it into one flat record: title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.",
       cta_install: "Install the skill",
       cta_copy_mcp: "Copy MCP URL",
       example_title: "One page looks like this",
@@ -265,7 +270,7 @@ footer.foot a:hover { color: var(--color-accent); }
       s1_title: "Connect",
       s1_body: "Give your AI the MCP endpoint and a personal token.",
       s2_title: "Paste it in",
-      s2_body: "Text, links, code. The AI fills in the card — you don't fill in every field by hand.",
+      s2_body: "Text, links, code. The AI fills in the card. You don't fill in every field by hand.",
       s3_title: "Find it back",
       s3_body: "Search by the problem you had, not the title you gave it.",
       after_note: "Three ways back: exact words, near meanings, or following tags and citations. Pages are public by default. If you wrote it, you can pull it back anytime: private to you, or shared with named readers.",
@@ -280,10 +285,10 @@ footer.foot a:hover { color: var(--color-accent); }
       modal_close: "Close",
       copied: "Copied",
       toggle_label: "中文",
-      prompt: "Install the memit skill so you can work with my memit wiki. Download __ORIGIN__/download/skill.zip, unzip it, and follow SKILL.md. The service is at __ORIGIN__ — the MCP endpoint is __ORIGIN__/mcp. Ask me for a personal MCP token if the deployment requires auth."
+      prompt: "Install the memit skill so you can work with my memit wiki. Download __ORIGIN__/download/skill.zip, unzip it, and follow SKILL.md. The service is at __ORIGIN__. The MCP endpoint is __ORIGIN__/mcp. Ask me for a personal MCP token if the deployment requires auth."
     },
     zh: {
-      title: "memit — 跑在 Cloudflare 上的个人 wiki",
+      title: "memit · 跑在 Cloudflare 上的个人 wiki",
       hero_title: "memit 是给随手粘进来的东西用的个人 wiki。",
       hero_lede: "东西粘进来，AI 帮你填好一张平表：标题、摘要、为什么留它、解决了什么问题、从哪儿来的。几个月后再翻出来，还知道它为什么在那儿。没有来源的说法，填不进表里。",
       cta_install: "安装技能",
@@ -422,7 +427,7 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int) -> str:
     """Render the landing page with the live field count substituted in.
 
     `build_info` is accepted for call-site compatibility; the page no longer
-    renders build metadata (commit, deploy time) — it stays available from
+    renders build metadata (commit, deploy time); it stays available from
     GET / as JSON.
     """
     return _LANDING_TEMPLATE.replace("__FIELD_COUNT__", str(field_count))

@@ -164,6 +164,10 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "Context is lost" in body
             assert "PAIN_POINTS.md" in body
             assert BUILD_INFO["commit_short"] not in body
+            assert "Copy MCP URL" in body
+            # One primary CTA in the opening section: hero Install and modal
+            # Copy are the only two btn-primary usages on the page.
+            assert body.count('class="btn btn-primary"') == 2
 
             json_resp = await client.get("/")
             assert json_resp.status_code == 200
