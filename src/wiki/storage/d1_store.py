@@ -164,6 +164,12 @@ class D1WikiStorage:
         payload_json = json.dumps(page, ensure_ascii=False, sort_keys=True)
 
         if base_revision is not None:
+            # Cloudflare D1's Workers binding only provides db.batch() for atomic
+            # multi-statement execution (interactive BEGIN/COMMIT across await calls
+            # is not supported). Putting UPDATE + guarded INSERT in one batch keeps
+            # pages.current_revision and page_revisions consistent: when UPDATE affects
+            # 0 rows, changes() == 0 forces NULL into NOT NULL page_id, rolling back
+            # the entire batch, and batch_res[0].meta.changes != 1 double-checks it.
             # Put UPDATE + guarded INSERT INTO page_revisions in one D1 batch() so a version
             # conflict or lock never leaves pages.current_revision ahead of page_revisions.
             # When UPDATE affects 0 rows, changes() == 0 forces NULL into NOT NULL page_id,

@@ -33,8 +33,11 @@ from wiki.storage.user_store import (
 
 logger = logging.getLogger("memit.auth.users")
 
+# Cloudflare Workers Free Tier caps HTTP CPU time at 10 ms (limiting pure-Python
+# fallback PBKDF2 to 50,000 iterations), and Workers native WebCrypto
+# deriveBits(PBKDF2) enforces a hard ceiling of 100,000 iterations
+# (requesting 600,000 throws NotSupportedError at runtime; see docs/default-en/LIMITED.md).
 PBKDF2_ITERATIONS = 50_000
-# Cloudflare Workers WebCrypto PBKDF2 caps iterations at 100,000.
 WEBCRYPTO_PBKDF2_ITERATIONS = 100_000
 TOKEN_LAST_USED_THROTTLE_SECONDS = 900
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")

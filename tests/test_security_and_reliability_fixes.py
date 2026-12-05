@@ -656,3 +656,39 @@ async def test_email_allowlist_and_size_caps_and_hardening_guards() -> None:
         "203.0.113.5",
     )
     assert decision.allowed is False
+
+
+@pytest.mark.asyncio
+async def test_d1_save_version_optimistic_lock_raises_conflict_without_partial_write() -> None:
+    """D1WikiStorage.save_version update conflict raises VersionConflictError and leaves revision unchanged."""
+    from tests.test_contract import make_valid_pdf_install_page
+
+    sqlite_storage = SqliteWikiStorage.in_memory()
+    fake_d1 = _FakeD1(sqlite_storage.connection)
+    d1 = D1WikiStorage(fake_d1)
+
+    p1 = make_valid_pdf_install_page()
+    p1["page_id"] = "page-d1-lock"
+    saved = await d1.save_version(
+        page=p1,
+        base_revision=None,
+        read_restricted=False,
+        newly_retired_block_ids=frozenset(),
+        saved_at="2026-12-05T10:00:00Z",
+    )
+    assert saved.current_revision == 1
+
+    p2 = make_valid_pdf_install_page()
+    p2["page_id"] = "page-d1-lock"
+    p2["revision"] = 2
+    with pytest.raises(VersionConflictError):
+        await d1.save_version(
+            page=p2,
+            base_revision=99,
+            read_restricted=False,
+            newly_retired_block_ids=frozenset(),
+            saved_at="2026-12-05T10:01:00Z",
+        )
+    latest = await d1.get_page_state("page-d1-lock")
+    assert latest is not None
+    assert latest.current_revision == 1

@@ -142,6 +142,8 @@ async def register_local_user(
     try:
         saved = await user_store.create_user(record)
     except DuplicateEmailError:
+        # Intentional 409: Memit has no outbound email-verification or password-reset
+        # flow yet; silent 200 would confuse users who previously registered via OIDC.
         return OperationResult(
             False,
             "email_already_exists",
@@ -167,7 +169,12 @@ async def login_local_user(
     email: str,
     password: str,
 ) -> OperationResult:
-    """Authenticate email+password and issue a 24h Bearer session token."""
+    """Authenticate email+password and issue a 24h Bearer session token.
+
+    Cross-isolate brute-force rate limiting belongs at Cloudflare Edge WAF /
+    Turnstile: Workers isolates are stateless across POPs, and writing failed
+    login counters to D1 would amplify Free Tier row-write quotas under abuse.
+    """
     try:
         clean_email = normalize_email(email)
     except ValueError as exc:
