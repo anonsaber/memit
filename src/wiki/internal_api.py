@@ -30,6 +30,7 @@ from wiki.email_ingest import (
     retrieve_original_asset_authorized,
 )
 from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
+from wiki.password_breach import PasswordBreachChecker
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
     analyze_page_impact,
@@ -76,6 +77,7 @@ def build_internal_api_routes(
     bootstrap_admin_emails: Sequence[str] = (),
     allow_self_registration: bool = True,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
+    breach_checker: PasswordBreachChecker | None = None,
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
@@ -547,6 +549,7 @@ def build_internal_api_routes(
             bootstrap_admin_emails=bootstrap_admin_emails,
             allow_self_registration=allow_self_registration,
             min_password_length=min_password_length,
+            breach_checker=breach_checker,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -587,6 +590,7 @@ def build_internal_api_routes(
             new_password=str(body.get("new_password") or ""),
             current_password=str(current_pw) if current_pw is not None else None,
             min_password_length=min_password_length,
+            breach_checker=breach_checker,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -665,6 +669,8 @@ def build_internal_api_routes(
             display_name=str(body.get("display_name") or ""),
             password=str(raw_pw) if raw_pw is not None else None,
             roles=roles,
+            min_password_length=min_password_length,
+            breach_checker=breach_checker,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -692,6 +698,7 @@ def build_internal_api_routes(
             status=str(raw_status) if raw_status is not None else None,
             password=str(raw_pw) if raw_pw is not None else None,
             min_password_length=min_password_length,
+            breach_checker=breach_checker,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 

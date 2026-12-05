@@ -23,6 +23,7 @@ and the `source_ip` the server sees (from `CF-Connecting-IP`).
 - `POST /api/v1/auth/login` — authenticate with `email` + `password`; returns user profile + session token.
 - `GET /api/v1/users/me` — inspect current authenticated user profile (`user_id`, `email`, `display_name`, `roles`, `is_admin`, `status`).
 - `POST /api/v1/users/me/password` — set or update local password (allows OIDC-provisioned users to also log in locally).
+- Password policy: minimum length 12 characters by default (Worker variable `PASSWORD_MIN_LENGTH`, accepts 12–128); new passwords are checked against breached-password lists — Have I Been Pwned's Pwned Passwords (k-anonymity, primary) with a bundled top-10,000 common-password list as fallback when HIBP is unreachable. A breached password is rejected with 422; existing passwords are never re-checked at login.
 - `POST /api/v1/users/me/tokens` — create a personal MCP token (`memit_mcp_*`, shown once on creation).
 - `GET /api/v1/users/me/tokens` — list your tokens (metadata only, never secrets).
 - `DELETE /api/v1/users/me/tokens/{token_id}` — revoke one of your tokens.

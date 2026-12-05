@@ -24,6 +24,7 @@ from wiki.auth import (
     validate_password_strength,
     verify_password_async,
 )
+from wiki.password_breach import PasswordBreachChecker, check_password_not_breached
 from wiki.storage import (
     DuplicateEmailError,
     UserRecord,
@@ -97,6 +98,7 @@ async def register_local_user(
     bootstrap_admin_emails: Iterable[str],
     allow_self_registration: bool = True,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
+    breach_checker: PasswordBreachChecker | None = None,
 ) -> OperationResult:
     """Register a local email+password user (first user when no bootstrap list is set, or bootstrap email, becomes admin)."""
     if not allow_self_registration:
@@ -106,6 +108,7 @@ async def register_local_user(
     try:
         clean_email = normalize_email(email)
         validate_password_strength(password, min_password_length)
+        await check_password_not_breached(password, breach_checker)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
@@ -270,6 +273,7 @@ async def set_my_password(
     new_password: str,
     current_password: str | None,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
+    breach_checker: PasswordBreachChecker | None = None,
 ) -> OperationResult:
     """Allow an authenticated local or OIDC-bound user to set or change their local password."""
     unauth = _require_authenticated(principal)
@@ -286,6 +290,8 @@ async def set_my_password(
     ):
         return OperationResult(False, "forbidden", 403, "Current password is incorrect.", {})
     try:
+        validate_password_strength(new_password, min_password_length)
+        await check_password_not_breached(new_password, breach_checker)
         pw_hash = await hash_password_async(new_password, min_password_length)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
@@ -446,6 +452,7 @@ async def admin_create_user(
     password: str | None,
     roles: Sequence[str],
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
+    breach_checker: PasswordBreachChecker | None = None,
 ) -> OperationResult:
     """Pre-create or register a user account with explicit roles (admin only)."""
     denied = _require_admin(principal)
@@ -453,6 +460,9 @@ async def admin_create_user(
         return denied
     try:
         clean_email = normalize_email(email)
+        if password is not None:
+            validate_password_strength(password, min_password_length)
+            await check_password_not_breached(password, breach_checker)
         pw_hash = (
             await hash_password_async(password, min_password_length)
             if password is not None
@@ -500,6 +510,7 @@ async def admin_update_user(
     status: str | None,
     password: str | None,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
+    breach_checker: PasswordBreachChecker | None = None,
 ) -> OperationResult:
     """Update a user's roles, active/disabled status, display name, or password (admin only)."""
     denied = _require_admin(principal)
@@ -539,6 +550,7 @@ async def admin_update_user(
     if password is not None:
         try:
             validate_password_strength(password, min_password_length)
+            await check_password_not_breached(password, breach_checker)
             next_pw = await hash_password_async(password, min_password_length)
         except ValueError as exc:
             return OperationResult(False, "validation_failed", 422, str(exc), {})

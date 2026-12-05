@@ -52,6 +52,7 @@ from wiki.internal_api import build_internal_api_routes
 from wiki.landing_page import build_landing_html
 from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
+from wiki.password_breach import PasswordBreachChecker, WorkersFetchTextGetter
 from wiki.review import (
     ContentReviewer,
     HttpxJsonPoster,
@@ -320,6 +321,7 @@ def build_asgi_app(
     allow_self_registration: bool = True,
     force_https_redirect: bool = False,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
+    breach_checker: PasswordBreachChecker | None = None,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -423,6 +425,7 @@ def build_asgi_app(
         bootstrap_admin_emails=bootstrap_admin_emails,
         allow_self_registration=allow_self_registration,
         min_password_length=min_password_length,
+        breach_checker=breach_checker,
     ):
         app.router.routes.append(route)
 
@@ -545,6 +548,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         allow_self_registration=_read_allow_self_registration(env),
         force_https_redirect=_read_force_https_redirect(env),
         min_password_length=_read_min_password_length(env),
+        breach_checker=PasswordBreachChecker(WorkersFetchTextGetter()),
     )
 
 
