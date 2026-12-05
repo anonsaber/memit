@@ -217,7 +217,12 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'data-i18n="hero_def"' not in body
             assert "One page looks like this" not in body
             assert BUILD_INFO["commit_short"] not in body
-            assert "Copy MCP URL" in body
+            assert "Copy MCP URL" not in body
+            assert "复制 MCP 地址" not in body
+            assert 'href="/mcp"' not in body
+            assert 'id="copyMcpBtn"' not in body
+            assert 'data-i18n="foot_mcp"' not in body
+            assert 'data-i18n="cta_copy_mcp"' not in body
             # The hero CTA, the floating CTA, and the modal Copy are the
             # only three btn-primary usages on the page.
             assert body.count('class="btn btn-primary') == 3

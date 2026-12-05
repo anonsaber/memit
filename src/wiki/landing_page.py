@@ -129,11 +129,6 @@ footer.foot {
 }
 footer.foot a { color: var(--color-muted); }
 footer.foot a:hover { color: var(--color-accent); }
-.foot-btn {
-  font: inherit; color: var(--color-muted);
-  background: none; border: 0; padding: 0; cursor: pointer;
-}
-.foot-btn:hover { color: var(--color-accent); }
 .reveal { opacity: 0; transform: translateY(0.75rem); transition: opacity 0.6s var(--ease-out), transform 0.6s var(--ease-out); }
 .reveal.in { opacity: 1; transform: translateY(0); }
 .modal-backdrop {
@@ -214,9 +209,7 @@ footer.foot a:hover { color: var(--color-accent); }
   <footer class="foot">
     <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
     <a href="/v1/health" data-i18n="foot_health">Health</a>
-    <a href="/mcp" data-i18n="foot_mcp">MCP endpoint</a>
     <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>
-    <button class="foot-btn" id="copyMcpBtn" type="button" data-i18n="cta_copy_mcp">Copy MCP URL</button>
   </footer>
 </div>
 
@@ -244,7 +237,6 @@ footer.foot a:hover { color: var(--color-accent); }
       hero_headline: "Every time I dig through old notes, I can't find the one I want.",
       hero_sub: "Paste something in and memit keeps it. Three months later, it's still there.",
       cta_connect: "Connect memit to your AI",
-      cta_copy_mcp: "Copy MCP URL",
       positioning: "Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together. No matter where you start, you can find it.",
       prob_h2: "Found it, but can't remember why.",
       prob_scene: "Copy something useful and paste it into a note. Three months later it turns up again, and what it is and why it was kept are a mystery.",
@@ -259,7 +251,6 @@ footer.foot a:hover { color: var(--color-accent); }
       closing_line: "There's nothing to learn. Just paste it in.",
       foot_skill: "Skill package",
       foot_health: "Health",
-      foot_mcp: "MCP endpoint",
       modal_title: "Connect memit to your AI",
       modal_body: "Copy the text below to your AI and it will know how to connect to this memit.",
       modal_copy: "Copy",
@@ -274,7 +265,6 @@ footer.foot a:hover { color: var(--color-accent); }
       hero_headline: "每次翻旧笔记，都找不到要找的那篇",
       hero_sub: "东西粘进来，memit 记好。三个月后还找得到。",
       cta_connect: "把 memit 接进你的 AI",
-      cta_copy_mcp: "复制 MCP 地址",
       positioning: "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的，不管从哪儿想起，都能找到。",
       prob_h2: "翻出来了，也想不起来为什么",
       prob_scene: "复制了一段有用的东西，贴进笔记里。三个月后翻出来，想不起来它是什么、为什么留它。",
@@ -289,7 +279,6 @@ footer.foot a:hover { color: var(--color-accent); }
       closing_line: "不用学什么，粘进来就行。",
       foot_skill: "技能包",
       foot_health: "健康检查",
-      foot_mcp: "MCP 端点",
       modal_title: "把 memit 接进你的 AI",
       modal_body: "把下面这段话复制给你的 AI，它就知道怎么连上这个 memit。",
       modal_copy: "复制",
@@ -386,9 +375,6 @@ footer.foot a:hover { color: var(--color-accent); }
   document.getElementById("copyPromptBtn").addEventListener("click", function () {
     var text = document.getElementById("installPrompt").value;
     copyText(text, function () { showToast(I18N[lang].copied); });
-  });
-  document.getElementById("copyMcpBtn").addEventListener("click", function () {
-    copyText(origin + "/mcp", function () { showToast(I18N[lang].copied); });
   });
 
   if ("IntersectionObserver" in window) {
