@@ -14,7 +14,8 @@
     "LLM_BASE_URL": "https://gomodel.motofans.club/v1",
     "LLM_MODEL": "free-power",
     "ALLOW_SELF_REGISTRATION": "true",
-    "FORCE_HTTPS_REDIRECT": "true"
+    "FORCE_HTTPS_REDIRECT": "true",
+    "EMAIL_ALLOWED_SENDERS": "@motofans.club"
   },
   "d1_databases": [
     {
