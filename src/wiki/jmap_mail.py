@@ -21,6 +21,8 @@ import asyncio
 import base64
 import json
 import logging
+import random
+import time
 from http import HTTPMethod
 from typing import Any, Protocol
 
@@ -30,6 +32,7 @@ logger = logging.getLogger("memit.jmap_mail")
 JMAP_TIMEOUT_SECONDS = 10.0
 JMAP_MAX_ATTEMPTS = 3
 JMAP_RETRY_DELAY_SECONDS = 0.5
+JMAP_SESSION_CACHE_TTL_SECONDS = 300.0
 JMAP_CAPABILITIES = (
     "urn:ietf:params:jmap:core",
     "urn:ietf:params:jmap:mail",
@@ -226,6 +229,7 @@ class JmapMailSender:
         transport: JmapTransport | None = None,
         timeout_seconds: float = JMAP_TIMEOUT_SECONDS,
         max_attempts: int = JMAP_MAX_ATTEMPTS,
+        session_cache_ttl_seconds: float = JMAP_SESSION_CACHE_TTL_SECONDS,
     ) -> None:
         self._session_url = session_url.strip()
         self._username = username.strip()
@@ -234,6 +238,9 @@ class JmapMailSender:
         self._transport = transport if transport is not None else HttpxJmapTransport()
         self._timeout_seconds = timeout_seconds
         self._max_attempts = max(1, max_attempts)
+        self._session_cache_ttl_seconds = max(0.0, session_cache_ttl_seconds)
+        self._cached_context: tuple[str, str, str, str] | None = None
+        self._cached_context_expires_at: float = 0.0
 
     @property
     def is_configured(self) -> bool:
@@ -301,7 +308,9 @@ class JmapMailSender:
                 else:
                     return body
             if attempt < self._max_attempts:
-                await asyncio.sleep(JMAP_RETRY_DELAY_SECONDS * attempt)
+                await asyncio.sleep(
+                    JMAP_RETRY_DELAY_SECONDS * attempt + random.uniform(0.0, 0.15)
+                )
         assert last_error is not None
         raise JmapMailError(
             f"JMAP request to {url} failed after {self._max_attempts} attempts: {last_error}"
@@ -328,18 +337,32 @@ class JmapMailSender:
         )
         return mailbox_id, identity_id
 
-    async def send_mail(self, to: str, subject: str, text_body: str) -> None:
-        """Send one plain-text email; raises JmapMailError on failure."""
-        if not self.is_configured:
-            raise JmapMailError(
-                "Outbound email is not configured: set JMAP_SESSION_URL, "
-                "JMAP_USERNAME, and JMAP_PASSWORD."
-            )
-        if not to or "@" not in to or not subject or not text_body:
-            raise ValueError("send_mail requires a recipient email, subject, and text body.")
+    async def _resolve_context(self) -> tuple[tuple[str, str, str, str], bool]:
+        """Return ((api_url, account_id, mailbox_id, identity_id), from_cache)."""
+        now = time.monotonic()
+        if (
+            self._cached_context is not None
+            and self._session_cache_ttl_seconds > 0
+            and now < self._cached_context_expires_at
+        ):
+            return self._cached_context, True
         session = await self._call("GET", self._session_url, None)
         api_url, account_id = parse_jmap_session(session)
         mailbox_id, identity_id = await self._discover_mailbox_and_identity(api_url, account_id)
+        ctx = (api_url, account_id, mailbox_id, identity_id)
+        if self._session_cache_ttl_seconds > 0:
+            self._cached_context = ctx
+            self._cached_context_expires_at = now + self._session_cache_ttl_seconds
+        return ctx, False
+
+    async def _post_email_and_submission(
+        self,
+        ctx: tuple[str, str, str, str],
+        recipient: str,
+        subject: str,
+        text_body: str,
+    ) -> None:
+        api_url, account_id, mailbox_id, identity_id = ctx
         result = await self._call(
             "POST",
             api_url,
@@ -354,7 +377,7 @@ class JmapMailSender:
                                 "msg1": {
                                     "mailboxIds": {mailbox_id: True},
                                     "from": [{"email": self._from_email}],
-                                    "to": [{"email": to}],
+                                    "to": [{"email": recipient}],
                                     "subject": subject,
                                     "textBody": [{"partId": "text", "type": "text/plain"}],
                                     "bodyValues": {"text": {"value": text_body}},
@@ -373,7 +396,7 @@ class JmapMailSender:
                                     "emailId": "#msg1",
                                     "envelope": {
                                         "mailFrom": {"email": self._from_email},
-                                        "rcptTo": [{"email": to}],
+                                        "rcptTo": [{"email": recipient}],
                                     },
                                 }
                             },
@@ -389,6 +412,28 @@ class JmapMailSender:
         created_submission = _method_result(result, "EmailSubmission/set", "c2").get("created") or {}
         if "sub1" not in created_submission:
             raise JmapMailError("JMAP EmailSubmission/set did not accept the message.")
+
+    async def send_mail(self, to: str, subject: str, text_body: str) -> None:
+        """Send one plain-text email; caches session/mailbox/identity with stale-refresh fallback."""
+        if not self.is_configured:
+            raise JmapMailError(
+                "Outbound email is not configured: set JMAP_SESSION_URL, "
+                "JMAP_USERNAME, and JMAP_PASSWORD."
+            )
+        recipient = to.strip()
+        if not recipient or "@" not in recipient or not subject or not text_body:
+            raise ValueError("send_mail requires a recipient email, subject, and text body.")
+        ctx, from_cache = await self._resolve_context()
+        try:
+            await self._post_email_and_submission(ctx, recipient, subject, text_body)
+        except JmapMailError:
+            if not from_cache:
+                raise
+            # Invalidate cached session/mailbox/identity and retry once with fresh discovery.
+            self._cached_context = None
+            self._cached_context_expires_at = 0.0
+            fresh_ctx, _ = await self._resolve_context()
+            await self._post_email_and_submission(fresh_ctx, recipient, subject, text_body)
 
 
 def build_jmap_mail_sender(

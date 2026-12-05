@@ -330,3 +330,48 @@ def test_jmap_module_hardcodes_no_host() -> None:
     assert "motofans" not in source
     assert "https://" not in source
     assert "http://" not in source
+
+
+@pytest.mark.asyncio
+async def test_send_mail_reuses_cached_session_and_discovery() -> None:
+    """Second send within TTL skips GET session + discovery POST and uses 1 POST."""
+    transport = FakeJmapTransport(
+        [
+            (200, _SESSION_BODY),
+            (200, _DISCOVERY_BODY),
+            (200, _SEND_OK_BODY),
+            (200, _SEND_OK_BODY),
+        ]
+    )
+    sender = _sender(transport)
+    await sender.send_mail("user1@example.com", "Sub 1", "Body 1.")
+    await sender.send_mail("user2@example.com", "Sub 2", "Body 2.")
+    assert [call[0] for call in transport.calls] == ["GET", "POST", "POST", "POST"]
+
+
+@pytest.mark.asyncio
+async def test_send_mail_invalidates_stale_cache_on_error_and_retries() -> None:
+    """When a cached send fails, cache is invalidated and discovery runs fresh once."""
+    transport = FakeJmapTransport(
+        [
+            (200, _SESSION_BODY),
+            (200, _DISCOVERY_BODY),
+            (200, _SEND_OK_BODY),
+            (404, {}),
+            (200, _SESSION_BODY),
+            (200, _DISCOVERY_BODY),
+            (200, _SEND_OK_BODY),
+        ]
+    )
+    sender = _sender(transport)
+    await sender.send_mail("user1@example.com", "Sub 1", "Body 1.")
+    await sender.send_mail("user2@example.com", "Sub 2", "Body 2.")
+    assert [call[0] for call in transport.calls] == [
+        "GET",
+        "POST",
+        "POST",
+        "POST",
+        "GET",
+        "POST",
+        "POST",
+    ]
