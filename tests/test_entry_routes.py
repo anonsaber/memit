@@ -140,7 +140,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
 
     The page is a promo page, not a manual: a complaint headline, a plain
     subheadline, one primary CTA, a positioning paragraph, a problem
-    scene, three benefits, and a one-line reassurance. It renders no
+    scene, two benefits, and a one-line reassurance. It renders no
     build metadata and no code details (no field names, no field count,
     no filenames). API clients (default Accept */*) keep receiving the
     JSON summary, so the deploy verify step and skill clients are
@@ -176,6 +176,12 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "30+ elements" in body
             assert "Found it, but can't remember why." in body
             assert "Why memit" in body
+            assert "Pull it back anytime" not in body
+            assert "随时可以收回" not in body
+            assert "Public by default" not in body
+            assert "写的东西默认公开" not in body
+            assert 'data-i18n="b3_title"' not in body
+            assert 'data-i18n="b3_body"' not in body
             assert "不用学什么，粘进来就行。" in body
             assert "There's nothing to learn. Just paste it in." in body
             assert "How it works" not in body
@@ -199,11 +205,24 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "and where it is are all a mystery" not in body
             assert 'id="fabBtn"' in body
             assert 'class="btn btn-primary fab"' in body
+            assert "updateFab" in body
+            assert 'querySelector("footer.foot")' in body
+            assert 'fab.classList.toggle("show", !entries[0].isIntersecting)' not in body
             assert "background-clip: text" not in body
             assert "font-size: 1.875rem" in body
             assert "/download/skill.zip" in body
             assert "github.com/anonsaber/memit" in body
-            assert "/mcp" in body
+            assert "/mcp" not in body
+            assert "帮我装上 memit 技能" in body
+            assert "细节都在里面" in body
+            assert "Install the memit skill so you can use my memit wiki" in body
+            assert "the details are inside" in body
+            assert "解压后按 SKILL.md 操作" not in body
+            assert "服务地址是" not in body
+            assert "如果需要认证" not in body
+            assert "Ask me for a personal MCP token" not in body
+            assert "unzip it, and follow SKILL.md" not in body
+            assert "The service is at" not in body
             assert "memit-lang" in body
             assert "memit<span>.</span>" in body
             assert "36 fields" not in body

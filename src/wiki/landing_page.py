@@ -9,7 +9,7 @@ landing-page-design skill, Part A first: headline (a complaint in the
 visitor's own voice, not an outcome slogan), subheadline (what and
 who), one primary CTA, a positioning paragraph that states how memit
 differs (built for AI, one page with 30+ elements, linked in every
-direction), problem as a second complaint, three concrete benefits, a
+direction), problem as a second complaint, two concrete benefits, a
 one-line reassurance instead of numbered steps, and a floating CTA
 that appears in the bottom-right corner once the hero CTA has
 scrolled away. Every technical detail (field names, field count,
@@ -199,7 +199,6 @@ footer.foot a:hover { color: var(--color-accent); }
       <div class="benefits">
         <div class="benefit"><h3 data-i18n="b1_title">Find it back</h3><p data-i18n="b1_body">Can't remember the title? Search by the problem.</p></div>
         <div class="benefit"><h3 data-i18n="b2_title">Why it was kept, right on the page</h3><p data-i18n="b2_body">Every page keeps why it was kept, what problem it solved, and where it came from.</p></div>
-        <div class="benefit"><h3 data-i18n="b3_title">Pull it back anytime</h3><p data-i18n="b3_body">Public by default. The author can pull it back anytime.</p></div>
       </div>
       <p class="plain closing" data-i18n="closing_line">There's nothing to learn. Just paste it in.</p>
     </section>
@@ -246,8 +245,6 @@ footer.foot a:hover { color: var(--color-accent); }
       b1_body: "Can't remember the title? Search by the problem.",
       b2_title: "Why it was kept, right on the page",
       b2_body: "Every page keeps why it was kept, what problem it solved, and where it came from.",
-      b3_title: "Pull it back anytime",
-      b3_body: "Public by default. The author can pull it back anytime.",
       closing_line: "There's nothing to learn. Just paste it in.",
       foot_skill: "Skill package",
       foot_health: "Health",
@@ -258,7 +255,7 @@ footer.foot a:hover { color: var(--color-accent); }
       modal_close: "Close",
       copied: "Copied",
       toggle_label: "中文",
-      prompt: "Install the memit skill so you can work with my memit wiki. Download __ORIGIN__/download/skill.zip, unzip it, and follow SKILL.md. The service is at __ORIGIN__. The MCP endpoint is __ORIGIN__/mcp. Ask me for a personal MCP token if the deployment requires auth."
+      prompt: "Install the memit skill so you can use my memit wiki. The package is here: __ORIGIN__/download/skill.zip — the details are inside."
     },
     zh: {
       title: "memit · 跑在 Cloudflare 上的个人 wiki",
@@ -274,8 +271,6 @@ footer.foot a:hover { color: var(--color-accent); }
       b1_body: "标题想不起来也没关系，按当时遇到的问题搜就行。",
       b2_title: "为什么留它，写在上面",
       b2_body: "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
-      b3_title: "随时可以收回",
-      b3_body: "写的东西默认公开，作者随时可以收回。",
       closing_line: "不用学什么，粘进来就行。",
       foot_skill: "技能包",
       foot_health: "健康检查",
@@ -286,7 +281,7 @@ footer.foot a:hover { color: var(--color-accent); }
       modal_close: "关闭",
       copied: "已复制",
       toggle_label: "EN",
-      prompt: "帮我安装 memit 技能，让你能用我的 memit wiki。下载 __ORIGIN__/download/skill.zip，解压后按 SKILL.md 操作。服务地址是 __ORIGIN__，MCP 端点是 __ORIGIN__/mcp。如果需要认证，找我要一个个人 MCP token。"
+      prompt: "帮我装上 memit 技能，这样你就能用我的 memit wiki 了。技能包在这里：__ORIGIN__/download/skill.zip，细节都在里面。"
     }
   };
   var ZH_TIMEZONES = ["Asia/Shanghai", "Asia/Taipei", "Asia/Hong_Kong", "Asia/Macau", "Asia/Singapore"];
@@ -389,10 +384,21 @@ footer.foot a:hover { color: var(--color-accent); }
     var reveals = document.querySelectorAll(".reveal");
     for (var r = 0; r < reveals.length; r++) revealObserver.observe(reveals[r]);
     var fab = document.getElementById("fabBtn");
+    var heroVisible = true;
+    var footerVisible = false;
+    function updateFab() {
+      fab.classList.toggle("show", !heroVisible && !footerVisible);
+    }
     var fabObserver = new IntersectionObserver(function (entries) {
-      fab.classList.toggle("show", !entries[0].isIntersecting);
+      heroVisible = entries[0].isIntersecting;
+      updateFab();
     });
     fabObserver.observe(document.getElementById("installBtn"));
+    var footObserver = new IntersectionObserver(function (entries) {
+      footerVisible = entries[0].isIntersecting;
+      updateFab();
+    });
+    footObserver.observe(document.querySelector("footer.foot"));
   } else {
     var fallbackReveals = document.querySelectorAll(".reveal");
     for (var f = 0; f < fallbackReveals.length; f++) fallbackReveals[f].classList.add("in");
