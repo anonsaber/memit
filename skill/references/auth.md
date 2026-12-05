@@ -103,9 +103,6 @@ page; delete, lock, and unlock stay admin-only.
   required): give the new owner's email. The previous owner loses read
   and modify access unless named as a reader; the readers rule is left
   untouched.
-- Pages created before owner rules existed keep their original creator
-  as owner (first revision's actor); the rule is created for them on the
-  next update.
 
 ## Visibility changes need their own check
 

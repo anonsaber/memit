@@ -26,6 +26,7 @@ from wiki.auth import (
     deserialize_rule,
     evaluate_access,
     evaluate_visibility_management,
+    find_page_owner_actor_ids,
     get_current_security_state,
     is_admin_principal,
     normalize_email,
@@ -67,7 +68,6 @@ from wiki.submission import (
     lock_wiki_page,
     page_access_context,
     read_wiki_page,
-    resolve_page_owner_actor_ids,
     submit_wiki_version,
     unlock_wiki_page,
 )
@@ -410,7 +410,7 @@ def build_wiki_tools(
         if state is None:
             raise ToolError(f"Unknown page: {page_id!r}.")
         rules = await storage.list_access_rules()
-        owners = await resolve_page_owner_actor_ids(storage, rules, page_id)
+        owners = find_page_owner_actor_ids(rules, page_id)
         decision = evaluate_visibility_management(
             rules, sec.principal, page_access_context(state), sec.source_ip, owners
         )

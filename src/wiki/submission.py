@@ -131,24 +131,6 @@ def page_access_context(state: StoredPageState) -> PageAccessContext:
     return _context_from_state(state)
 
 
-async def resolve_page_owner_actor_ids(
-    storage: WikiStorage,
-    rules: Sequence[AccessRule],
-    page_id: str,
-) -> frozenset[str]:
-    """Return the actor ids owning a page: its author rule, else its creator.
-
-    Pages created before owner rules existed fall back to the first revision's
-    actor, so legacy pages keep their original creator as owner.
-    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
-    """
-    owners = find_page_owner_actor_ids(rules, page_id)
-    if owners:
-        return owners
-    creator = await storage.get_page_creator(page_id)
-    return frozenset({creator}) if creator is not None else frozenset()
-
-
 async def _ensure_author_access_rule(
     storage: WikiStorage,
     rules: Sequence[AccessRule],
@@ -457,14 +439,7 @@ async def submit_wiki_version(
                 None,
             )
 
-        # Resolve the owner before the modify check: legacy pages created before
-        # owner rules existed gain one for their creator, so the creator keeps
-        # modify access on their own page.
-        owner_actor_ids = await resolve_page_owner_actor_ids(storage, rules, page_id)
-        created_rule = await _ensure_author_access_rule(storage, rules, page_id, owner_actor_ids)
-        if created_rule is not None:
-            rules = (*rules, created_rule)
-
+        owner_actor_ids = find_page_owner_actor_ids(rules, page_id)
         existing_ctx = _context_from_state(existing)
         modify_decision = evaluate_access(rules, principal, Action.MODIFY, existing_ctx, source_ip)
         if not modify_decision.allowed:

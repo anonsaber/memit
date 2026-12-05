@@ -130,20 +130,6 @@ class SqliteWikiStorage:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    async def get_page_creator(self, page_id: str) -> str | None:
-        """Return the actor_id of a page's first revision (its creator), if any."""
-        row = self._conn.execute(
-            """
-            SELECT actor_id FROM page_revisions
-            WHERE page_id = ?
-            ORDER BY revision ASC LIMIT 1
-            """,
-            (page_id,),
-        ).fetchone()
-        if row is None:
-            return None
-        return str(row["actor_id"])
-
     async def save_version(
         self,
         page: dict[str, Any],

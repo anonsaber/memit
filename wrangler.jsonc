@@ -12,7 +12,8 @@
   },
   "vars": {
     "LLM_BASE_URL": "https://gomodel.motofans.club/v1",
-    "LLM_MODEL": "free-power"
+    "LLM_MODEL": "free-power",
+    "ALLOW_SELF_REGISTRATION": "true"
   },
   "d1_databases": [
     {

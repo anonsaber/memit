@@ -363,50 +363,6 @@ async def test_admin_transfers_ownership() -> None:
 
 
 @pytest.mark.asyncio
-async def test_legacy_page_keeps_creator_as_owner() -> None:
-    """A page saved before owner rules existed gains one for its creator on first update."""
-    app, storage, _user_store = _make_app_with_reviewer()
-    async with app.router.lifespan_context(app):
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            _admin_id, _admin_tok = await _register_and_token(client, "admin@example.com")
-            alice_id, alice_tok = await _register_and_token(client, "alice@example.com")
-            bob_id, bob_tok = await _register_and_token(client, "bob@example.com")
-
-            # Bypass the submit pipeline: no author rule is created.
-            page = _page_for(alice_id, "page-legacy")
-            await storage.save_version(
-                page=page,
-                base_revision=None,
-                read_restricted=False,
-                newly_retired_block_ids=frozenset(),
-                saved_at="2026-12-05T10:00:00Z",
-            )
-            rules = await storage.list_access_rules()
-            assert not any(r.rule_id == "author-access-page-legacy" for r in rules)
-
-            alice_update = await _submit(
-                client,
-                _page_for(alice_id, "page-legacy", revision=2),
-                alice_tok,
-                base_revision=1,
-            )
-            assert alice_update["ok"] is True, alice_update
-            rules = await storage.list_access_rules()
-            author_rule = next(r for r in rules if r.rule_id == "author-access-page-legacy")
-            assert author_rule.actor_ids == frozenset({alice_id})
-
-            bob_update = await _submit(
-                client,
-                _page_for(bob_id, "page-legacy", revision=3),
-                bob_tok,
-                base_revision=2,
-            )
-            assert bob_update["ok"] is False
-            assert bob_update["status"] == "forbidden"
-
-
-@pytest.mark.asyncio
 async def test_registration_toggle_blocks_local_register_and_oidc_provisioning() -> None:
     """ALLOW_SELF_REGISTRATION=false blocks local register and OIDC auto-provisioning alike."""
     app, _storage, _user_store = _make_app_with_reviewer(allow_self_registration=False)
