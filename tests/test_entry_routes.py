@@ -138,11 +138,13 @@ async def test_health_and_mcp_discovery() -> None:
 async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() -> None:
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 
-    The page itself is a memit record: the product name as the title,
-    one definition line, flat field rows, and a fragment included from
-    another page. It renders no build metadata. API clients (default
-    Accept */*) keep receiving the JSON summary, so the deploy verify
-    step and skill clients are unaffected.
+    The page is a promo page, not a manual: an outcome headline, a plain
+    subheadline, one primary CTA, the example page shown as the product,
+    a problem scene, three benefits, three plain steps, and a tagline
+    reveal. It renders no build metadata and no code details (no field
+    names, no field count, no filenames). API clients (default Accept
+    */*) keep receiving the JSON summary, so the deploy verify step and
+    skill clients are unaffected.
     """
     app = create_asgi_app()
     async with app.router.lifespan_context(app):
@@ -157,27 +159,37 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert html_resp.headers["x-memit-api-version"] == API_VERSION
             body = html_resp.text
             assert "memit" in body
-            assert "36" in body
+            assert "Find it back, months later." in body
+            assert "几个月后，还找得回来" in body
+            assert "Connect memit to your AI" in body
+            assert "把 memit 接进你的 AI" in body
+            assert "One memit page looks like this." in body
+            assert "The thing is still there. The context is gone." in body
+            assert "Why memit" in body
+            assert "What you paste in is still findable, months later." in body
+            assert "粘进来的东西，几个月后还找得回来。" in body
+            assert "How it works" in body
             assert "/download/skill.zip" in body
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" in body
             assert "memit-lang" in body
             assert "memit<span>.</span>" in body
-            assert "A personal wiki for things you paste in and forget about" in body
-            assert "给随手粘进来的东西用的个人 wiki" in body
-            assert 'data-i18n="hero_title"' not in body
             assert "Context is lost" in body
-            assert "PAIN_POINTS.md" in body
-            assert "FIRST_PRINCIPLES.md" in body
-            assert "Included from another page" in body
-            assert "引自另一页" in body
-            assert "How it works" not in body
+            assert "36 fields" not in body
+            assert "36 个字段" not in body
+            assert "PAIN_POINTS.md" not in body
+            assert "FIRST_PRINCIPLES.md" not in body
+            assert "Included from another page" not in body
+            assert "引自另一页" not in body
+            assert 'class="field-label"' not in body
+            assert 'data-i18n="hero_title"' not in body
+            assert 'data-i18n="hero_def"' not in body
             assert "One page looks like this" not in body
             assert BUILD_INFO["commit_short"] not in body
             assert "Copy MCP URL" in body
-            # One primary CTA in the opening section: hero Install and modal
-            # Copy are the only two btn-primary usages on the page.
-            assert body.count('class="btn btn-primary"') == 2
+            # The hero CTA, the final CTA, and the modal Copy are the only
+            # three btn-primary usages on the page.
+            assert body.count('class="btn btn-primary"') == 3
 
             json_resp = await client.get("/")
             assert json_resp.status_code == 200

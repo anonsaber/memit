@@ -3,21 +3,20 @@
 # [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
 # [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
 
-The page is one HTML document with inline CSS and JS: no external
-requests, no web fonts, no analytics. It is bilingual (Chinese/English,
-frontend only) and picks its language from the browser language first,
-then the browser timezone, falling back to English.
-
-The page itself is a memit record. It opens with the product name as
-the title at monumental scale, then one definition line in plain words,
-then its fields as flat rows divided by hairlines: summary, sources,
-steps. It includes a fragment from another page (pain point 2 from
-PAIN_POINTS.md, quoted verbatim in both languages) to show how
-inclusion works. There is no hero banner, no feature grid, no card
-nesting, and no build metadata on the page: the field count is the only
-live value, and the build info stays available from GET / as JSON. No
-copy on this page is invented: every claim traces to the contract, the
-pain list, or the skill docs.
+This is a promo page, not a manual. It assumes the visitor knows
+nothing about memit, wikis, or MCP. Structure follows the
+landing-page-design skill, Part A first: headline (outcome), subheadline
+(what and who), one primary CTA, the example page shown as the product,
+problem as a scene, three outcome-driven benefits, three plain steps,
+a tagline reveal, and a final CTA identical to the top. Every technical
+detail (field names, field count, stack, endpoints) lives behind the
+install button or in the footer, the way Apple and Google defer specs
+to a deeper page. Copy follows stop-slop-zh: plain sentences, concrete,
+no slogans, nothing invented. The page is one HTML document with inline
+CSS and JS: no external requests, no web fonts, no analytics. It is
+bilingual (Chinese/English, frontend only) and picks its language from
+the browser language first, then the browser timezone, falling back to
+English.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="memit · a personal wiki on Cloudflare for things you paste in and forget. Every page is one flat record, so you can find it back months later and still know why it's there.">
+<meta name="description" content="Paste something in and memit keeps it. Months later, search by the problem you had and find it, still knowing why you kept it.">
 <title>memit · personal wiki on Cloudflare</title>
 <style>
 :root {
@@ -41,6 +40,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
   --color-border: var(--line); --color-accent: var(--accent-600);
   --color-accent-hover: var(--accent-700); --color-accent-soft: var(--accent-soft);
   --color-on-accent: #ffffff;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -62,9 +62,11 @@ body {
 a { color: var(--color-accent); }
 .wrap { max-width: 56rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
 header.top {
-  display: flex; align-items: center; justify-content: flex-end;
-  padding: 1.25rem 0; border-bottom: 1px solid var(--color-border);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 1rem 0; border-bottom: 1px solid var(--color-border);
 }
+.wordmark { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+.wordmark span { color: var(--color-accent); }
 .lang-toggle {
   font: inherit; font-size: 0.875rem; cursor: pointer;
   background: var(--color-surface); color: var(--color-text);
@@ -72,67 +74,74 @@ header.top {
   padding: 0.375rem 0.875rem;
 }
 .lang-toggle:hover { border-color: var(--color-accent); }
-.hero { padding: 2.5rem 0 0; }
+.hero { padding-top: 3rem; }
 .hero h1 {
-  margin: 0; font-size: clamp(3rem, 10vw, 6.5rem); line-height: 1;
-  letter-spacing: -0.03em; text-wrap: balance;
+  margin: 0; max-width: 42.5rem; font-size: 3.75rem; line-height: 1;
+  font-weight: 600; letter-spacing: -0.02em; text-wrap: balance;
+  background: linear-gradient(90deg, #000000, #666666);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-.hero h1 span { color: var(--color-accent); }
-.hero .def { margin: 1rem 0 0; font-size: 1.5rem; line-height: 1.4; text-wrap: pretty; }
-.field-label {
-  display: flex; gap: 0.5rem; align-items: baseline;
-  font-size: 0.875rem; color: var(--color-muted); margin: 0 0 0.5rem;
+@media (prefers-color-scheme: dark) {
+  .hero h1 { background: linear-gradient(90deg, #ffffff, #9b9b9b); -webkit-background-clip: text; background-clip: text; }
 }
-.field-label code {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color: var(--color-accent);
+.hero .sub {
+  margin: 1.5rem 0 0; max-width: 42.5rem; font-size: 1.125rem; line-height: 1.6;
+  color: var(--color-text); text-wrap: pretty;
 }
-.hero .field-label { margin-top: 1.75rem; }
-.hero .lede { margin: 0; font-size: 1rem; color: var(--color-muted); text-wrap: pretty; max-width: 38rem; }
-.cta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
 .btn {
   display: inline-flex; align-items: center; gap: 0.5rem;
-  font: inherit; font-size: 1rem; cursor: pointer; text-decoration: none;
-  border-radius: 0.625rem; padding: 0.625rem 1.125rem; border: 1px solid transparent;
+  font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer; text-decoration: none;
+  border-radius: 0.625rem; padding: 0.5rem 0.75rem; border: 1px solid transparent;
 }
-.btn-primary { background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; }
+.btn-primary { background: var(--color-accent); color: var(--color-on-accent); }
 .btn-primary:hover { background: var(--color-accent-hover); }
+.btn-primary:active { transform: scale(0.98); }
+.btn-primary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .btn-ghost {
   background: var(--color-surface); color: var(--color-text);
   border-color: var(--color-border);
 }
 .btn-ghost:hover { border-color: var(--color-accent); }
-.record { margin-top: 2.5rem; }
-.record .field { padding: 1.5rem 0; border-top: 1px solid var(--color-border); }
-.record .field p { margin: 0; max-width: 38rem; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem; }
+.btn-ghost:active { transform: scale(0.98); }
+.btn-ghost:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.hero-visual { margin-top: 2rem; }
+.hero-caption { margin: 0 0 0.75rem; font-size: 0.875rem; line-height: 1.4; color: var(--color-muted); }
+.page-mock {
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: 0.75rem; padding: 1.5rem;
+}
+.pm-title { margin: 0; font-size: 1.25rem; line-height: 1.4; font-weight: 600; }
+.pm-summary { margin: 0.75rem 0 0; font-size: 1rem; line-height: 1.6; }
+.pm-tags { margin: 1rem 0 0; font-size: 0.875rem; line-height: 1.4; color: var(--color-muted); }
+section.block { margin-top: 4rem; }
+section.block h2 {
+  margin: 0 0 1rem; max-width: 42.5rem; font-size: 2.25rem; line-height: 1.1;
+  font-weight: 600; letter-spacing: -0.01em; text-wrap: balance;
+}
+.plain { margin: 0 0 1rem; max-width: 38rem; font-size: 1rem; line-height: 1.6; }
+.plain:last-child { margin-bottom: 0; }
+.benefits { display: grid; gap: 1.5rem; }
+.benefit h3 { margin: 0 0 0.25rem; font-size: 1.25rem; line-height: 1.4; font-weight: 600; }
+.benefit p { margin: 0; font-size: 1rem; line-height: 1.6; color: var(--color-muted); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .steps li { display: flex; gap: 1rem; }
 .steps .num {
   flex: none; font-size: 1rem; color: var(--color-muted);
   font-variant-numeric: tabular-nums;
 }
-.steps h3 { margin: 0 0 0.25rem; font-size: 1rem; line-height: 1.3; }
-.steps p { margin: 0; color: var(--color-muted); font-size: 1rem; }
-section.block { padding-top: 2.5rem; }
-section.block h2 {
-  margin: 0 0 1.25rem; font-size: 1.5rem; line-height: 1.3; letter-spacing: -0.01em;
+.steps h3 { margin: 0 0 0.25rem; font-size: 1rem; line-height: 1.5; font-weight: 600; }
+.steps p { margin: 0; color: var(--color-muted); font-size: 1rem; line-height: 1.6; }
+.tagline { margin-top: 4rem; }
+.tagline-line {
+  margin: 0; max-width: 42.5rem; font-size: 2.25rem; line-height: 1.1;
+  font-weight: 600; letter-spacing: -0.01em; text-wrap: balance;
 }
-.fragment {
-  border-left: 3px solid var(--color-accent);
-  padding: 0.25rem 0 0.25rem 1.25rem;
-}
-.fragment .frag-name { margin: 0 0 0.5rem; font-weight: 700; font-size: 1rem; }
-.fragment p { margin: 0 0 0.75rem; max-width: 38rem; }
-.fragment p:last-child { margin-bottom: 0; }
-.fragment .frag-meta { font-size: 0.875rem; color: var(--color-muted); }
-.fragment .frag-meta code {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color: var(--color-accent);
-}
-.ex-note { margin: 1rem 0 0; font-size: 0.875rem; color: var(--color-muted); }
-.plain { margin: 0; max-width: 38rem; }
+.tagline .w { opacity: 0.3; transition: opacity 0.6s var(--ease-out); }
+.tagline.in .w { opacity: 1; }
+.final-cta { margin-top: 4rem; }
 footer.foot {
-  margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border);
+  margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border);
   color: var(--color-muted); font-size: 0.875rem;
   display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem;
 }
@@ -143,6 +152,8 @@ footer.foot a:hover { color: var(--color-accent); }
   background: none; border: 0; padding: 0; cursor: pointer;
 }
 .foot-btn:hover { color: var(--color-accent); }
+.reveal { opacity: 0; transform: translateY(0.75rem); transition: opacity 0.6s var(--ease-out), transform 0.6s var(--ease-out); }
+.reveal.in { opacity: 1; transform: translateY(0); }
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45);
   display: none; align-items: flex-start; justify-content: center; padding: 4rem 1rem 1rem;
@@ -153,7 +164,7 @@ footer.foot a:hover { color: var(--color-accent); }
   border: 1px solid var(--color-border); border-radius: 0.875rem; padding: 1.5rem;
   box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.25);
 }
-.modal h2 { margin: 0 0 0.5rem; font-size: 1.25rem; line-height: 1.3; }
+.modal h2 { margin: 0 0 0.5rem; font-size: 1.25rem; line-height: 1.4; font-weight: 600; }
 .modal p { margin: 0 0 1rem; color: var(--color-muted); font-size: 1rem; }
 .modal textarea {
   width: 100%; min-height: 8rem; resize: vertical;
@@ -166,61 +177,78 @@ footer.foot a:hover { color: var(--color-accent); }
   position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%);
   background: var(--color-text); color: var(--color-bg);
   border-radius: 999px; padding: 0.5rem 1rem; font-size: 0.875rem;
-  opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s var(--ease-out);
 }
 .toast.show { opacity: 1; }
 @media (max-width: 40rem) {
   .hero { padding-top: 2rem; }
+  .hero h1 { font-size: 3rem; }
+  section.block h2 { font-size: 1.875rem; line-height: 1.2; }
+  .tagline-line { font-size: 1.875rem; line-height: 1.2; }
+  .page-mock { padding: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast { transition: none; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .tagline .w { opacity: 1; transition: none; }
 }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
+    <div class="wordmark">memit<span>.</span></div>
     <button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language / 切换语言">中文</button>
   </header>
 
   <main>
     <div class="hero">
-      <h1>memit<span>.</span></h1>
-      <p class="def" data-i18n="hero_def">A personal wiki for things you paste in and forget about.</p>
-      <div class="field-label"><span data-i18n="ex_summary_label">Summary</span> <code>summary</code></div>
-      <p class="lede" data-i18n="hero_lede">Paste something in and the AI files it into one flat record: title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.</p>
+      <h1 data-i18n="hero_headline">Find it back, months later.</h1>
+      <p class="sub" data-i18n="hero_sub">Paste something in and memit keeps it. Months later, search by the problem you had and find it, still knowing why you kept it.</p>
       <div class="cta-row">
-        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_install">Install the skill</button>
+        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
+      </div>
+      <div class="hero-visual">
+        <p class="hero-caption" data-i18n="hero_caption">One memit page looks like this.</p>
+        <div class="page-mock">
+          <p class="pm-title" data-i18n="ex_title">Context is lost</p>
+          <p class="pm-summary" data-i18n="ex_summary">Months later the author forgets what was pasted, why, what problem it solved, or where to find it.</p>
+          <p class="pm-tags"><span data-i18n="ex_tags_label">Tags:</span> <span data-i18n="ex_tags">context loss</span></p>
+        </div>
       </div>
     </div>
 
-    <section class="record">
-      <div class="field">
-        <div class="field-label"><span data-i18n="ex_sources_label">Sources</span> <code>sources</code></div>
-        <p data-i18n="rec_sources">FIRST_PRINCIPLES.md · PAIN_POINTS.md</p>
-      </div>
-      <div class="field">
-        <div class="field-label"><span data-i18n="steps_label">Steps</span> <code>steps</code></div>
-        <ol class="steps">
-          <li><span class="num">1</span><div><h3 data-i18n="s1_title">Connect</h3><p data-i18n="s1_body">Give your AI the MCP endpoint and a personal token.</p></div></li>
-          <li><span class="num">2</span><div><h3 data-i18n="s2_title">Paste it in</h3><p data-i18n="s2_body">Text, links, code. The AI fills in the card. You don't fill in every field by hand.</p></div></li>
-          <li><span class="num">3</span><div><h3 data-i18n="s3_title">Find it back</h3><p data-i18n="s3_body">Search by the problem you had, not the title you gave it.</p></div></li>
-        </ol>
+    <section class="block reveal">
+      <h2 data-i18n="prob_h2">The thing is still there. The context is gone.</h2>
+      <p class="plain" data-i18n="prob_scene">You copy something useful and paste it into your notes. Months later you open it and can't remember what it is, why you kept it, or even where it is.</p>
+      <p class="plain" data-i18n="prob_turn">That's what memit is for.</p>
+    </section>
+
+    <section class="block reveal">
+      <h2 data-i18n="ben_h2">Why memit</h2>
+      <div class="benefits">
+        <div class="benefit"><h3 data-i18n="b1_title">Find it back</h3><p data-i18n="b1_body">Search by the problem you had, not the title you gave it.</p></div>
+        <div class="benefit"><h3 data-i18n="b2_title">Still know why</h3><p data-i18n="b2_body">Every page keeps why you kept it, what problem it solved, and where it came from.</p></div>
+        <div class="benefit"><h3 data-i18n="b3_title">It's yours</h3><p data-i18n="b3_body">Public by default. If you wrote it, you can pull it back anytime.</p></div>
       </div>
     </section>
 
-    <section class="block">
-      <h2 data-i18n="frag_title">Included from another page</h2>
-      <div class="fragment">
-        <p class="frag-name" data-i18n="ex_title">Context is lost</p>
-        <p data-i18n="ex_summary">Months later the author forgets what was pasted, why, what problem it solved, or where to find it.</p>
-        <p class="frag-meta"><span data-i18n="ex_tags_label">Tags</span> <code>tags</code> <span data-i18n="ex_tags">context-loss</span> · <span data-i18n="ex_sources_label">Sources</span> <code>sources</code> <span data-i18n="ex_sources">PAIN_POINTS.md · item 2</span></p>
-      </div>
-      <p class="ex-note" data-i18n="ex_note">A page has __FIELD_COUNT__ fields; this shows a few.</p>
+    <section class="block reveal">
+      <h2 data-i18n="steps_h2">How it works</h2>
+      <ol class="steps">
+        <li><span class="num">1</span><div><h3 data-i18n="s1_title">Connect</h3><p data-i18n="s1_body">Connect memit to your AI.</p></div></li>
+        <li><span class="num">2</span><div><h3 data-i18n="s2_title">Paste it in</h3><p data-i18n="s2_body">Text, links, code. Just paste it in. The AI fills in the card, so you don't fill in every field by hand.</p></div></li>
+        <li><span class="num">3</span><div><h3 data-i18n="s3_title">Find it back</h3><p data-i18n="s3_body">Months later, search by the problem and find it.</p></div></li>
+      </ol>
     </section>
 
-    <section class="block">
-      <p class="plain" data-i18n="after_note">Three ways back: exact words, near meanings, or following tags and citations. Pages are public by default. If you wrote it, you can pull it back anytime: private to you, or shared with named readers.</p>
+    <section class="tagline" id="tagline">
+      <p class="tagline-line" data-tagline="tagline_l1">What you paste in is still findable, months later.</p>
+      <p class="tagline-line" data-tagline="tagline_l2">And when you open it, you still know why it's there.</p>
+    </section>
+
+    <section class="final-cta reveal">
+      <button class="btn btn-primary" id="installBtn2" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
     </section>
   </main>
 
@@ -230,13 +258,12 @@ footer.foot a:hover { color: var(--color-accent); }
     <a href="/mcp" data-i18n="foot_mcp">MCP endpoint</a>
     <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>
     <button class="foot-btn" id="copyMcpBtn" type="button" data-i18n="cta_copy_mcp">Copy MCP URL</button>
-    <span data-i18n="foot_note">Runs on Cloudflare Workers · D1 · R2 · Vectorize</span>
   </footer>
 </div>
 
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <h2 id="modalTitle" data-i18n="modal_title">Install the skill</h2>
+    <h2 id="modalTitle" data-i18n="modal_title">Connect memit to your AI</h2>
     <p data-i18n="modal_body">Copy the text below to your AI and it will know how to connect to this memit.</p>
     <textarea id="installPrompt" readonly></textarea>
     <div class="cta-row">
@@ -253,33 +280,38 @@ footer.foot a:hover { color: var(--color-accent); }
   var I18N = {
     en: {
       title: "memit · personal wiki on Cloudflare",
-      hero_def: "A personal wiki for things you paste in and forget about.",
-      hero_lede: "Paste something in and the AI files it into one flat record: title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.",
-      cta_install: "Install the skill",
+      hero_headline: "Find it back, months later.",
+      hero_sub: "Paste something in and memit keeps it. Months later, search by the problem you had and find it, still knowing why you kept it.",
+      cta_connect: "Connect memit to your AI",
       cta_copy_mcp: "Copy MCP URL",
-      ex_summary_label: "Summary",
+      hero_caption: "One memit page looks like this.",
       ex_title: "Context is lost",
       ex_summary: "Months later the author forgets what was pasted, why, what problem it solved, or where to find it.",
-      ex_tags_label: "Tags",
-      ex_tags: "context-loss",
-      ex_sources_label: "Sources",
-      ex_sources: "PAIN_POINTS.md · item 2",
-      rec_sources: "FIRST_PRINCIPLES.md · PAIN_POINTS.md",
-      steps_label: "Steps",
+      ex_tags_label: "Tags:",
+      ex_tags: "context loss",
+      prob_h2: "The thing is still there. The context is gone.",
+      prob_scene: "You copy something useful and paste it into your notes. Months later you open it and can't remember what it is, why you kept it, or even where it is.",
+      prob_turn: "That's what memit is for.",
+      ben_h2: "Why memit",
+      b1_title: "Find it back",
+      b1_body: "Search by the problem you had, not the title you gave it.",
+      b2_title: "Still know why",
+      b2_body: "Every page keeps why you kept it, what problem it solved, and where it came from.",
+      b3_title: "It's yours",
+      b3_body: "Public by default. If you wrote it, you can pull it back anytime.",
+      steps_h2: "How it works",
       s1_title: "Connect",
-      s1_body: "Give your AI the MCP endpoint and a personal token.",
+      s1_body: "Connect memit to your AI.",
       s2_title: "Paste it in",
-      s2_body: "Text, links, code. The AI fills in the card. You don't fill in every field by hand.",
+      s2_body: "Text, links, code. Just paste it in. The AI fills in the card, so you don't fill in every field by hand.",
       s3_title: "Find it back",
-      s3_body: "Search by the problem you had, not the title you gave it.",
-      frag_title: "Included from another page",
-      ex_note: "A page has __FIELD_COUNT__ fields; this shows a few.",
-      after_note: "Three ways back: exact words, near meanings, or following tags and citations. Pages are public by default. If you wrote it, you can pull it back anytime: private to you, or shared with named readers.",
+      s3_body: "Months later, search by the problem and find it.",
+      tagline_l1: "What you paste in is still findable, months later.",
+      tagline_l2: "And when you open it, you still know why it's there.",
       foot_skill: "Skill package",
       foot_health: "Health",
       foot_mcp: "MCP endpoint",
-      foot_note: "Runs on Cloudflare Workers · D1 · R2 · Vectorize",
-      modal_title: "Install the skill",
+      modal_title: "Connect memit to your AI",
       modal_body: "Copy the text below to your AI and it will know how to connect to this memit.",
       modal_copy: "Copy",
       modal_download: "Download skill.zip",
@@ -290,33 +322,38 @@ footer.foot a:hover { color: var(--color-accent); }
     },
     zh: {
       title: "memit · 跑在 Cloudflare 上的个人 wiki",
-      hero_def: "给随手粘进来的东西用的个人 wiki。",
-      hero_lede: "东西粘进来，AI 帮你填好一张平表：标题、摘要、为什么留它、解决了什么问题、从哪儿来的。几个月后再翻出来，还知道它为什么在那儿。没有来源的说法，填不进表里。",
-      cta_install: "安装技能",
+      hero_headline: "几个月后，还找得回来",
+      hero_sub: "把东西粘进来，memit 帮你存好。几个月后按你当时遇到的问题搜，找得到，还知道当初为什么留它。",
+      cta_connect: "把 memit 接进你的 AI",
       cta_copy_mcp: "复制 MCP 地址",
-      ex_summary_label: "摘要",
+      hero_caption: "一页 memit 长这样。",
       ex_title: "记录失去上下文",
       ex_summary: "几个月后忘了粘贴的内容是什么、为什么记录、解决什么问题，甚至找不到这篇记录。",
-      ex_tags_label: "标签",
+      ex_tags_label: "标签：",
       ex_tags: "上下文丢失",
-      ex_sources_label: "来源",
-      ex_sources: "PAIN_POINTS.md · 第 2 条",
-      rec_sources: "FIRST_PRINCIPLES.md · PAIN_POINTS.md",
-      steps_label: "步骤",
+      prob_h2: "东西还在，上下文没了",
+      prob_scene: "复制了一段有用的东西，贴进笔记里。几个月后翻出来，却想不起来它是什么、为什么留它，甚至找不到它在哪儿。",
+      prob_turn: "这就是 memit 要解决的事。",
+      ben_h2: "为什么用 memit",
+      b1_title: "找得回来",
+      b1_body: "不用记得标题，按你当时遇到的问题搜就行。",
+      b2_title: "还知道为什么",
+      b2_body: "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
+      b3_title: "东西是你的",
+      b3_body: "写的东西默认公开，是你写的，你随时可以收回。",
+      steps_h2: "怎么用",
       s1_title: "接进来",
-      s1_body: "把 MCP 地址和你的个人 token 交给你的 AI。",
+      s1_body: "把 memit 连上你的 AI。",
       s2_title: "粘进来",
-      s2_body: "文字、链接、代码片段都行。AI 填表，你不用一个个字段自己填。",
+      s2_body: "文字、链接、代码，随手粘进来就行。AI 帮你填好，你不用自己一个个填。",
       s3_title: "找回来",
-      s3_body: "按你当时遇到的问题搜，不用记得标题起的是什么。",
-      frag_title: "引自另一页",
-      ex_note: "一页有 __FIELD_COUNT__ 个字段，这里只列了几个。",
-      after_note: "找回来有三种办法：按词查、按意思查、顺着标签和引用找。写的东西默认公开，是你写的，你随时可以收回，只给自己看，或者点名给几个人看。",
+      s3_body: "几个月后按问题搜，找得到。",
+      tagline_l1: "粘进来的东西，几个月后还找得回来。",
+      tagline_l2: "翻出来的时候，还知道它为什么在那儿。",
       foot_skill: "技能包",
       foot_health: "健康检查",
       foot_mcp: "MCP 端点",
-      foot_note: "运行于 Cloudflare Workers · D1 · R2 · Vectorize",
-      modal_title: "安装技能",
+      modal_title: "把 memit 接进你的 AI",
       modal_body: "把下面这段话复制给你的 AI，它就知道怎么连上这个 memit。",
       modal_copy: "复制",
       modal_download: "下载 skill.zip",
@@ -344,6 +381,36 @@ footer.foot a:hover { color: var(--color-accent); }
     return "en";
   }
 
+  function splitUnits(text) {
+    if (lang === "zh") return text.split("");
+    return text.split(" ");
+  }
+
+  function buildTagline() {
+    var tagline = document.getElementById("tagline");
+    var alreadyIn = tagline.classList.contains("in");
+    var lines = tagline.querySelectorAll("[data-tagline]");
+    for (var i = 0; i < lines.length; i++) {
+      var key = lines[i].getAttribute("data-tagline");
+      var units = splitUnits(I18N[lang][key]);
+      lines[i].textContent = "";
+      for (var j = 0; j < units.length; j++) {
+        var span = document.createElement("span");
+        span.className = "w";
+        span.textContent = units[j];
+        if (alreadyIn) {
+          span.style.transition = "none";
+        } else {
+          span.style.transitionDelay = (j * 60) + "ms";
+        }
+        lines[i].appendChild(span);
+        if (lang !== "zh" && j < units.length - 1) {
+          lines[i].appendChild(document.createTextNode(" "));
+        }
+      }
+    }
+  }
+
   function applyLang(next) {
     lang = next;
     var dict = I18N[lang];
@@ -354,6 +421,7 @@ footer.foot a:hover { color: var(--color-accent); }
       var key = nodes[i].getAttribute("data-i18n");
       if (dict[key] !== undefined) nodes[i].textContent = dict[key];
     }
+    buildTagline();
     document.getElementById("langToggle").textContent = dict.toggle_label;
     document.getElementById("installPrompt").value = dict.prompt.replace(/__ORIGIN__/g, origin);
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
@@ -403,6 +471,7 @@ footer.foot a:hover { color: var(--color-accent); }
     applyLang(lang === "zh" ? "en" : "zh");
   });
   document.getElementById("installBtn").addEventListener("click", openModal);
+  document.getElementById("installBtn2").addEventListener("click", openModal);
   document.getElementById("closeModalBtn").addEventListener("click", closeModal);
   backdrop.addEventListener("click", function (e) { if (e.target === backdrop) closeModal(); });
   document.addEventListener("keydown", function (e) {
@@ -416,6 +485,32 @@ footer.foot a:hover { color: var(--color-accent); }
     copyText(origin + "/mcp", function () { showToast(I18N[lang].copied); });
   });
 
+  if ("IntersectionObserver" in window) {
+    var revealObserver = new IntersectionObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].isIntersecting) {
+          entries[i].target.classList.add("in");
+          revealObserver.unobserve(entries[i].target);
+        }
+      }
+    }, { threshold: 0.15 });
+    var reveals = document.querySelectorAll(".reveal");
+    for (var r = 0; r < reveals.length; r++) revealObserver.observe(reveals[r]);
+    var taglineObserver = new IntersectionObserver(function (entries) {
+      for (var t = 0; t < entries.length; t++) {
+        if (entries[t].isIntersecting) {
+          entries[t].target.classList.add("in");
+          taglineObserver.disconnect();
+        }
+      }
+    }, { threshold: 0.4 });
+    taglineObserver.observe(document.getElementById("tagline"));
+  } else {
+    var fallbackReveals = document.querySelectorAll(".reveal");
+    for (var f = 0; f < fallbackReveals.length; f++) fallbackReveals[f].classList.add("in");
+    document.getElementById("tagline").classList.add("in");
+  }
+
   applyLang(detectLang());
 })();
 </script>
@@ -425,10 +520,9 @@ footer.foot a:hover { color: var(--color-accent); }
 
 
 def build_landing_html(build_info: Mapping[str, str], field_count: int) -> str:
-    """Render the landing page with the live field count substituted in.
+    """Render the landing page.
 
-    `build_info` is accepted for call-site compatibility; the page no longer
-    renders build metadata (commit, deploy time); it stays available from
-    GET / as JSON.
+    `build_info` and `field_count` are accepted for call-site compatibility;
+    the promo page renders neither build metadata nor the field count.
     """
-    return _LANDING_TEMPLATE.replace("__FIELD_COUNT__", str(field_count))
+    return _LANDING_TEMPLATE
