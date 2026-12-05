@@ -499,6 +499,7 @@ def build_wiki_tools(
             requested_read_restricted=read_restricted,
             idempotency_key=idempotency_key,
             vector_index=vector_index,
+            user_store=user_store,
         )
         return result.to_dict()
 

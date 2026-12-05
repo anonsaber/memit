@@ -92,7 +92,9 @@ mail to the Email Worker). The flow:
 5. `submit_from_pending_email` with `{"email_id", "idempotency_key",
    "page", "base_revision"}` — links the saved version to the email.
    Retrying with the same `idempotency_key` cannot create a duplicate
-   formal version.
+   formal version. Ownership: when the sender is a registered user, the
+   new page belongs to them; otherwise it belongs to the agent that
+   processed the email. The page actor_id stays the submitting agent.
 6. `clear_pending_email` — only after the formal version is saved and the
    cited originals remain independently retrievable. Clearing never
    deletes cited evidence.

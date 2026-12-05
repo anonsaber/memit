@@ -27,6 +27,7 @@ from wiki.storage import (
     IdempotencyRecord,
     PendingEmailRecord,
     StoredAsset,
+    UserStore,
     WikiStorage,
 )
 from wiki.submission import OperationResult, SubmissionResult, submit_wiki_version
@@ -408,11 +409,14 @@ async def submit_from_pending_email(
     requested_read_restricted: bool | None,
     idempotency_key: str,
     vector_index: VectorIndex | None = None,
+    user_store: UserStore | None = None,
 ) -> SubmissionResult:
     """Submit a formal Wiki version from a pending email with strict idempotency.
 
     Failed validation or LLM review leaves the pending email intact. Retried submissions
     using the same idempotency_key return the already-saved version without duplicates.
+    When the sender is a registered user, the new page is owned by them; otherwise
+    it is owned by the processing principal. The page actor_id stays the submitter.
     # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
     """
     denied = await _authorize_pending_queue(storage, principal, source_ip, Action.WRITE)
@@ -517,6 +521,14 @@ async def submit_from_pending_email(
             review={"idempotent_replay": True},
         )
 
+    # 1b. Resolve the page owner: when the sender is a registered user, the new
+    # page belongs to them; otherwise it belongs to the processing principal.
+    owner_actor_id: str | None = None
+    if user_store is not None:
+        sender_user = await user_store.get_user_by_email(pending.sender)
+        if sender_user is not None:
+            owner_actor_id = sender_user.user_id
+
     # 2. Run the exact shared formal submission pipeline (auth, flat v1 checks, LLM review, save).
     result = await submit_wiki_version(
         storage=storage,
@@ -527,6 +539,7 @@ async def submit_from_pending_email(
         base_revision=base_revision,
         requested_read_restricted=requested_read_restricted,
         vector_index=vector_index,
+        owner_actor_id=owner_actor_id,
     )
     if not result.ok or result.page_id is None or result.revision is None:
         # Failure retains pending data untouched.

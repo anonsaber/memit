@@ -52,16 +52,40 @@ from wiki.auth import (  # noqa: E402
     ChainIdentityAdapter,
     Principal,
     StaticTokenIdentityAdapter,
+    find_page_owner_actor_ids,
 )
 from wiki.blobs import MemoryBlobStore  # noqa: E402
 from wiki.review import OpenAiContentReviewer  # noqa: E402
-from wiki.storage import SqliteEmailAssetStore, SqliteQueryStore, SqliteWikiStorage  # noqa: E402
+from wiki.storage import (  # noqa: E402
+    SqliteEmailAssetStore,
+    SqliteQueryStore,
+    SqliteUserStore,
+    SqliteWikiStorage,
+    UserRecord,
+)
 
 
 def _build_pdf_email(pdf_bytes: bytes) -> bytes:
     msg = EmailMessage()
     msg["Message-ID"] = "<epel-manual-20261204@motofans.club>"
     msg["From"] = "ops@motofans.club"
+    msg["To"] = "wiki-ingest@motofans.club"
+    msg["Subject"] = "Rocky Linux 9 EPEL installation manual (see page 7)"
+    msg.set_content("Attached is the vendor PDF manual. See page 7 for EPEL installation steps.")
+    msg.add_attachment(
+        pdf_bytes,
+        maintype="application",
+        subtype="pdf",
+        filename="rocky9-vendor-manual.pdf",
+    )
+    return msg.as_bytes()
+
+
+def _build_sender_pdf_email(sender: str, message_id: str, pdf_bytes: bytes) -> bytes:
+    """Build the same vendor PDF email as _build_pdf_email but from a given sender."""
+    msg = EmailMessage()
+    msg["Message-ID"] = message_id
+    msg["From"] = sender
     msg["To"] = "wiki-ingest@motofans.club"
     msg["Subject"] = "Rocky Linux 9 EPEL installation manual (see page 7)"
     msg.set_content("Attached is the vendor PDF manual. See page 7 for EPEL installation steps.")
@@ -280,3 +304,141 @@ async def test_pdf_email_rejection_correction_idempotent_submission_cleanup_and_
             )
             assert raw_http.status_code == 200
             assert base64.b64decode(raw_http.json()["content_base64"]) == raw_eml
+
+
+@pytest.mark.asyncio
+async def test_pending_email_owner_is_registered_sender_else_processing_admin() -> None:
+    """Pending-email ownership: a registered sender owns the page, else the processing admin does."""
+    storage = SqliteWikiStorage.in_memory()
+    user_store = SqliteUserStore(storage.connection)
+    email_store = SqliteEmailAssetStore(storage.connection)
+    blobs = MemoryBlobStore()
+    admin = Principal(
+        actor_id="admin-1",
+        authenticated=True,
+        roles=frozenset({"admin"}),
+        provider="static-token",
+        claims={},
+    )
+    identity = ChainIdentityAdapter([StaticTokenIdentityAdapter({"tok-admin": admin})])
+    await storage.upsert_access_rule(
+        AccessRule(
+            rule_id="admin-ingest-and-create",
+            effect="allow",
+            actions=frozenset({Action.READ, Action.WRITE, Action.CREATE, Action.MODIFY}),
+            page_ids=frozenset(),
+            categories=frozenset(),
+            tags=frozenset(),
+            actor_ids=frozenset({"admin-1"}),
+            roles=frozenset(),
+            cidrs=(),
+            require_authenticated=True,
+        ),
+        "2026-12-04T10:00:00Z",
+    )
+    poster = ScriptedHttpPoster(
+        [_approved_openai_body("Approved for tests.") for _ in range(4)]
+    )
+    reviewer = OpenAiContentReviewer(
+        base_url="https://llm.example.com/v1",
+        model="free-power",
+        api_key="test-key",
+        poster=poster,
+        max_retries=1,
+        timeout_seconds=10.0,
+    )
+    app = build_asgi_app(
+        identity,
+        storage,
+        email_store,
+        SqliteQueryStore(storage.connection),
+        blobs,
+        reviewer,
+        ("CF-Connecting-IP",),
+        user_store=user_store,
+    )
+    sender = UserRecord(
+        user_id="user-sender-1",
+        email="sender@motofans.club",
+        display_name="Sender",
+        password_hash=None,
+        roles=frozenset({"user"}),
+        status="active",
+        created_at="2026-12-05T10:00:00Z",
+        updated_at="2026-12-05T10:00:00Z",
+    )
+    await user_store.create_user(sender)
+
+    pdf_bytes = b"%PDF-1.4\n% Fake test manual page 7: sudo dnf install -y epel-release\n%%EOF\n"
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            # Case A: the sender is a registered user -> the sender owns the new page.
+            raw_a = _build_sender_pdf_email(
+                "sender@motofans.club", "<sender-owned-20261205@motofans.club>", pdf_bytes
+            )
+            ing_a = await client.post(
+                "/api/v1/emails/ingest",
+                headers={"Authorization": "Bearer tok-admin"},
+                content=raw_a,
+            )
+            assert ing_a.status_code == 201
+            email_a = ing_a.json()["email_id"]
+            pdf_a = ing_a.json()["attachments"][0]["asset_id"]
+            page_a = make_valid_pdf_install_page()
+            page_a["page_id"] = "page-sender-owned"
+            page_a["actor_id"] = "admin-1"
+            page_a["attachments"][0]["asset_id"] = pdf_a
+            page_a["asset_blocks"][0]["asset_id"] = pdf_a
+            page_a["sources"][0]["ref"] = pdf_a
+            page_a["sources"][0]["locator"] = "page 7"
+            ok_a = await _mcp_call(
+                client,
+                "submit_from_pending_email",
+                {"email_id": email_a, "idempotency_key": "idem-owner-a", "page": page_a},
+                "tok-admin",
+            )
+            ok_a_data = json.loads(ok_a["content"][0]["text"])
+            assert ok_a_data["ok"] is True
+            assert ok_a_data["revision"] == 1
+            rules_a = await storage.list_access_rules()
+            assert find_page_owner_actor_ids(rules_a, "page-sender-owned") == frozenset(
+                {"user-sender-1"}
+            )
+            state_a = await storage.get_page_state("page-sender-owned")
+            assert state_a is not None
+            assert state_a.latest_payload["actor_id"] == "admin-1"
+
+            # Case B: the sender is not registered -> the processing admin owns the new page.
+            raw_b = _build_sender_pdf_email(
+                "stranger@motofans.club", "<admin-owned-20261205@motofans.club>", pdf_bytes
+            )
+            ing_b = await client.post(
+                "/api/v1/emails/ingest",
+                headers={"Authorization": "Bearer tok-admin"},
+                content=raw_b,
+            )
+            assert ing_b.status_code == 201
+            email_b = ing_b.json()["email_id"]
+            pdf_b = ing_b.json()["attachments"][0]["asset_id"]
+            page_b = make_valid_pdf_install_page()
+            page_b["page_id"] = "page-admin-owned"
+            page_b["actor_id"] = "admin-1"
+            page_b["attachments"][0]["asset_id"] = pdf_b
+            page_b["asset_blocks"][0]["asset_id"] = pdf_b
+            page_b["sources"][0]["ref"] = pdf_b
+            page_b["sources"][0]["locator"] = "page 7"
+            ok_b = await _mcp_call(
+                client,
+                "submit_from_pending_email",
+                {"email_id": email_b, "idempotency_key": "idem-owner-b", "page": page_b},
+                "tok-admin",
+            )
+            ok_b_data = json.loads(ok_b["content"][0]["text"])
+            assert ok_b_data["ok"] is True
+            assert ok_b_data["revision"] == 1
+            rules_b = await storage.list_access_rules()
+            assert find_page_owner_actor_ids(rules_b, "page-admin-owned") == frozenset(
+                {"admin-1"}
+            )

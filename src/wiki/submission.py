@@ -252,12 +252,15 @@ async def submit_wiki_version(
     base_revision: int | None,
     requested_read_restricted: bool | None,
     vector_index: VectorIndex | None = None,
+    owner_actor_id: str | None = None,
 ) -> SubmissionResult:
     """Execute the complete authorized submission pipeline shared by MCP and internal API.
 
     Enforces authentication, actor_id match, structural/cross-ref validation, optimistic
     concurrency and lock checks, independent CREATE/MODIFY/MANAGE_PERMISSIONS authorization,
     and automated server-side LLM review before atomically saving a formal version.
+    The author-access rule for a new page is built for owner_actor_id when given,
+    else the submitting principal.
     # [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
     """
     raw_page_id = str(page.get("page_id")) if isinstance(page, dict) and page.get("page_id") else None
@@ -353,9 +356,13 @@ async def submit_wiki_version(
 
         # Defer writing the author rule until LLM review passes and save_version
         # runs atomically, so rejected or conflicting creates leave no orphan rule.
+        # The rule owner defaults to the submitting principal; callers (for
+        # example pending-email processing) may pass owner_actor_id to attribute
+        # the new page to someone else, such as the registered email sender.
         pending_author_rule: AccessRule | None = None
-        if principal.actor_id is not None and not find_page_owner_actor_ids(rules, page_id):
-            pending_author_rule = build_author_access_rule(page_id, principal.actor_id)
+        rule_owner = owner_actor_id if owner_actor_id is not None else principal.actor_id
+        if rule_owner is not None and not find_page_owner_actor_ids(rules, page_id):
+            pending_author_rule = build_author_access_rule(page_id, rule_owner)
 
         previous_payload: dict[str, Any] | None = None
         newly_retired: frozenset[str] = frozenset()
