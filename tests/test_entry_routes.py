@@ -36,7 +36,7 @@ def _install_workers_stub() -> None:
 
 _install_workers_stub()
 
-from entry import create_asgi_app  # noqa: E402
+from entry import create_asgi_app, create_worker_asgi_app  # noqa: E402
 from wiki.build_info import BUILD_INFO  # noqa: E402
 from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION  # noqa: E402
 
@@ -231,3 +231,38 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert json_resp.status_code == 200
             assert json_resp.json()["service"] == "memit"
             assert json_resp.json()["field_count"] == FIELD_COUNT
+
+
+@pytest.mark.asyncio
+async def test_force_https_redirect_defaults_on_and_can_be_disabled() -> None:
+    """Worker app forces HTTP -> HTTPS (308) by default and honors FORCE_HTTPS_REDIRECT=false."""
+    default_app = create_worker_asgi_app(None)
+    async with default_app.router.lifespan_context(default_app):
+        transport = httpx.ASGITransport(app=default_app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://memit.motofans.club", follow_redirects=False
+        ) as client:
+            http_resp = await client.get("/v1/health?probe=1")
+            assert http_resp.status_code == 308
+            assert http_resp.headers["location"] == "https://memit.motofans.club/v1/health?probe=1"
+
+        async with httpx.AsyncClient(
+            transport=transport, base_url="https://memit.motofans.club", follow_redirects=False
+        ) as https_client:
+            https_resp = await https_client.get("/v1/health")
+            assert https_resp.status_code == 200
+
+            xfp_http = await https_client.get(
+                "/v1/health", headers={"X-Forwarded-Proto": "http"}
+            )
+            assert xfp_http.status_code == 308
+            assert xfp_http.headers["location"] == "https://memit.motofans.club/v1/health"
+
+    disabled_app = create_worker_asgi_app({"FORCE_HTTPS_REDIRECT": "false"})
+    async with disabled_app.router.lifespan_context(disabled_app):
+        transport = httpx.ASGITransport(app=disabled_app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://memit.motofans.club", follow_redirects=False
+        ) as client:
+            ok_resp = await client.get("/v1/health")
+            assert ok_resp.status_code == 200

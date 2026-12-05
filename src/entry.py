@@ -85,6 +85,51 @@ _JWKS_ADAPTER_CACHE: dict[tuple[Any, ...], OidcJwksIdentityAdapter] = {}
 logger = logging.getLogger("memit.entry")
 
 
+class HttpsRedirectMiddleware:
+    """Force HTTP requests to redirect to HTTPS (308 Permanent Redirect) when enabled."""
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+
+        headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1")
+            for k, v in (scope.get("headers") or [])
+        }
+        forwarded_proto = headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+        scheme = forwarded_proto or str(scope.get("scheme") or "http").lower()
+        host = headers.get("host", "").strip()
+        if scheme == "http" and host:
+            raw_path = str(scope.get("path") or "/")
+            query_bytes = scope.get("query_string") or b""
+            query = (
+                query_bytes.decode("latin-1")
+                if isinstance(query_bytes, bytes)
+                else str(query_bytes)
+            )
+            location = f"https://{host}{raw_path}"
+            if query:
+                location = f"{location}?{query}"
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 308,
+                    "headers": [
+                        (b"location", location.encode("latin-1")),
+                        (b"content-length", b"0"),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": b""})
+            return
+
+        await self._app(scope, receive, send)
+
+
 class ApiVersionHeaderMiddleware:
     """Inject explicit X-Memit-API-Version and X-Memit-Schema-Version headers on HTTP responses."""
 
@@ -124,9 +169,19 @@ def _read_bootstrap_admin_emails(env: Any) -> tuple[str, ...]:
     return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
 
-def _read_allow_self_registration(env: Any) -> bool:
-    raw = _read_env_str(env, "ALLOW_SELF_REGISTRATION").lower()
+def _read_bool_env(env: Any, key: str, default: bool) -> bool:
+    raw = _read_env_str(env, key).lower()
+    if not raw:
+        return default
     return raw not in {"false", "0", "no", "off"}
+
+
+def _read_allow_self_registration(env: Any) -> bool:
+    return _read_bool_env(env, "ALLOW_SELF_REGISTRATION", True)
+
+
+def _read_force_https_redirect(env: Any) -> bool:
+    return _read_bool_env(env, "FORCE_HTTPS_REDIRECT", True)
 
 
 def _build_identity_adapter_from_env(
@@ -236,6 +291,7 @@ def build_asgi_app(
     user_store: UserStore | None = None,
     bootstrap_admin_emails: Sequence[str] = (),
     allow_self_registration: bool = True,
+    force_https_redirect: bool = False,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -351,6 +407,8 @@ def build_asgi_app(
         ),
     )
     app.user_middleware.insert(0, Middleware(ApiVersionHeaderMiddleware))
+    if force_https_redirect:
+        app.user_middleware.insert(0, Middleware(HttpsRedirectMiddleware))
     app.middleware_stack = app.build_middleware_stack()
     return app
 
@@ -457,6 +515,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         user_store=user_store,
         bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
         allow_self_registration=_read_allow_self_registration(env),
+        force_https_redirect=_read_force_https_redirect(env),
     )
 
 
