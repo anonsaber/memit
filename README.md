@@ -1,5 +1,7 @@
 # Memit
 
+**English** | [简体中文](README.zh-CN.md)
+
 AI-agent-oriented structured Wiki deployed on Cloudflare Python Workers with MCP (`POST /mcp`), Email Routing, and versioned HTTP API (`/api/v1/*`) entry points.
 
 ## Key Characteristics
