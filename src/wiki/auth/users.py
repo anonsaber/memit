@@ -34,7 +34,8 @@ from wiki.storage.user_store import (
 logger = logging.getLogger("memit.auth.users")
 
 PBKDF2_ITERATIONS = 50_000
-WEBCRYPTO_PBKDF2_ITERATIONS = 600_000
+# Cloudflare Workers WebCrypto PBKDF2 caps iterations at 100,000.
+WEBCRYPTO_PBKDF2_ITERATIONS = 100_000
 TOKEN_LAST_USED_THROTTLE_SECONDS = 900
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -96,16 +97,24 @@ async def _webcrypto_pbkdf2_sha256(password: str, salt: bytes, iterations: int) 
     key_material = await subtle.importKey(
         "raw",
         to_js(password.encode("utf-8")),
-        {"name": "PBKDF2"},
+        to_js({"name": "PBKDF2"}, dict_converter=js.Object.fromEntries),
         False,
-        ["deriveBits"],
+        to_js(["deriveBits"]),
     )
     bits = await subtle.deriveBits(
-        to_js({"name": "PBKDF2", "salt": salt, "iterations": iterations, "hash": "SHA-256"}),
+        to_js(
+            {
+                "name": "PBKDF2",
+                "salt": to_js(salt),
+                "iterations": iterations,
+                "hash": "SHA-256",
+            },
+            dict_converter=js.Object.fromEntries,
+        ),
         key_material,
         256,
     )
-    return bytes(bits.to_py()) if hasattr(bits, "to_py") else bytes(bits)
+    return bytes(js.Uint8Array.new(bits).to_py())
 
 
 async def hash_password_async(password: str) -> str:

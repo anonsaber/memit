@@ -34,7 +34,7 @@ AI 助手很擅长解决眼前的问题，却常常记不住上个月究竟是�
    npx wrangler d1 create memit-wiki
    # 将返回的 database_id 填入 wrangler.jsonc
    npx wrangler r2 bucket create memit-wiki-blobs
-   npx wrangler vectorize create memit-vectors --preset @cf/baai/bge-m3
+   npx wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
    npx wrangler d1 migrations apply memit-wiki --remote
    ```
 3. **配置审核模型并部署**：

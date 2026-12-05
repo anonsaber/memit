@@ -34,7 +34,7 @@ You only need a free Cloudflare account, Node.js (for `wrangler`), `uv`, and an 
    npx wrangler d1 create memit-wiki
    # Copy the returned database_id into wrangler.jsonc
    npx wrangler r2 bucket create memit-wiki-blobs
-   npx wrangler vectorize create memit-vectors --preset @cf/baai/bge-m3
+   npx wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
    npx wrangler d1 migrations apply memit-wiki --remote
    ```
 3. **Configure your review LLM & deploy**:
