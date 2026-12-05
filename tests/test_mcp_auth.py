@@ -146,7 +146,9 @@ async def test_mcp_rule_configuration_and_conditional_ip_enforcement() -> None:
                 },
                 {"CF-Connecting-IP": "198.51.100.7"},
             )
-            assert json.loads(anon_read["content"][0]["text"])["allowed"] is True
+            anon_payload = json.loads(anon_read["content"][0]["text"])
+            assert anon_payload["allowed"] is True
+            assert set(anon_payload.keys()) == {"allowed"}
 
             anon_upsert = await _call_tool(
                 client,

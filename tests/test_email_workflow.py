@@ -442,3 +442,40 @@ async def test_pending_email_owner_is_registered_sender_else_processing_admin() 
             assert find_page_owner_actor_ids(rules_b, "page-admin-owned") == frozenset(
                 {"admin-1"}
             )
+
+            # Case C: forged From: header targeting a registered user MUST NOT steal ownership;
+            # envelope_from ("stranger@motofans.club") wins over From: ("sender@motofans.club").
+            from wiki.email_ingest import ingest_raw_email
+
+            raw_forged = _build_sender_pdf_email(
+                "sender@motofans.club", "<forged-from-20261205@motofans.club>", pdf_bytes
+            )
+            pending_c = await ingest_raw_email(
+                email_store=email_store,
+                blobs=blobs,
+                raw_eml=raw_forged,
+                envelope_from="stranger@motofans.club",
+                envelope_to="wiki@motofans.club",
+                allowed_senders=("@motofans.club",),
+            )
+            assert pending_c.sender == "stranger@motofans.club"
+            pdf_c = pending_c.attachments[0]["asset_id"]
+            page_c = make_valid_pdf_install_page()
+            page_c["page_id"] = "page-forged-from-check"
+            page_c["actor_id"] = "admin-1"
+            page_c["attachments"][0]["asset_id"] = pdf_c
+            page_c["asset_blocks"][0]["asset_id"] = pdf_c
+            page_c["sources"][0]["ref"] = pdf_c
+            page_c["sources"][0]["locator"] = "page 7"
+            ok_c = await _mcp_call(
+                client,
+                "submit_from_pending_email",
+                {"email_id": pending_c.email_id, "idempotency_key": "idem-owner-c", "page": page_c},
+                "tok-admin",
+            )
+            ok_c_data = json.loads(ok_c["content"][0]["text"])
+            assert ok_c_data["ok"] is True
+            rules_c = await storage.list_access_rules()
+            assert find_page_owner_actor_ids(rules_c, "page-forged-from-check") == frozenset(
+                {"admin-1"}
+            )

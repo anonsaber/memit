@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -47,6 +48,15 @@ MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
 class EmailIngestionRejectedError(ValueError):
     """Raised when an incoming email violates sender allowlist or size limits."""
+
+
+logger = logging.getLogger(__name__)
+
+
+def _extract_email_address(raw_value: str) -> str:
+    """Extract normalized lowercase email address from an envelope or header value."""
+    _, addr = parseaddr(raw_value)
+    return (addr or raw_value).strip().lower()
 
 
 def is_sender_allowed(envelope_from: str, allowed_senders: Sequence[str]) -> bool:
@@ -126,7 +136,17 @@ def parse_raw_email(
     msg = BytesParser(policy=email_policy.default).parsebytes(raw_bytes)
     raw_msg_id = str(msg.get("Message-ID") or "").strip()
     message_id = raw_msg_id or f"<sha256-{_sha256_hex(raw_bytes)[:24]}@memit.local>"
-    sender = str(msg.get("From") or envelope_from or "unknown-sender").strip()
+    # Trust the SMTP/Cloudflare envelope sender (checked by EMAIL_ALLOWED_SENDERS)
+    # rather than the spoofable RFC-5322 From header for attribution.
+    env_addr = _extract_email_address(envelope_from)
+    hdr_addr = _extract_email_address(str(msg.get("From") or ""))
+    if env_addr and hdr_addr and env_addr != hdr_addr:
+        logger.warning(
+            "Email From header %r differs from verified envelope sender %r; using envelope sender.",
+            hdr_addr,
+            env_addr,
+        )
+    sender = env_addr or hdr_addr or "unknown-sender"
     recipient = str(msg.get("To") or envelope_to or "unknown-recipient").strip()
     subject = str(msg.get("Subject") or "(no subject)").strip()
 
@@ -296,6 +316,7 @@ def _serialize_pending(record: PendingEmailRecord) -> dict[str, Any]:
         "email_id": record.email_id,
         "message_id": record.message_id,
         "sender": record.sender,
+        "envelope_sender": record.sender,
         "recipient": record.recipient,
         "subject": record.subject,
         "received_at": record.received_at,

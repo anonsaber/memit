@@ -341,6 +341,8 @@ def build_wiki_tools(
         )
         rules = await storage.list_access_rules()
         decision = evaluate_access(rules, sec.principal, typed_action, resource, sec.source_ip)
+        if not sec.principal.authenticated:
+            return {"allowed": decision.allowed}
         return {
             "allowed": decision.allowed,
             "action": decision.action.value,
