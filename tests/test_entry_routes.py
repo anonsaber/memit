@@ -138,10 +138,11 @@ async def test_health_and_mcp_discovery() -> None:
 async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() -> None:
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 
-    The page itself is a memit record: a monumental title, flat field rows,
-    and a fragment included from another page. It renders no build metadata.
-    API clients (default Accept */*) keep receiving the JSON summary, so the
-    deploy verify step and skill clients are unaffected.
+    The page itself is a memit record: the product name as the title,
+    one definition line, flat field rows, and a fragment included from
+    another page. It renders no build metadata. API clients (default
+    Accept */*) keep receiving the JSON summary, so the deploy verify
+    step and skill clients are unaffected.
     """
     app = create_asgi_app()
     async with app.router.lifespan_context(app):
@@ -161,6 +162,10 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" in body
             assert "memit-lang" in body
+            assert "memit<span>.</span>" in body
+            assert "A personal wiki for things you paste in and forget about" in body
+            assert "给随手粘进来的东西用的个人 wiki" in body
+            assert 'data-i18n="hero_title"' not in body
             assert "Context is lost" in body
             assert "PAIN_POINTS.md" in body
             assert "FIRST_PRINCIPLES.md" in body

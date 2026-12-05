@@ -8,15 +8,16 @@ requests, no web fonts, no analytics. It is bilingual (Chinese/English,
 frontend only) and picks its language from the browser language first,
 then the browser timezone, falling back to English.
 
-The page itself is a memit record. It opens with the record's title at
-monumental scale, then its fields as flat rows divided by hairlines:
-summary, sources, steps. It includes a fragment from another page
-(pain point 2 from PAIN_POINTS.md, quoted verbatim in both languages)
-to show how inclusion works. There is no hero banner, no feature grid,
-no card nesting, and no build metadata on the page: the field count is
-the only live value, and the build info stays available from GET / as
-JSON. No copy on this page is invented: every claim traces to the
-contract, the pain list, or the skill docs.
+The page itself is a memit record. It opens with the product name as
+the title at monumental scale, then one definition line in plain words,
+then its fields as flat rows divided by hairlines: summary, sources,
+steps. It includes a fragment from another page (pain point 2 from
+PAIN_POINTS.md, quoted verbatim in both languages) to show how
+inclusion works. There is no hero banner, no feature grid, no card
+nesting, and no build metadata on the page: the field count is the only
+live value, and the build info stays available from GET / as JSON. No
+copy on this page is invented: every claim traces to the contract, the
+pain list, or the skill docs.
 """
 
 from __future__ import annotations
@@ -61,11 +62,9 @@ body {
 a { color: var(--color-accent); }
 .wrap { max-width: 56rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
 header.top {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; justify-content: flex-end;
   padding: 1.25rem 0; border-bottom: 1px solid var(--color-border);
 }
-.wordmark { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
-.wordmark span { color: var(--color-accent); }
 .lang-toggle {
   font: inherit; font-size: 0.875rem; cursor: pointer;
   background: var(--color-surface); color: var(--color-text);
@@ -75,9 +74,11 @@ header.top {
 .lang-toggle:hover { border-color: var(--color-accent); }
 .hero { padding: 2.5rem 0 0; }
 .hero h1 {
-  margin: 0; font-size: clamp(2.25rem, 8vw, 5.5rem); line-height: 1.02;
+  margin: 0; font-size: clamp(3rem, 10vw, 6.5rem); line-height: 1;
   letter-spacing: -0.03em; text-wrap: balance;
 }
+.hero h1 span { color: var(--color-accent); }
+.hero .def { margin: 1rem 0 0; font-size: 1.5rem; line-height: 1.4; text-wrap: pretty; }
 .field-label {
   display: flex; gap: 0.5rem; align-items: baseline;
   font-size: 0.875rem; color: var(--color-muted); margin: 0 0 0.5rem;
@@ -179,13 +180,13 @@ footer.foot a:hover { color: var(--color-accent); }
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="wordmark">memit<span>.</span></div>
     <button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language / 切换语言">中文</button>
   </header>
 
   <main>
     <div class="hero">
-      <h1 data-i18n="hero_title">memit is a personal wiki for things you paste in and forget about.</h1>
+      <h1>memit<span>.</span></h1>
+      <p class="def" data-i18n="hero_def">A personal wiki for things you paste in and forget about.</p>
       <div class="field-label"><span data-i18n="ex_summary_label">Summary</span> <code>summary</code></div>
       <p class="lede" data-i18n="hero_lede">Paste something in and the AI files it into one flat record: title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.</p>
       <div class="cta-row">
@@ -252,7 +253,7 @@ footer.foot a:hover { color: var(--color-accent); }
   var I18N = {
     en: {
       title: "memit · personal wiki on Cloudflare",
-      hero_title: "memit is a personal wiki for things you paste in and forget about.",
+      hero_def: "A personal wiki for things you paste in and forget about.",
       hero_lede: "Paste something in and the AI files it into one flat record: title, summary, why you kept it, what problem it solved, where it came from. Months later you can still find it, and still know why it's there. A claim without a source doesn't get filed.",
       cta_install: "Install the skill",
       cta_copy_mcp: "Copy MCP URL",
@@ -289,7 +290,7 @@ footer.foot a:hover { color: var(--color-accent); }
     },
     zh: {
       title: "memit · 跑在 Cloudflare 上的个人 wiki",
-      hero_title: "memit 是给随手粘进来的东西用的个人 wiki。",
+      hero_def: "给随手粘进来的东西用的个人 wiki。",
       hero_lede: "东西粘进来，AI 帮你填好一张平表：标题、摘要、为什么留它、解决了什么问题、从哪儿来的。几个月后再翻出来，还知道它为什么在那儿。没有来源的说法，填不进表里。",
       cta_install: "安装技能",
       cta_copy_mcp: "复制 MCP 地址",
