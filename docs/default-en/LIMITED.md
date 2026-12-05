@@ -69,3 +69,25 @@ This document records verified runtime, platform, and tier-specific limitations 
 - **Scope**: Local/containerized CLI execution.
 - **Limitation**: Inside Docker containers without outbound IPv6 connectivity, Node.js (`wrangler`) may attempt IPv6 first and time out against `api.cloudflare.com`.
 - **Mitigation**: Prefix container `wrangler` commands with `NODE_OPTIONS=--dns-result-order=ipv4first`.
+
+## 5. Outbound Email Sending
+
+### SMTP Port 25 Is Blocked on Workers
+- **Scope**: All Cloudflare Workers tiers.
+- **Limitation**: Workers cannot create outbound TCP connections on port `25`. A Worker cannot deliver mail directly to a recipient MX server, and it cannot run a mail server.
+- **Mitigation**: Hand the message to a submission server instead of delivering it directly.
+
+### SMTP on Ports 465/587 Requires the TCP Sockets API
+- **Scope**: All Cloudflare Workers tiers; Python Workers in particular.
+- **Limitation**: Submission ports `465` (implicit TLS) and `587` (STARTTLS) are reachable only through the TCP sockets API (`connect()` from `cloudflare:sockets`). In a JavaScript Worker this is usable with `nodejs_compat` (for example nodemailer), but a Python Worker has no equivalent mail library: SMTP would have to be hand-rolled over JS sockets through the Pyodide FFI, which is fragile and untested.
+- **Mitigation**: Do not use SMTP from the Worker. Send through an HTTP interface instead (see below).
+
+### Cloudflare Email Sending on the Free Plan Reaches Verified Addresses Only
+- **Scope**: Cloudflare Workers Free vs. Paid.
+- **Limitation**: On the Workers Free plan, Email Sending delivers only to verified destination addresses in the account (up to 200 addresses, each must click a verification link first). Sending to any other address throws `E_RECIPIENT_PLAN_RESTRICTED`. Sending to arbitrary recipients — for example a verification code or password-reset link to a registering user's own address — requires Workers Paid ($5 per month minimum, 3,000 emails per month included, then $0.35 per 1,000).
+- **Mitigation**: Do not rely on Cloudflare Email Sending while on the Free plan for user-facing mail. Use an HTTP mail interface (see below).
+
+### Outbound Mail Must Go Through an HTTP Interface
+- **Scope**: All Cloudflare Workers tiers.
+- **Limitation**: The only transport a Worker can rely on is HTTPS `fetch()` (port `443`). Port `25` is blocked outright, and SMTP on `465`/`587` needs the TCP sockets API plus a mail library the Python runtime does not have.
+- **Mitigation**: Send mail by calling an HTTP mail API with `fetch()`. Credentials (API key or token) must be stored as a Worker secret (`wrangler secret put`), never in `wrangler.jsonc` or in code. The sending identity and deliverability (SPF/DKIM/DMARC) belong to the mail provider, not to the Worker.

@@ -69,3 +69,25 @@
 - **适用范围**：无出网 IPv6 路由的 Docker / 开发容器环境。
 - **限制说明**：容器内运行 `wrangler`（Node.js）默认可能优先解析 IPv6 地址，导致连接 `api.cloudflare.com` 超时。
 - **规避方案**：在容器内执行 `wrangler` 时附加环境变量 `NODE_OPTIONS=--dns-result-order=ipv4first`。
+
+## 5. 外发邮件
+
+### Workers 上 SMTP 25 端口被封禁
+- **适用范围**：所有 Cloudflare Workers 套餐层级。
+- **限制说明**：Worker 无法建立到 `25` 端口的出站 TCP 连接，无法直接向收件人 MX 服务器投递邮件，也无法运行邮件服务器。
+- **规避方案**：将邮件交给提交服务器（submission server）投递，而不是直接投递。
+
+### 465/587 端口的 SMTP 需要 TCP sockets API
+- **适用范围**：所有 Cloudflare Workers 套餐层级；特别是 Python Workers。
+- **限制说明**：提交端口 `465`（隐式 TLS）与 `587`（STARTTLS）只能通过 TCP sockets API（`cloudflare:sockets` 的 `connect()`）访问。JavaScript Worker 可配合 `nodejs_compat` 使用（如 nodemailer），但 Python Worker 没有等价的邮件库：SMTP 只能通过 Pyodide FFI 在 JS socket 上手写实现，脆弱且未经验证。
+- **规避方案**：不要在 Worker 里用 SMTP，改用 HTTP 接口发邮件（见下）。
+
+### 免费层 Cloudflare Email Sending 只能发给已验证地址
+- **适用范围**：Cloudflare Workers 免费层与付费层。
+- **限制说明**：免费层 Email Sending 只能发给账号内已验证的目标地址（最多 200 个，每个地址须先点击验证链接）。发给其他地址会抛出 `E_RECIPIENT_PLAN_RESTRICTED`。发给任意收件人（例如给注册用户的邮箱发验证码或找回密码链接）需要 Workers Paid（每月 5 美元起，含 3000 封，超出部分 0.35 美元/千封）。
+- **规避方案**：在免费层不要依赖 Cloudflare Email Sending 发用户邮件，改用 HTTP 邮件接口（见下）。
+
+### 外发邮件必须走 HTTP 接口
+- **适用范围**：所有 Cloudflare Workers 套餐层级。
+- **限制说明**：Worker 能依赖的传输方式只有 HTTPS `fetch()`（`443` 端口）。25 端口被直接封禁，465/587 的 SMTP 需要 TCP sockets API 加邮件库，而 Python 运行时没有可用的邮件库。
+- **规避方案**：调用 HTTP 邮件 API 发邮件。凭据（API key 或 token）必须存为 Worker secret（`wrangler secret put`），不得写进 `wrangler.jsonc` 或代码。发件身份与送达率（SPF/DKIM/DMARC）属于邮件服务方，不属于 Worker。
