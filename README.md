@@ -19,10 +19,49 @@ AI assistants are great at solving problems, but terrible at remembering what ac
 - **Unified Accounts & Fine-Grained Permissions**: Sign up with email and password or log in via OpenID Connect (OIDC) — accounts with the same verified email match automatically. Every user can generate their own personal MCP tokens for AI clients, while administrators can set fine-grained access rules by page, topic, user, or source IP.
 - **Lightweight & Serverless**: Built to run on Cloudflare's free tier, so individuals and small teams can self-host a reliable knowledge base without managing servers, databases, or Redis clusters.
 
-## Getting Started
+## Deploy Your Own Memit
 
-- **Connect an AI Agent**: Grab the built-in [Agent Skill](skill/SKILL.md) (or download `skill.zip` directly from a running instance at `/download/skill.zip`) so your AI client immediately knows how to search, cite, and write to Memit.
-- **Self-Host & Configure**: Follow the setup and authentication guides inside [skill/SKILL.md](skill/SKILL.md).
+You only need a free Cloudflare account, Node.js (for `wrangler`), `uv`, and an OpenAI-compatible LLM API key (used for server-side submission review).
+
+1. **Get the repository & log in to Cloudflare**:
+   ```bash
+   git clone https://github.com/anonsaber/memit.git
+   cd memit
+   npx wrangler login
+   ```
+2. **Create Cloudflare resources** (D1 database, R2 bucket, and Vectorize index):
+   ```bash
+   npx wrangler d1 create memit-wiki
+   # Copy the returned database_id into wrangler.jsonc
+   npx wrangler r2 bucket create memit-wiki-blobs
+   npx wrangler vectorize create memit-vectors --preset @cf/baai/bge-m3
+   npx wrangler d1 migrations apply memit-wiki --remote
+   ```
+3. **Configure your review LLM & deploy**:
+   - Set `LLM_BASE_URL` and `LLM_MODEL` in `wrangler.jsonc`, then store your API key securely:
+     ```bash
+     npx wrangler secret put LLM_API_KEY
+     ```
+   - Deploy to Cloudflare Workers:
+     ```bash
+     uv run pywrangler sync
+     npx wrangler deploy
+     ```
+   - *(Optional)* To enable OpenID Connect (OIDC) login alongside local email/password accounts, set `OIDC_ISSUER` and `OIDC_AUDIENCE` in your Worker settings.
+
+## How to Use Memit
+
+1. **Create your account & personal MCP token**:
+   - Register via `POST /api/v1/auth/register` with `email`, `password`, and `display_name` (the first registered user automatically becomes the administrator).
+   - Log in via `POST /api/v1/auth/login` to obtain a session token, then create a personal MCP token at `POST /api/v1/users/me/tokens`.
+   - *(If using OIDC)* Authenticate with your OIDC access token directly — Memit automatically binds to an existing local account with the same verified email, or provisions a standard user account on first login.
+2. **Connect your AI client** (Claude, Cursor, Codex, etc.):
+   - Point your MCP client to `https://<your-worker-url>/mcp` (Streamable HTTP) with header `Authorization: Bearer <your-mcp-token>`.
+   - Download the ready-to-use Agent Skill from `https://<your-worker-url>/download/skill.zip` (or read [skill/SKILL.md](skill/SKILL.md)) so your AI immediately knows how to search, cite sources, and save knowledge cleanly.
+3. **Day-to-day workflow**:
+   - **Search before writing**: Ask your AI to look up existing solutions or check for similar pages before creating new ones.
+   - **Save verified notes**: After solving an issue, tell your AI to record it in Memit — the server verifies citations and completeness before saving.
+   - **Forward emails & PDFs**: Send raw materials to your configured Memit email address; an authorized AI agent can organize them into structured pages while keeping original attachments retrievable.
 
 ## Project Documentation
 

@@ -19,10 +19,49 @@ AI 助手很擅长解决眼前的问题，却常常记不住上个月究竟是�
 - **统一账号与细粒度权限**：支持本地邮箱注册登录与 OpenID Connect（OIDC）单点登录，同一已验证邮箱自动匹配绑定；每位用户都能自助生成自己的个人 MCP Token 供 AI 客户端使用，管理员也可按页面、分类、标签、用户或来源 IP 精细控制访问权限。
 - **轻量零运维**：专为 Cloudflare 免费层设计，个人与小团队无需维护服务器、独立数据库或 Redis 集群即可稳定自托管。
 
-## 快速上手
+## 如何部署自己的 Memit
 
-- **接入 AI 客户端**：使用内置的 [Agent Skill](skill/SKILL.md)（或直接从运行中的实例 `/download/skill.zip` 下载），即可让 AI 客户端开箱掌握如何检索、引用和向 Memit 写入知识。
-- **自托管与部署**：参考 [skill/SKILL.md](skill/SKILL.md) 中的部署与认证指南。
+你只需要一个免费的 Cloudflare 账号、Node.js（用于运行 `wrangler`）、`uv`，以及一个兼容 OpenAI API 的大模型 Key（用于服务端内容审核）。
+
+1. **获取代码并登录 Cloudflare**：
+   ```bash
+   git clone https://github.com/anonsaber/memit.git
+   cd memit
+   npx wrangler login
+   ```
+2. **创建 Cloudflare 资源**（D1 数据库、R2 存储桶与 Vectorize 向量索引）：
+   ```bash
+   npx wrangler d1 create memit-wiki
+   # 将返回的 database_id 填入 wrangler.jsonc
+   npx wrangler r2 bucket create memit-wiki-blobs
+   npx wrangler vectorize create memit-vectors --preset @cf/baai/bge-m3
+   npx wrangler d1 migrations apply memit-wiki --remote
+   ```
+3. **配置审核模型并部署**：
+   - 在 `wrangler.jsonc` 中填写 `LLM_BASE_URL` 和 `LLM_MODEL`，并通过加密 Secret 保存 API Key：
+     ```bash
+     npx wrangler secret put LLM_API_KEY
+     ```
+   - 部署到 Cloudflare Workers：
+     ```bash
+     uv run pywrangler sync
+     npx wrangler deploy
+     ```
+   - *（可选）* 如需在本地邮箱登录之外开启 OpenID Connect（OIDC）单点登录，在 Worker 环境变量中配置 `OIDC_ISSUER` 与 `OIDC_AUDIENCE` 即可。
+
+## 如何使用 Memit
+
+1. **注册账号并生成个人 MCP Token**：
+   - 调用 `POST /api/v1/auth/register` 提交 `email`、`password` 和 `display_name` 完成注册（首位注册用户会自动成为管理员）。
+   - 调用 `POST /api/v1/auth/login` 登录获取会话 Token，再调用 `POST /api/v1/users/me/tokens` 生成个人专属 MCP Token。
+   - *（如果启用了 OIDC）* 直接使用 OIDC Access Token 即可——Memit 会按已验证邮箱自动绑定本地同邮箱账号，首次登录的未知已验证邮箱会自动创建为普通用户。
+2. **接入你的 AI 客户端**（Claude、Cursor、Codex 等）：
+   - 在 MCP 客户端中配置服务地址 `https://<你的 Worker 域名>/mcp`（Streamable HTTP），并在请求头中携带 `Authorization: Bearer <你的 MCP Token>`。
+   - 从 `https://<你的 Worker 域名>/download/skill.zip` 下载内置 Agent Skill（或直接参考 [skill/SKILL.md](skill/SKILL.md)），让 AI 客户端立刻掌握检索、引用出处与提交规范。
+3. **日常使用方式**：
+   - **先查后写**：让 AI 在记录新知识前先检索已有页面与相似内容，避免重复。
+   - **沉淀已验证经验**：每次排障或总结完成后，让 AI 提交到 Memit，服务端会自动核验引用来源与完整性。
+   - **邮件与 PDF 归档**：把原始资料或 PDF 附件发往配置的 Memit 邮箱，由获授权的 AI Agent 整理成结构化页面并保留原件可取回。
 
 ## 项目文档
 
