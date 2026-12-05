@@ -7,17 +7,19 @@ This is a promo page, not a manual. It assumes the visitor knows
 nothing about memit, wikis, or MCP. Structure follows the
 landing-page-design skill, Part A first: headline (a complaint in the
 visitor's own voice, not an outcome slogan), subheadline (what and
-who), one primary CTA, the example page shown as the product, problem
-as a second complaint, three concrete benefits, a one-line reassurance
-instead of numbered steps, a tagline reveal, and a final CTA identical
-to the top. Every technical detail (field names, field count, stack,
-endpoints) lives behind the install button or in the footer, the way
-Apple and Google defer specs to a deeper page. Copy follows
-stop-slop-zh: plain sentences, concrete, no slogans, no second-person
-"you", nothing invented. The page is one HTML document with inline
-CSS and JS: no external requests, no web fonts, no analytics. It is
-bilingual (Chinese/English, frontend only) and picks its language from
-the browser language first, then the browser timezone, falling back to
+who), one primary CTA, a positioning paragraph that states how memit
+differs (built for AI, one page with 30+ elements, linked in every
+direction), problem as a second complaint, three concrete benefits, a
+one-line reassurance instead of numbered steps, and a floating CTA
+that appears in the bottom-right corner once the hero CTA has
+scrolled away. Every technical detail (field names, field count,
+stack, endpoints) lives behind the install button or in the footer,
+the way Apple and Google defer specs to a deeper page. Copy follows
+stop-slop-zh: plain sentences, concrete, no slogans, nothing
+invented. The page is one HTML document with inline CSS and JS: no
+external requests, no web fonts, no analytics. It is bilingual
+(Chinese/English, frontend only) and picks its language from the
+browser language first, then the browser timezone, falling back to
 English.
 """
 
@@ -30,7 +32,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Paste something in and memit keeps it. Three months later, search by the problem and find it.">
+<meta name="description" content="Paste something in and memit keeps it. Three months later, it's still there.">
 <title>memit · personal wiki on Cloudflare</title>
 <style>
 :root {
@@ -76,15 +78,10 @@ header.top {
   padding: 0.375rem 0.875rem;
 }
 .lang-toggle:hover { border-color: var(--color-accent); }
-.hero { padding-top: 3rem; }
+.hero { padding-top: 2rem; }
 .hero h1 {
-  margin: 0; max-width: 42.5rem; font-size: 3.75rem; line-height: 1;
-  font-weight: 600; letter-spacing: -0.02em; text-wrap: balance;
-  background: linear-gradient(90deg, #000000, #666666);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-@media (prefers-color-scheme: dark) {
-  .hero h1 { background: linear-gradient(90deg, #ffffff, #9b9b9b); -webkit-background-clip: text; background-clip: text; }
+  margin: 0; max-width: 42.5rem; font-size: 1.875rem; line-height: 1.2;
+  font-weight: 600; letter-spacing: -0.01em; text-wrap: balance;
 }
 .hero .sub {
   margin: 1.5rem 0 0; max-width: 42.5rem; font-size: 1.125rem; line-height: 1.6;
@@ -107,36 +104,26 @@ header.top {
 .btn-ghost:hover { border-color: var(--color-accent); }
 .btn-ghost:active { transform: scale(0.98); }
 .btn-ghost:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.hero-visual { margin-top: 2rem; }
-.hero-caption { margin: 0 0 0.75rem; font-size: 0.875rem; line-height: 1.4; color: var(--color-muted); }
-.page-mock {
-  background: var(--color-surface); border: 1px solid var(--color-border);
-  border-radius: 0.75rem; padding: 1.5rem;
+.fab {
+  position: fixed; right: 1.5rem; bottom: 1.5rem; z-index: 40;
+  box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.2);
+  opacity: 0; transform: translateY(0.5rem); pointer-events: none;
+  transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out);
 }
-.pm-title { margin: 0; font-size: 1.25rem; line-height: 1.4; font-weight: 600; }
-.pm-summary { margin: 0.75rem 0 0; font-size: 1rem; line-height: 1.6; }
-.pm-tags { margin: 1rem 0 0; font-size: 0.875rem; line-height: 1.4; color: var(--color-muted); }
-section.block { margin-top: 4rem; }
+.fab.show { opacity: 1; transform: none; pointer-events: auto; }
+section.block { margin-top: 3rem; }
 section.block h2 {
-  margin: 0 0 1rem; max-width: 42.5rem; font-size: 2.25rem; line-height: 1.1;
+  margin: 0 0 1rem; max-width: 42.5rem; font-size: 1.5rem; line-height: 1.3;
   font-weight: 600; letter-spacing: -0.01em; text-wrap: balance;
 }
 .plain { margin: 0 0 1rem; max-width: 38rem; font-size: 1rem; line-height: 1.6; }
 .plain:last-child { margin-bottom: 0; }
 .benefits { display: grid; gap: 1.5rem; }
-.benefit h3 { margin: 0 0 0.25rem; font-size: 1.25rem; line-height: 1.4; font-weight: 600; }
+.benefit h3 { margin: 0 0 0.25rem; font-size: 1.125rem; line-height: 1.4; font-weight: 600; }
 .benefit p { margin: 0; font-size: 1rem; line-height: 1.6; color: var(--color-muted); }
 .closing { margin-top: 1.5rem; }
-.tagline { margin-top: 4rem; }
-.tagline-line {
-  margin: 0; max-width: 42.5rem; font-size: 2.25rem; line-height: 1.1;
-  font-weight: 600; letter-spacing: -0.01em; text-wrap: balance;
-}
-.tagline .w { opacity: 0.3; transition: opacity 0.6s var(--ease-out); }
-.tagline.in .w { opacity: 1; }
-.final-cta { margin-top: 4rem; }
 footer.foot {
-  margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border);
+  margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border);
   color: var(--color-muted); font-size: 0.875rem;
   display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem;
 }
@@ -176,16 +163,13 @@ footer.foot a:hover { color: var(--color-accent); }
 }
 .toast.show { opacity: 1; }
 @media (max-width: 40rem) {
-  .hero { padding-top: 2rem; }
-  .hero h1 { font-size: 3rem; }
-  section.block h2 { font-size: 1.875rem; line-height: 1.2; }
-  .tagline-line { font-size: 1.875rem; line-height: 1.2; }
-  .page-mock { padding: 1rem; }
+  .hero h1 { font-size: 1.5rem; }
+  section.block h2 { font-size: 1.25rem; line-height: 1.3; }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast { transition: none; }
+  .fab { transition: none; }
   .reveal { opacity: 1; transform: none; transition: none; }
-  .tagline .w { opacity: 1; transition: none; }
 }
 </style>
 </head>
@@ -199,23 +183,19 @@ footer.foot a:hover { color: var(--color-accent); }
   <main>
     <div class="hero">
       <h1 data-i18n="hero_headline">Every time I dig through old notes, I can't find the one I want.</h1>
-      <p class="sub" data-i18n="hero_sub">Paste something in and memit keeps it. Three months later, search by the problem and find it.</p>
+      <p class="sub" data-i18n="hero_sub">Paste something in and memit keeps it. Three months later, it's still there.</p>
       <div class="cta-row">
-        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">Connect memit to AI</button>
-      </div>
-      <div class="hero-visual">
-        <p class="hero-caption" data-i18n="hero_caption">One memit page looks like this.</p>
-        <div class="page-mock">
-          <p class="pm-title" data-i18n="ex_title">Context is lost</p>
-          <p class="pm-summary" data-i18n="ex_summary">Months later the author forgets what was pasted, why, what problem it solved, or where to find it.</p>
-          <p class="pm-tags"><span data-i18n="ex_tags_label">Tags:</span> <span data-i18n="ex_tags">context loss</span></p>
-        </div>
+        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
       </div>
     </div>
 
     <section class="block reveal">
+      <p class="plain" data-i18n="positioning">Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together. No matter where you start, you can find it.</p>
+    </section>
+
+    <section class="block reveal">
       <h2 data-i18n="prob_h2">Found it, but can't remember why.</h2>
-      <p class="plain" data-i18n="prob_scene">Copy something useful and paste it into a note. Three months later it turns up again, and what it is, why it was kept, and where it is are all a mystery.</p>
+      <p class="plain" data-i18n="prob_scene">Copy something useful and paste it into a note. Three months later it turns up again, and what it is and why it was kept are a mystery.</p>
       <p class="plain" data-i18n="prob_turn">That's what memit is for.</p>
     </section>
 
@@ -229,14 +209,6 @@ footer.foot a:hover { color: var(--color-accent); }
       <p class="plain closing" data-i18n="closing_line">There's nothing to learn. Just paste it in.</p>
     </section>
 
-    <section class="tagline" id="tagline">
-      <p class="tagline-line" data-tagline="tagline_l1">Open it three months later,</p>
-      <p class="tagline-line" data-tagline="tagline_l2">and still know why it's there.</p>
-    </section>
-
-    <section class="final-cta reveal">
-      <button class="btn btn-primary" id="installBtn2" type="button" data-i18n="cta_connect">Connect memit to AI</button>
-    </section>
   </main>
 
   <footer class="foot">
@@ -248,10 +220,12 @@ footer.foot a:hover { color: var(--color-accent); }
   </footer>
 </div>
 
+<button class="btn btn-primary fab" id="fabBtn" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
+
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <h2 id="modalTitle" data-i18n="modal_title">Connect memit to AI</h2>
-    <p data-i18n="modal_body">Copy the text below to the AI and it will know how to connect to this memit.</p>
+    <h2 id="modalTitle" data-i18n="modal_title">Connect memit to your AI</h2>
+    <p data-i18n="modal_body">Copy the text below to your AI and it will know how to connect to this memit.</p>
     <textarea id="installPrompt" readonly></textarea>
     <div class="cta-row">
       <button class="btn btn-primary" id="copyPromptBtn" type="button" data-i18n="modal_copy">Copy</button>
@@ -268,16 +242,12 @@ footer.foot a:hover { color: var(--color-accent); }
     en: {
       title: "memit · personal wiki on Cloudflare",
       hero_headline: "Every time I dig through old notes, I can't find the one I want.",
-      hero_sub: "Paste something in and memit keeps it. Three months later, search by the problem and find it.",
-      cta_connect: "Connect memit to AI",
+      hero_sub: "Paste something in and memit keeps it. Three months later, it's still there.",
+      cta_connect: "Connect memit to your AI",
       cta_copy_mcp: "Copy MCP URL",
-      hero_caption: "One memit page looks like this.",
-      ex_title: "Context is lost",
-      ex_summary: "Months later the author forgets what was pasted, why, what problem it solved, or where to find it.",
-      ex_tags_label: "Tags:",
-      ex_tags: "context loss",
+      positioning: "Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together. No matter where you start, you can find it.",
       prob_h2: "Found it, but can't remember why.",
-      prob_scene: "Copy something useful and paste it into a note. Three months later it turns up again, and what it is, why it was kept, and where it is are all a mystery.",
+      prob_scene: "Copy something useful and paste it into a note. Three months later it turns up again, and what it is and why it was kept are a mystery.",
       prob_turn: "That's what memit is for.",
       ben_h2: "Why memit",
       b1_title: "Find it back",
@@ -287,13 +257,11 @@ footer.foot a:hover { color: var(--color-accent); }
       b3_title: "Pull it back anytime",
       b3_body: "Public by default. The author can pull it back anytime.",
       closing_line: "There's nothing to learn. Just paste it in.",
-      tagline_l1: "Open it three months later,",
-      tagline_l2: "and still know why it's there.",
       foot_skill: "Skill package",
       foot_health: "Health",
       foot_mcp: "MCP endpoint",
-      modal_title: "Connect memit to AI",
-      modal_body: "Copy the text below to the AI and it will know how to connect to this memit.",
+      modal_title: "Connect memit to your AI",
+      modal_body: "Copy the text below to your AI and it will know how to connect to this memit.",
       modal_copy: "Copy",
       modal_download: "Download skill.zip",
       modal_close: "Close",
@@ -304,16 +272,12 @@ footer.foot a:hover { color: var(--color-accent); }
     zh: {
       title: "memit · 跑在 Cloudflare 上的个人 wiki",
       hero_headline: "每次翻旧笔记，都找不到要找的那篇",
-      hero_sub: "东西粘进来，memit 记好。按当时遇到的问题搜，三个月后还找得到。",
-      cta_connect: "把 memit 接进 AI",
+      hero_sub: "东西粘进来，memit 记好。三个月后还找得到。",
+      cta_connect: "把 memit 接进你的 AI",
       cta_copy_mcp: "复制 MCP 地址",
-      hero_caption: "一页 memit 长这样。",
-      ex_title: "记录失去上下文",
-      ex_summary: "几个月后忘了粘贴的内容是什么、为什么记录、解决什么问题，甚至找不到这篇记录。",
-      ex_tags_label: "标签：",
-      ex_tags: "上下文丢失",
+      positioning: "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的，不管从哪儿想起，都能找到。",
       prob_h2: "翻出来了，也想不起来为什么",
-      prob_scene: "复制了一段有用的东西，贴进笔记里。三个月后翻出来，却想不起来它是什么、为什么留它，甚至找不到它在哪儿。",
+      prob_scene: "复制了一段有用的东西，贴进笔记里。三个月后翻出来，想不起来它是什么、为什么留它。",
       prob_turn: "这就是 memit 要解决的事。",
       ben_h2: "为什么用 memit",
       b1_title: "按问题搜",
@@ -323,13 +287,11 @@ footer.foot a:hover { color: var(--color-accent); }
       b3_title: "随时可以收回",
       b3_body: "写的东西默认公开，作者随时可以收回。",
       closing_line: "不用学什么，粘进来就行。",
-      tagline_l1: "三个月后翻出来，",
-      tagline_l2: "还知道它为什么在那儿。",
       foot_skill: "技能包",
       foot_health: "健康检查",
       foot_mcp: "MCP 端点",
-      modal_title: "把 memit 接进 AI",
-      modal_body: "把下面这段话复制给 AI，它就知道怎么连上这个 memit。",
+      modal_title: "把 memit 接进你的 AI",
+      modal_body: "把下面这段话复制给你的 AI，它就知道怎么连上这个 memit。",
       modal_copy: "复制",
       modal_download: "下载 skill.zip",
       modal_close: "关闭",
@@ -356,36 +318,6 @@ footer.foot a:hover { color: var(--color-accent); }
     return "en";
   }
 
-  function splitUnits(text) {
-    if (lang === "zh") return text.split("");
-    return text.split(" ");
-  }
-
-  function buildTagline() {
-    var tagline = document.getElementById("tagline");
-    var alreadyIn = tagline.classList.contains("in");
-    var lines = tagline.querySelectorAll("[data-tagline]");
-    for (var i = 0; i < lines.length; i++) {
-      var key = lines[i].getAttribute("data-tagline");
-      var units = splitUnits(I18N[lang][key]);
-      lines[i].textContent = "";
-      for (var j = 0; j < units.length; j++) {
-        var span = document.createElement("span");
-        span.className = "w";
-        span.textContent = units[j];
-        if (alreadyIn) {
-          span.style.transition = "none";
-        } else {
-          span.style.transitionDelay = (j * 60) + "ms";
-        }
-        lines[i].appendChild(span);
-        if (lang !== "zh" && j < units.length - 1) {
-          lines[i].appendChild(document.createTextNode(" "));
-        }
-      }
-    }
-  }
-
   function applyLang(next) {
     lang = next;
     var dict = I18N[lang];
@@ -396,7 +328,6 @@ footer.foot a:hover { color: var(--color-accent); }
       var key = nodes[i].getAttribute("data-i18n");
       if (dict[key] !== undefined) nodes[i].textContent = dict[key];
     }
-    buildTagline();
     document.getElementById("langToggle").textContent = dict.toggle_label;
     document.getElementById("installPrompt").value = dict.prompt.replace(/__ORIGIN__/g, origin);
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
@@ -446,7 +377,7 @@ footer.foot a:hover { color: var(--color-accent); }
     applyLang(lang === "zh" ? "en" : "zh");
   });
   document.getElementById("installBtn").addEventListener("click", openModal);
-  document.getElementById("installBtn2").addEventListener("click", openModal);
+  document.getElementById("fabBtn").addEventListener("click", openModal);
   document.getElementById("closeModalBtn").addEventListener("click", closeModal);
   backdrop.addEventListener("click", function (e) { if (e.target === backdrop) closeModal(); });
   document.addEventListener("keydown", function (e) {
@@ -471,19 +402,14 @@ footer.foot a:hover { color: var(--color-accent); }
     }, { threshold: 0.15 });
     var reveals = document.querySelectorAll(".reveal");
     for (var r = 0; r < reveals.length; r++) revealObserver.observe(reveals[r]);
-    var taglineObserver = new IntersectionObserver(function (entries) {
-      for (var t = 0; t < entries.length; t++) {
-        if (entries[t].isIntersecting) {
-          entries[t].target.classList.add("in");
-          taglineObserver.disconnect();
-        }
-      }
-    }, { threshold: 0.4 });
-    taglineObserver.observe(document.getElementById("tagline"));
+    var fab = document.getElementById("fabBtn");
+    var fabObserver = new IntersectionObserver(function (entries) {
+      fab.classList.toggle("show", !entries[0].isIntersecting);
+    });
+    fabObserver.observe(document.getElementById("installBtn"));
   } else {
     var fallbackReveals = document.querySelectorAll(".reveal");
     for (var f = 0; f < fallbackReveals.length; f++) fallbackReveals[f].classList.add("in");
-    document.getElementById("tagline").classList.add("in");
   }
 
   applyLang(detectLang());

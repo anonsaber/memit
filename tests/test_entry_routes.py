@@ -139,12 +139,12 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 
     The page is a promo page, not a manual: a complaint headline, a plain
-    subheadline, one primary CTA, the example page shown as the product,
-    a problem scene, three benefits, a one-line reassurance, and a tagline
-    reveal. It renders no build metadata and no code details (no field
-    names, no field count, no filenames). API clients (default Accept
-    */*) keep receiving the JSON summary, so the deploy verify step and
-    skill clients are unaffected.
+    subheadline, one primary CTA, a positioning paragraph, a problem
+    scene, three benefits, and a one-line reassurance. It renders no
+    build metadata and no code details (no field names, no field count,
+    no filenames). API clients (default Accept */*) keep receiving the
+    JSON summary, so the deploy verify step and skill clients are
+    unaffected.
     """
     app = create_asgi_app()
     async with app.router.lifespan_context(app):
@@ -161,24 +161,51 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "memit" in body
             assert "Every time I dig through old notes, I can't find the one I want." in body
             assert "每次翻旧笔记，都找不到要找的那篇" in body
-            assert "Connect memit to AI" in body
-            assert "把 memit 接进 AI" in body
-            assert "One memit page looks like this." in body
+            assert "Connect memit to your AI" in body
+            assert "把 memit 接进你的 AI" in body
+            assert "Connect memit to AI" not in body
+            assert "把 memit 接进 AI" not in body
+            assert "Paste something in and memit keeps it. Three months later, it's still there." in body
+            assert "东西粘进来，memit 记好。三个月后还找得到。" in body
+            assert "按当时遇到的问题搜，三个月后" not in body
+            assert "和普通 wiki 不一样" in body
+            assert "Unlike a regular wiki" in body
+            assert "连横合纵" in body
+            assert "Horizontal-Vertical Weaving" in body
+            assert "30 多个元素" in body
+            assert "30+ elements" in body
             assert "Found it, but can't remember why." in body
             assert "Why memit" in body
-            assert "Open it three months later," in body
-            assert "三个月后翻出来，" in body
             assert "不用学什么，粘进来就行。" in body
             assert "There's nothing to learn. Just paste it in." in body
             assert "How it works" not in body
             assert "怎么用" not in body
             assert 'class="steps"' not in body
+            assert "One memit page looks like this." not in body
+            assert "一页 memit 长这样。" not in body
+            assert "Context is lost" not in body
+            assert "记录失去上下文" not in body
+            assert "上下文丢失" not in body
+            assert "context loss" not in body
+            assert "Open it three months later," not in body
+            assert "还知道它为什么在那儿" not in body
+            assert "and still know why it's there" not in body
+            assert 'class="tagline"' not in body
+            assert 'id="tagline"' not in body
+            assert 'class="final-cta"' not in body
+            assert 'class="hero-visual"' not in body
+            assert 'class="page-mock"' not in body
+            assert "甚至找不到它在哪儿" not in body
+            assert "and where it is are all a mystery" not in body
+            assert 'id="fabBtn"' in body
+            assert 'class="btn btn-primary fab"' in body
+            assert "background-clip: text" not in body
+            assert "font-size: 1.875rem" in body
             assert "/download/skill.zip" in body
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" in body
             assert "memit-lang" in body
             assert "memit<span>.</span>" in body
-            assert "Context is lost" in body
             assert "36 fields" not in body
             assert "36 个字段" not in body
             assert "PAIN_POINTS.md" not in body
@@ -191,9 +218,9 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "One page looks like this" not in body
             assert BUILD_INFO["commit_short"] not in body
             assert "Copy MCP URL" in body
-            # The hero CTA, the final CTA, and the modal Copy are the only
-            # three btn-primary usages on the page.
-            assert body.count('class="btn btn-primary"') == 3
+            # The hero CTA, the floating CTA, and the modal Copy are the
+            # only three btn-primary usages on the page.
+            assert body.count('class="btn btn-primary') == 3
 
             json_resp = await client.get("/")
             assert json_resp.status_code == 200
