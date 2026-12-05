@@ -21,10 +21,15 @@ from mcp.server.mcpserver.tools.base import Tool
 from wiki.auth import (
     Action,
     PageAccessContext,
+    build_author_access_rule,
+    build_page_readers_rule,
     deserialize_rule,
     evaluate_access,
+    evaluate_visibility_management,
     get_current_security_state,
     is_admin_principal,
+    normalize_email,
+    page_readers_rule_id,
     serialize_rule,
 )
 from wiki.blobs import BlobStore
@@ -54,13 +59,15 @@ from wiki.search_graph import (
     query_wiki_graph,
     search_wiki_pages,
 )
-from wiki.storage import EmailAssetStore, QueryStore, WikiStorage
+from wiki.storage import EmailAssetStore, QueryStore, UserStore, WikiStorage
 from wiki.submission import (
     delete_wiki_page,
     diff_wiki_revisions,
     list_wiki_revisions,
     lock_wiki_page,
+    page_access_context,
     read_wiki_page,
+    resolve_page_owner_actor_ids,
     submit_wiki_version,
     unlock_wiki_page,
 )
@@ -212,6 +219,7 @@ def build_wiki_tools(
     blobs: BlobStore,
     reviewer: ContentReviewer,
     vector_index: VectorIndex | None = None,
+    user_store: UserStore | None = None,
 ) -> list[Tool]:
     """Construct MCP Tool instances for contract discovery, submission, read, and authorization."""
     validate_tool = Tool.from_function(
@@ -364,6 +372,91 @@ def build_wiki_tools(
         await _require_permission_management(storage)
         deleted = await storage.delete_access_rule(rule_id)
         return {"deleted": deleted, "rule_id": rule_id}
+
+    async def _resolve_reader_emails(
+        reader_emails: list[str],
+    ) -> tuple[list[str], list[str], list[str]]:
+        """Resolve reader emails to actor ids; return (actor_ids, emails, unknown)."""
+        if user_store is None:
+            raise ToolError("Unified user store is not configured on this instance.")
+        actor_ids: list[str] = []
+        emails: list[str] = []
+        unknown: list[str] = []
+        for raw_email in reader_emails:
+            try:
+                email = normalize_email(raw_email)
+            except ValueError:
+                unknown.append(raw_email)
+                continue
+            user = await user_store.get_user_by_email(email)
+            if user is None:
+                unknown.append(raw_email)
+            else:
+                actor_ids.append(user.user_id)
+                emails.append(email)
+        return actor_ids, emails, unknown
+
+    async def set_page_readers_handler(page_id: str, reader_emails: list[str]) -> dict[str, Any]:
+        """Set who may read a page by naming reader emails (owner or manage_permissions).
+
+        An empty reader list deletes the readers rule. An allow rule with an
+        empty actor set must never be stored: it would match every caller.
+        # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+        """
+        sec = get_current_security_state()
+        if not sec.principal.authenticated or not sec.principal.actor_id:
+            raise ToolError("Unauthenticated callers cannot manage page readers.")
+        state = await storage.get_page_state(page_id)
+        if state is None:
+            raise ToolError(f"Unknown page: {page_id!r}.")
+        rules = await storage.list_access_rules()
+        owners = await resolve_page_owner_actor_ids(storage, rules, page_id)
+        decision = evaluate_visibility_management(
+            rules, sec.principal, page_access_context(state), sec.source_ip, owners
+        )
+        if not decision.allowed:
+            raise ToolError(f"Forbidden: {decision.reason}")
+        actor_ids, emails, unknown = await _resolve_reader_emails(reader_emails)
+        if unknown:
+            raise ToolError(f"Unknown reader email(s): {', '.join(unknown)}.")
+        now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if not actor_ids:
+            deleted = await storage.delete_access_rule(page_readers_rule_id(page_id))
+            return {"status": "cleared", "page_id": page_id, "deleted": deleted, "readers": []}
+        rule = build_page_readers_rule(page_id, frozenset(sorted(set(actor_ids))))
+        await storage.upsert_access_rule(rule, now_iso)
+        return {"status": "saved", "page_id": page_id, "readers": sorted(set(emails))}
+
+    async def set_page_owner_handler(page_id: str, owner_email: str) -> dict[str, Any]:
+        """Transfer page ownership to another user by email (requires manage_permissions).
+
+        Ownership is the page's author access rule: replacing it moves read and
+        modify access to the new owner. The previous owner loses access unless
+        named as a reader; the readers rule is left untouched.
+        # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+        """
+        await _require_permission_management(storage)
+        state = await storage.get_page_state(page_id)
+        if state is None:
+            raise ToolError(f"Unknown page: {page_id!r}.")
+        if user_store is None:
+            raise ToolError("Unified user store is not configured on this instance.")
+        try:
+            email = normalize_email(owner_email)
+        except ValueError as exc:
+            raise ToolError(f"Invalid owner email: {owner_email!r}.") from exc
+        user = await user_store.get_user_by_email(email)
+        if user is None:
+            raise ToolError(f"Unknown user email: {owner_email!r}.")
+        now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rule = build_author_access_rule(page_id, user.user_id)
+        await storage.upsert_access_rule(rule, now_iso)
+        return {
+            "status": "transferred",
+            "page_id": page_id,
+            "owner_actor_id": user.user_id,
+            "owner_email": user.email,
+        }
 
     async def list_pending_emails_handler(include_cleared: bool = False) -> dict[str, Any]:
         """List pending emails awaiting agent processing."""
@@ -831,6 +924,25 @@ def build_wiki_tools(
             title="Delete Authorization Rule",
             description="Delete an authorization rule by ID. Requires manage_permissions.",
         ),
+        Tool.from_function(
+            set_page_readers_handler,
+            name="set_page_readers",
+            title="Set Page Readers",
+            description=(
+                "Set who may read a page by naming reader emails. "
+                "Page owner or manage_permissions. An empty list clears the reader list."
+            ),
+        ),
+        Tool.from_function(
+            set_page_owner_handler,
+            name="set_page_owner",
+            title="Transfer Page Ownership",
+            description=(
+                "Transfer page ownership to another user by email. "
+                "Requires manage_permissions. The previous owner loses read and modify "
+                "access unless named as a reader."
+            ),
+        ),
     ]
 
 
@@ -841,12 +953,19 @@ def create_wiki_mcp_server(
     blobs: BlobStore,
     reviewer: ContentReviewer,
     vector_index: VectorIndex | None = None,
+    user_store: UserStore | None = None,
 ) -> MCPServer[Any]:
     """Create the stateless official MCP SDK server with all Wiki tools."""
     return MCPServer(
         name="memit",
         instructions=MCP_CONTRACT_INSTRUCTIONS,
         tools=build_wiki_tools(
-            storage, email_store, query_store, blobs, reviewer, vector_index=vector_index
+            storage,
+            email_store,
+            query_store,
+            blobs,
+            reviewer,
+            vector_index=vector_index,
+            user_store=user_store,
         ),
     )

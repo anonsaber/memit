@@ -164,6 +164,91 @@ def is_page_read_restricted(
     )
 
 
+def author_access_rule_id(page_id: str) -> str:
+    """Return the deterministic rule id naming a page's owner access rule."""
+    return f"author-access-{page_id}"
+
+
+def page_readers_rule_id(page_id: str) -> str:
+    """Return the deterministic rule id naming a page's named-reader rule."""
+    return f"page-readers-{page_id}"
+
+
+def build_author_access_rule(page_id: str, owner_actor_id: str) -> AccessRule:
+    """Build the allow rule granting a page owner read and modify on their page.
+
+    The rule is the ownership record: whoever it names is the page owner.
+    Admins keep full access through the bootstrap admin rule; delete, lock,
+    and unlock stay admin-only.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    return AccessRule(
+        rule_id=author_access_rule_id(page_id),
+        effect="allow",
+        actions=frozenset({Action.READ, Action.MODIFY}),
+        page_ids=frozenset({page_id}),
+        categories=frozenset(),
+        tags=frozenset(),
+        actor_ids=frozenset({owner_actor_id}),
+        roles=frozenset(),
+        cidrs=(),
+        require_authenticated=True,
+    )
+
+
+def build_page_readers_rule(page_id: str, reader_actor_ids: frozenset[str]) -> AccessRule:
+    """Build the allow rule granting named readers read access to one page.
+
+    An empty reader set must never be stored: an allow rule with no actor
+    constraint matches every caller and would open a restricted page to all.
+    Callers delete the rule instead of storing an empty one.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    return AccessRule(
+        rule_id=page_readers_rule_id(page_id),
+        effect="allow",
+        actions=frozenset({Action.READ}),
+        page_ids=frozenset({page_id}),
+        categories=frozenset(),
+        tags=frozenset(),
+        actor_ids=reader_actor_ids,
+        roles=frozenset(),
+        cidrs=(),
+        require_authenticated=True,
+    )
+
+
+def find_page_owner_actor_ids(rules: Sequence[AccessRule], page_id: str) -> frozenset[str]:
+    """Return the actor ids named by a page's author access rule, if one exists."""
+    for rule in rules:
+        if rule.rule_id == author_access_rule_id(page_id) and rule.effect == "allow":
+            return rule.actor_ids
+    return frozenset()
+
+
+def evaluate_visibility_management(
+    rules: Sequence[AccessRule],
+    principal: Principal,
+    resource: PageAccessContext,
+    source_ip: str | None,
+    owner_actor_ids: frozenset[str],
+) -> AuthorizationDecision:
+    """Decide whether the caller may change a page's read visibility.
+
+    A page owner may manage their own page's visibility; anyone else needs
+    Action.MANAGE_PERMISSIONS.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    if principal.authenticated and principal.actor_id in owner_actor_ids:
+        return AuthorizationDecision(
+            allowed=True,
+            action=Action.MANAGE_PERMISSIONS,
+            reason="Page owner may manage read visibility.",
+            matched_rule_ids=(),
+        )
+    return evaluate_access(rules, principal, Action.MANAGE_PERMISSIONS, resource, source_ip)
+
+
 def evaluate_access(
     rules: Sequence[AccessRule],
     principal: Principal,
@@ -202,6 +287,21 @@ def evaluate_access(
             action=action,
             reason=f"Permitted by rule(s): {', '.join(allow_matches)}.",
             matched_rule_ids=allow_matches,
+        )
+
+    # Authenticated users and admins may create pages by default; an explicit
+    # deny rule above still wins, so creation can be closed per page or user.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable.
+    if (
+        action is Action.CREATE
+        and principal.authenticated
+        and bool(principal.roles & {"admin", "user"})
+    ):
+        return AuthorizationDecision(
+            allowed=True,
+            action=action,
+            reason="Authenticated users may create pages by default.",
+            matched_rule_ids=(),
         )
 
     # Unrestricted pages are publicly readable by default, including for anonymous users.

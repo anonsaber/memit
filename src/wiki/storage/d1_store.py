@@ -162,6 +162,23 @@ class D1WikiStorage:
             .all()
         )
 
+    async def get_page_creator(self, page_id: str) -> str | None:
+        """Return the actor_id of a page's first revision (its creator), if any."""
+        row = _to_py(
+            await self._db.prepare(
+                """
+                SELECT actor_id FROM page_revisions
+                WHERE page_id = ?
+                ORDER BY revision ASC LIMIT 1
+                """
+            )
+            .bind(page_id)
+            .first()
+        )
+        if not row:
+            return None
+        return str(dict(row)["actor_id"])
+
     async def save_version(
         self,
         page: dict[str, Any],

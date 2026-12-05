@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Local user + personal MCP token | D1 `users` & `user_tokens` + `BOOTSTRAP_ADMIN_EMAILS` (optional) | Unified local user source keyed by platform-unique lowercase `email`. Supports `email + password` login (`PBKDF2-HMAC-SHA256`), self-service registration, and per-user personal MCP Bearer tokens (`memit_mcp_*`). First registered user (when `users` is empty) or emails in `BOOTSTRAP_ADMIN_EMAILS` receive `["admin", "user"]` and auto-seed `bootstrap-role-admin-all` in `access_rules`. |
 | Static token | `AUTH_TOKENS_JSON` secret | JSON map `token -> {actor_id, roles[], provider, claims{}}`. Simplest option for service/CI tokens. |
-| OIDC (JWKS) + email binding | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL` (optional), `OIDC_ALGORITHMS` (default `RS256,ES256,PS256`), `OIDC_ACTOR_CLAIM` (default `sub`), `OIDC_ROLES_CLAIM` (default `groups`), `OIDC_PROVIDER_NAME` (default `oidc`) | Verifies RS256/ES256/PS256 access tokens against the issuer's JWKS (cached 300 s) and binds to the local user by verified lowercase `email` (`email_verified=false` is rejected). Unknown verified OIDC emails are auto-provisioned as standard `user` accounts (`roles=["user"]`). Disabled users are blocked across local login, personal MCP tokens, and OIDC. The reference deployment runs Dex (see `docker-compose.oidc.yml` + `config/dex.yaml`). |
+| OIDC (JWKS) + email binding | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL` (optional), `OIDC_ALGORITHMS` (default `RS256,ES256,PS256`), `OIDC_ACTOR_CLAIM` (default `sub`), `OIDC_ROLES_CLAIM` (default `groups`), `OIDC_PROVIDER_NAME` (default `oidc`) | Verifies RS256/ES256/PS256 access tokens against the issuer's JWKS (cached 300 s) and binds to the local user by verified lowercase `email` (`email_verified=false` is rejected). Unknown verified OIDC emails are auto-provisioned as standard `user` accounts (`roles=["user"]`), unless `ALLOW_SELF_REGISTRATION` is off — then unknown emails are rejected and only existing accounts can bind. Disabled users are blocked across local login, personal MCP tokens, and OIDC. The reference deployment runs Dex (see `docker-compose.oidc.yml` + `config/dex.yaml`). |
 
 Adapters chain: a request is identified by the first adapter that
 recognizes its credential. `whoami` reports the resolved `actor_id`,
@@ -63,16 +63,55 @@ modify) and the rule does not apply.
 Rules are managed through MCP (permission `MANAGE_PERMISSIONS` required):
 `list_access_rules`, `upsert_access_rule`, `delete_access_rule`, and
 `check_access` (ask the server whether a given principal may perform a
-given action on a given page from a given IP).
+given action on a given page from a given IP). Page owners and admins
+also manage per-page access with `set_page_readers` and `set_page_owner`
+(see Ownership above).
 
 Rules may also match on `categories` and `tags`, so a policy can cover a
 whole topic area rather than one page at a time.
+
+## Registration control
+
+`ALLOW_SELF_REGISTRATION` (Worker var, default on) controls whether new
+users may register. Set it to `false`, `0`, `no`, or `off` to close
+registration. It gates both doors: local self-service registration
+(`POST /api/v1/auth/register` returns 403) and OIDC auto-provisioning of
+unknown verified emails (rejected; existing accounts still bind). Admins
+can still create users at `POST /api/v1/admin/users`.
+
+Turn registration off only after the admin account exists: with no users
+at all and registration off, nobody can sign in except through a static
+token (`AUTH_TOKENS_JSON`) carrying an `admin` role.
+
+## Ownership: creator + admin edit
+
+Every page has an owner. On each submit the server creates the page's
+author rule (`author-access-<page_id>`, read + modify for the owner) when
+none exists yet, so the creator keeps read and modify access on their own
+page — including restricted pages. Only the creator and admins may edit a
+page; delete, lock, and unlock stay admin-only.
+
+- Any authenticated user may create pages by default (an explicit deny
+  rule can close creation), and the creator may restrict their own new
+  page without `manage_permissions`.
+- The owner manages who can read the page with `set_page_readers`
+  (page owner or `manage_permissions`): name reader emails, and the
+  server resolves them to user accounts. An empty list deletes the
+  readers rule. Never store an empty allow rule — one with no actor
+  constraint matches every caller.
+- An admin moves ownership with `set_page_owner` (`manage_permissions`
+  required): give the new owner's email. The previous owner loses read
+  and modify access unless named as a reader; the readers rule is left
+  untouched.
+- Pages created before owner rules existed keep their original creator
+  as owner (first revision's actor); the rule is created for them on the
+  next update.
 
 ## Visibility changes need their own check
 
 When background maintenance changes tags, categories, or the graph, any
 step that would change who can see something is checked separately
-against the modify-permissions grant. A maintenance agent that re-tags a
+against the page owner or the modify-permissions grant. A maintenance agent that re-tags a
 page cannot leak a restricted page to readers who had no access: reads of
 body text, attachments, search results, graph edges, cross-page
 references, and history versions all enforce the reader's permissions.

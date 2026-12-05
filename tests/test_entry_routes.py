@@ -132,3 +132,36 @@ async def test_health_and_mcp_discovery() -> None:
             result_payload = json.loads(call_resp.json()["result"]["content"][0]["text"])
             assert result_payload["valid"] is False
             assert result_payload["error_count"] == FIELD_COUNT
+
+
+@pytest.mark.asyncio
+async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() -> None:
+    """GET / with a browser Accept header returns the bilingual landing page HTML.
+
+    API clients (default Accept */*) keep receiving the JSON summary, so the
+    deploy verify step and skill clients are unaffected.
+    """
+    app = create_asgi_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            html_resp = await client.get(
+                "/",
+                headers={"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+            )
+            assert html_resp.status_code == 200
+            assert "text/html" in html_resp.headers["content-type"]
+            assert html_resp.headers["x-memit-api-version"] == API_VERSION
+            body = html_resp.text
+            assert "memit" in body
+            assert "36" in body
+            assert "/download/skill.zip" in body
+            assert "github.com/anonsaber/memit" in body
+            assert "/mcp" in body
+            assert "memit-lang" in body
+            assert BUILD_INFO["commit_short"] in body
+
+            json_resp = await client.get("/")
+            assert json_resp.status_code == 200
+            assert json_resp.json()["service"] == "memit"
+            assert json_resp.json()["field_count"] == FIELD_COUNT

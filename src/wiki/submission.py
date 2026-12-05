@@ -16,10 +16,14 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from wiki.auth import (
+    AccessRule,
     Action,
     PageAccessContext,
     Principal,
+    build_author_access_rule,
     evaluate_access,
+    evaluate_visibility_management,
+    find_page_owner_actor_ids,
     resolve_page_policy_state,
     visibility_changed_by_metadata,
 )
@@ -120,6 +124,50 @@ def _context_from_payload(payload: dict[str, Any], read_restricted: bool) -> Pag
 def _context_from_state(state: StoredPageState) -> PageAccessContext:
     """Build a PageAccessContext from a persisted StoredPageState."""
     return _context_from_payload(state.latest_payload, state.read_restricted)
+
+
+def page_access_context(state: StoredPageState) -> PageAccessContext:
+    """Build a PageAccessContext from a persisted StoredPageState."""
+    return _context_from_state(state)
+
+
+async def resolve_page_owner_actor_ids(
+    storage: WikiStorage,
+    rules: Sequence[AccessRule],
+    page_id: str,
+) -> frozenset[str]:
+    """Return the actor ids owning a page: its author rule, else its creator.
+
+    Pages created before owner rules existed fall back to the first revision's
+    actor, so legacy pages keep their original creator as owner.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    owners = find_page_owner_actor_ids(rules, page_id)
+    if owners:
+        return owners
+    creator = await storage.get_page_creator(page_id)
+    return frozenset({creator}) if creator is not None else frozenset()
+
+
+async def _ensure_author_access_rule(
+    storage: WikiStorage,
+    rules: Sequence[AccessRule],
+    page_id: str,
+    owner_actor_ids: frozenset[str],
+) -> AccessRule | None:
+    """Create the page owner access rule when none exists yet, returning it.
+
+    Runs before saving so a failed rule write rejects the submission
+    instead of leaving a restricted page its owner cannot read.
+    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
+    """
+    if find_page_owner_actor_ids(rules, page_id):
+        return None
+    if not owner_actor_ids:
+        return None
+    rule = build_author_access_rule(page_id, sorted(owner_actor_ids)[0])
+    await storage.upsert_access_rule(rule, _utc_now_iso())
+    return rule
 
 
 def _reject_submission(
@@ -342,19 +390,15 @@ async def submit_wiki_version(
                 None,
             )
 
-        if requested_read_restricted is True:
-            perm_decision = evaluate_access(
-                rules, principal, Action.MANAGE_PERMISSIONS, target_ctx, source_ip
+        # The creator may restrict their own new page; no manage_permissions needed.
+        # The author rule is created before saving so the owner keeps read/modify.
+        owner_actor_id = principal.actor_id
+        if owner_actor_id is not None:
+            created_rule = await _ensure_author_access_rule(
+                storage, rules, page_id, frozenset({owner_actor_id})
             )
-            if not perm_decision.allowed:
-                return _reject_submission(
-                    "forbidden",
-                    403,
-                    f"Forbidden (manage_permissions required to restrict read): {perm_decision.reason}",
-                    page_id,
-                    [{"path": "$.policy_ref", "reason": perm_decision.reason}],
-                    None,
-                )
+            if created_rule is not None:
+                rules = (*rules, created_rule)
 
         previous_payload: dict[str, Any] | None = None
         newly_retired: frozenset[str] = frozenset()
@@ -413,6 +457,14 @@ async def submit_wiki_version(
                 None,
             )
 
+        # Resolve the owner before the modify check: legacy pages created before
+        # owner rules existed gain one for their creator, so the creator keeps
+        # modify access on their own page.
+        owner_actor_ids = await resolve_page_owner_actor_ids(storage, rules, page_id)
+        created_rule = await _ensure_author_access_rule(storage, rules, page_id, owner_actor_ids)
+        if created_rule is not None:
+            rules = (*rules, created_rule)
+
         existing_ctx = _context_from_state(existing)
         modify_decision = evaluate_access(rules, principal, Action.MODIFY, existing_ctx, source_ip)
         if not modify_decision.allowed:
@@ -434,14 +486,15 @@ async def submit_wiki_version(
         )
         after_ctx = _context_from_payload(page, effective_restricted)
 
-        # Changing read restriction or altering tag/category visibility requires manage_permissions.
+        # Changing read restriction or altering tag/category visibility requires
+        # the page owner or manage_permissions.
         visibility_altered = (
             effective_restricted != existing.read_restricted
             or visibility_changed_by_metadata(existing_ctx, after_ctx, rules, (principal,), (source_ip,))
         )
         if visibility_altered:
-            perm_decision = evaluate_access(
-                rules, principal, Action.MANAGE_PERMISSIONS, existing_ctx, source_ip
+            perm_decision = evaluate_visibility_management(
+                rules, principal, existing_ctx, source_ip, owner_actor_ids
             )
             if not perm_decision.allowed:
                 return _reject_submission(
@@ -449,7 +502,8 @@ async def submit_wiki_version(
                     403,
                     (
                         "Forbidden: updating tags, categories, or policy in a way that alters "
-                        f"read visibility requires manage_permissions ({perm_decision.reason})."
+                        "read visibility requires the page owner or manage_permissions "
+                        f"({perm_decision.reason})."
                     ),
                     page_id,
                     [{"path": "$.policy_ref", "reason": perm_decision.reason}],

@@ -12,7 +12,10 @@ from wiki.auth.policy import (
     Action,
     PageAccessContext,
     PolicyEngine,
+    build_author_access_rule,
     evaluate_access,
+    evaluate_visibility_management,
+    find_page_owner_actor_ids,
     resolve_page_policy_state,
     visibility_changed_by_metadata,
 )
@@ -248,3 +251,85 @@ def test_policy_store_serialization_roundtrip() -> None:
     assert serialized["cidrs"] == ["203.0.113.8/32"]
     assert store.delete_rule("rule-cat-ops") is True
     assert store.list_rules() == ()
+
+
+def test_authenticated_users_may_create_pages_by_default() -> None:
+    """Authenticated users and admins may create pages; anonymous and role-less callers may not."""
+    page = _page("page-new", set(), set(), False)
+    assert evaluate_access([], _user("user-a", {"user"}), Action.CREATE, page, None).allowed is True
+    assert (
+        evaluate_access([], _user("admin-a", {"admin"}), Action.CREATE, page, None).allowed is True
+    )
+    assert evaluate_access([], ANONYMOUS_PRINCIPAL, Action.CREATE, page, None).allowed is False
+    assert (
+        evaluate_access([], _user("token-only", set()), Action.CREATE, page, None).allowed is False
+    )
+
+
+def test_explicit_deny_still_blocks_default_create() -> None:
+    """An explicit deny rule beats the authenticated-create default."""
+    deny = AccessRule(
+        rule_id="deny-create",
+        effect="deny",
+        actions=frozenset({Action.CREATE}),
+        page_ids=frozenset(),
+        categories=frozenset(),
+        tags=frozenset(),
+        actor_ids=frozenset({"user-a"}),
+        roles=frozenset(),
+        cidrs=(),
+        require_authenticated=True,
+    )
+    page = _page("page-new", set(), set(), False)
+    assert (
+        evaluate_access([deny], _user("user-a", {"user"}), Action.CREATE, page, None).allowed
+        is False
+    )
+    assert (
+        evaluate_access([deny], _user("user-b", {"user"}), Action.CREATE, page, None).allowed
+        is True
+    )
+
+
+def test_author_rule_names_owner_and_visibility_management() -> None:
+    """The author rule grants the owner read+modify; only the owner or manage_permissions may change visibility."""
+    page = _page("page-own", {"linux"}, {"epel"}, True)
+    owner = _user("user-owner", {"user"})
+    other = _user("user-other", {"user"})
+    admin = _user("user-admin", {"admin"})
+    rule = build_author_access_rule("page-own", "user-owner")
+    assert rule.rule_id == "author-access-page-own"
+    assert rule.actions == frozenset({Action.READ, Action.MODIFY})
+    assert find_page_owner_actor_ids([rule], "page-own") == frozenset({"user-owner"})
+    assert find_page_owner_actor_ids([rule], "page-other") == frozenset()
+
+    rules = [rule]
+    assert evaluate_access(rules, owner, Action.MODIFY, page, None).allowed is True
+    assert evaluate_access(rules, other, Action.MODIFY, page, None).allowed is False
+    assert evaluate_access(rules, owner, Action.READ, page, None).allowed is True
+    assert evaluate_access(rules, other, Action.READ, page, None).allowed is False
+
+    assert (
+        evaluate_visibility_management(rules, owner, page, None, frozenset({"user-owner"})).allowed
+        is True
+    )
+    assert (
+        evaluate_visibility_management(rules, other, page, None, frozenset({"user-owner"})).allowed
+        is False
+    )
+
+    admin_rule = AccessRule(
+        rule_id="bootstrap-role-admin-all",
+        effect="allow",
+        actions=frozenset({Action.MANAGE_PERMISSIONS}),
+        page_ids=frozenset(),
+        categories=frozenset(),
+        tags=frozenset(),
+        actor_ids=frozenset(),
+        roles=frozenset({"admin"}),
+        cidrs=(),
+        require_authenticated=True,
+    )
+    assert evaluate_visibility_management(
+        [rule, admin_rule], admin, page, None, frozenset({"user-owner"})
+    ).allowed is True

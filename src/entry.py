@@ -21,7 +21,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from workers import WorkerEntrypoint, asgi
 
 from wiki.auth import (
@@ -42,6 +42,7 @@ from wiki.build_info import BUILD_INFO
 from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION, validate_page
 from wiki.email_ingest import ingest_raw_email
 from wiki.internal_api import build_internal_api_routes
+from wiki.landing_page import build_landing_html
 from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
 from wiki.review import (
@@ -200,6 +201,7 @@ def _build_identity_adapter_from_env(
                     user_store=user_store,
                     bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
                     on_admin_provisioned=on_admin,
+                    allow_self_registration=_read_allow_self_registration(env),
                 )
             )
         else:
@@ -238,12 +240,26 @@ def build_asgi_app(
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
     mcp_server = create_wiki_mcp_server(
-        storage, email_store, query_store, blobs, reviewer, vector_index=vector_index
+        storage,
+        email_store,
+        query_store,
+        blobs,
+        reviewer,
+        vector_index=vector_index,
+        user_store=user_store,
     )
 
     @mcp_server.custom_route("/", methods=["GET"])
-    async def root_handler(request: Request) -> JSONResponse:
-        """Expose deployed commit metadata, active contract version, and latest/v1 endpoints."""
+    async def root_handler(request: Request) -> Response:
+        """Serve the landing page to browsers; keep the JSON summary for API clients.
+
+        Browsers navigate with `text/html` in Accept; API clients (httpx,
+        urllib, the deploy verify step) send `*/*` and keep receiving JSON.
+        # [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
+        """
+        accept = request.headers.get("accept", "")
+        if "text/html" in accept.lower():
+            return HTMLResponse(build_landing_html(BUILD_INFO, FIELD_COUNT))
         return JSONResponse(
             {
                 "service": BUILD_INFO["service"],

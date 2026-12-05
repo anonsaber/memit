@@ -102,6 +102,10 @@ class WikiStorage(Protocol):
         """List timeline revision summaries for a page ordered ascending by revision."""
         ...
 
+    async def get_page_creator(self, page_id: str) -> str | None:
+        """Return the actor_id of a page's first revision (its creator), if any."""
+        ...
+
     async def save_version(
         self,
         page: dict[str, Any],

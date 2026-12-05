@@ -258,7 +258,8 @@ class OidcEmailBindingIdentityAdapter:
 
     - If a local account with the same email already exists, resolves to that exact user_id & roles.
     - If the email is unknown, automatically provisions a standard user ('user' role, or 'admin'
-      if in bootstrap_admin_emails).
+      if in bootstrap_admin_emails), unless allow_self_registration is False, in which case
+      unknown emails are rejected and only existing accounts can bind.
     - Rejects OIDC tokens where email_verified is explicitly False.
     # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
     """
@@ -269,11 +270,13 @@ class OidcEmailBindingIdentityAdapter:
         user_store: UserStore,
         bootstrap_admin_emails: Iterable[str] = (),
         on_admin_provisioned: Callable[[str], Awaitable[None]] | None = None,
+        allow_self_registration: bool = True,
     ) -> None:
         self._oidc_adapter = oidc_adapter
         self._user_store = user_store
         self._bootstrap_admins = frozenset(e.strip().lower() for e in bootstrap_admin_emails if e.strip())
         self._on_admin_provisioned = on_admin_provisioned
+        self._allow_self_registration = allow_self_registration
 
     async def authenticate_async(self, context: RequestAuthContext) -> Principal | None:
         """Authenticate OIDC JWT via inner adapter and bind/provision unified user by email."""
@@ -304,6 +307,12 @@ class OidcEmailBindingIdentityAdapter:
 
         user = await self._user_store.get_user_by_email(email)
         if user is None:
+            if not self._allow_self_registration:
+                logger.warning(
+                    "Rejecting OIDC auto-provision for %r: self-service registration is disabled.",
+                    email,
+                )
+                return None
             now_iso = utc_now_iso()
             display_name = str(inner.claims.get("name") or email.split("@", 1)[0]).strip()
             roles = (

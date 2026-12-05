@@ -7,8 +7,9 @@
 
 ## 1. Connect
 
-1. `GET /` — returns `service`, `api_version`, `schema_version`,
-   `field_count`, `build` (commit), and the endpoint map. If this fails,
+1. `GET /` — for API clients (Accept `*/*`) returns `service`, `api_version`, `schema_version`,
+   `field_count`, `build` (commit), and the endpoint map. A browser (Accept
+   `text/html`) instead receives the bilingual landing page. If this fails,
    the deployment is down or the URL is wrong; stop and fix that first.
 2. `GET /v1/health` — `status: ok`, plus a contract self-check
    (`probe_error_count`, `probe_ms`).

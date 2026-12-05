@@ -33,7 +33,8 @@ truth, not this file):
    `https://memit.<subdomain>.workers.dev`) and, if the deployment requires
    it, a bearer token.
 2. Check the deployment first:
-   `GET /` (service, api/schema version, field count, build commit) and
+   `GET /` (service, api/schema version, field count, build commit — a
+   browser gets the landing page instead) and
    `GET /v1/health`. Or run `scripts/check_memit.py <base-url>`.
 3. Connect to MCP: Streamable HTTP `POST /mcp`. Authenticate with
    `Authorization: Bearer <token>` when the deployment requires it.
