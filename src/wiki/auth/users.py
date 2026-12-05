@@ -53,8 +53,8 @@ def normalize_email(raw_email: str) -> str:
 
 def validate_password_strength(password: str) -> None:
     """Enforce baseline password length without imposing brittle character-class rules."""
-    if not isinstance(password, str) or len(password) < 8 or len(password) > 256:
-        raise ValueError("Password must be between 8 and 256 characters.")
+    if not isinstance(password, str) or len(password) < 12 or len(password) > 256:
+        raise ValueError("Password must be between 12 and 256 characters.")
 
 
 def hash_password(password: str) -> str:
