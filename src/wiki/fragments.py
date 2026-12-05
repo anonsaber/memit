@@ -127,7 +127,11 @@ async def resolve_page_inclusions(
             continue
 
         effective_revision = pinned_revision if is_historical_view else target_state.current_revision
-        target_payload = await storage.get_revision(target_page_id, effective_revision)
+        target_payload = (
+            target_state.latest_payload
+            if effective_revision == target_state.current_revision
+            else await storage.get_revision(target_page_id, effective_revision)
+        )
         if target_payload is None:
             resolved_list.append(
                 {

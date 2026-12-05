@@ -46,6 +46,7 @@ from wiki.auth.users import (
     OidcEmailBindingIdentityAdapter,
     generate_bearer_token,
     hash_password,
+    hash_password_async,
     hash_token,
     is_admin_principal,
     normalize_email,
@@ -54,6 +55,7 @@ from wiki.auth.users import (
     utc_now_iso,
     validate_password_strength,
     verify_password,
+    verify_password_async,
 )
 
 __all__ = [
@@ -87,6 +89,7 @@ __all__ = [
     "generate_bearer_token",
     "get_current_security_state",
     "hash_password",
+    "hash_password_async",
     "hash_token",
     "is_admin_principal",
     "is_page_read_restricted",
@@ -101,5 +104,6 @@ __all__ = [
     "utc_now_iso",
     "validate_password_strength",
     "verify_password",
+    "verify_password_async",
     "visibility_changed_by_metadata",
 ]

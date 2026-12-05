@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import logging
@@ -93,7 +94,7 @@ class WorkersFetchJsonGetter:
         """Execute an outbound HTTP GET via Cloudflare Workers fetch."""
         from workers import fetch
 
-        resp = await fetch(url, method=HTTPMethod.GET)
+        resp = await asyncio.wait_for(fetch(url, method=HTTPMethod.GET), timeout=timeout_seconds)
         status = int(resp.status)
         if status != 200:
             raise RuntimeError(f"OIDC metadata/JWKS GET {url} failed with HTTP {status}")
@@ -266,6 +267,8 @@ class OidcJwksIdentityAdapter:
         self._keys_by_kid: dict[str, Any] = {}
         self._all_keys: list[Any] = []
         self._cache_expires_at: float = 0.0
+        self._unknown_kid_cooldown_until: float = 0.0
+        self._unknown_kid_cooldown_seconds: float = 30.0
 
     async def _resolve_jwks_url(self) -> str:
         """Discover jwks_uri via /.well-known/openid-configuration if not explicitly configured."""
@@ -307,17 +310,20 @@ class OidcJwksIdentityAdapter:
         self._cache_expires_at = time.monotonic() + self._cache_ttl_seconds
 
     async def _get_candidate_keys(self, kid: str | None) -> list[Any]:
-        """Return cached signing keys, refreshing once on expiry or unknown kid."""
+        """Return cached signing keys, refreshing once on expiry or unknown kid (with cooldown on miss)."""
         now = time.monotonic()
         if now >= self._cache_expires_at or not self._all_keys:
             await self._refresh_jwks()
         if kid:
             if kid in self._keys_by_kid:
                 return [self._keys_by_kid[kid]]
-            # Key rotation: refresh JWKS once when encountering an unknown kid.
-            await self._refresh_jwks()
-            if kid in self._keys_by_kid:
-                return [self._keys_by_kid[kid]]
+            # Key rotation: refresh JWKS on unknown kid; if the kid is still absent after
+            # refreshing, enforce a cooldown so forged random kids cannot flood JWKS fetches.
+            if now >= self._unknown_kid_cooldown_until:
+                await self._refresh_jwks()
+                if kid in self._keys_by_kid:
+                    return [self._keys_by_kid[kid]]
+                self._unknown_kid_cooldown_until = time.monotonic() + self._unknown_kid_cooldown_seconds
             return []
         return list(self._all_keys)
 

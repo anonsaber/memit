@@ -65,6 +65,7 @@ from wiki.storage import (
     UserStore,
     WikiStorage,
 )
+from wiki.user_service import ensure_bootstrap_admin_rule
 from wiki.vector_index import (
     CloudflareVectorIndex,
     NullVectorIndex,
@@ -79,6 +80,7 @@ CLOUDFLARE_TRUSTED_IP_HEADERS: tuple[str, ...] = ("CF-Connecting-IP",)
 # caches the bytes; there is no R2 object to publish or overwrite.
 SKILL_ZIP_MEDIA_TYPE = "application/zip"
 _SKILL_ZIP_BYTES: bytes | None = None
+_JWKS_ADAPTER_CACHE: dict[tuple[Any, ...], OidcJwksIdentityAdapter] = {}
 logger = logging.getLogger("memit.entry")
 
 
@@ -121,9 +123,15 @@ def _read_bootstrap_admin_emails(env: Any) -> tuple[str, ...]:
     return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
 
+def _read_allow_self_registration(env: Any) -> bool:
+    raw = _read_env_str(env, "ALLOW_SELF_REGISTRATION").lower()
+    return raw not in {"false", "0", "no", "off"}
+
+
 def _build_identity_adapter_from_env(
     env: Any,
     user_store: UserStore | None = None,
+    storage: WikiStorage | None = None,
 ) -> ChainIdentityAdapter:
     """Construct replaceable static-token, local-token, and OIDC email-binding adapters."""
     adapters: list[IdentityAdapter | AsyncIdentityAdapter] = []
@@ -152,24 +160,46 @@ def _build_identity_adapter_from_env(
     if oidc_issuer and oidc_audience:
         raw_algs = _read_env_str(env, "OIDC_ALGORITHMS") or "RS256,ES256,PS256"
         algorithms = tuple(a.strip() for a in raw_algs.split(",") if a.strip())
-        oidc_adapter: AsyncIdentityAdapter = OidcJwksIdentityAdapter(
-            issuer=oidc_issuer,
-            audience=oidc_audience,
-            jwks_url=_read_env_str(env, "OIDC_JWKS_URL") or None,
-            getter=WorkersFetchJsonGetter(),
-            algorithms=algorithms,
-            actor_claim=_read_env_str(env, "OIDC_ACTOR_CLAIM") or "sub",
-            roles_claim=_read_env_str(env, "OIDC_ROLES_CLAIM") or "groups",
-            provider_name=_read_env_str(env, "OIDC_PROVIDER_NAME") or "oidc",
-            cache_ttl_seconds=300.0,
-            timeout_seconds=10.0,
+        jwks_url = _read_env_str(env, "OIDC_JWKS_URL") or None
+        actor_claim = _read_env_str(env, "OIDC_ACTOR_CLAIM") or "sub"
+        roles_claim = _read_env_str(env, "OIDC_ROLES_CLAIM") or "groups"
+        provider_name = _read_env_str(env, "OIDC_PROVIDER_NAME") or "oidc"
+        cache_key = (
+            oidc_issuer,
+            oidc_audience,
+            jwks_url,
+            algorithms,
+            actor_claim,
+            roles_claim,
+            provider_name,
         )
+        oidc_adapter = _JWKS_ADAPTER_CACHE.get(cache_key)
+        if oidc_adapter is None:
+            oidc_adapter = OidcJwksIdentityAdapter(
+                issuer=oidc_issuer,
+                audience=oidc_audience,
+                jwks_url=jwks_url,
+                getter=WorkersFetchJsonGetter(),
+                algorithms=algorithms,
+                actor_claim=actor_claim,
+                roles_claim=roles_claim,
+                provider_name=provider_name,
+                cache_ttl_seconds=300.0,
+                timeout_seconds=10.0,
+            )
+            _JWKS_ADAPTER_CACHE[cache_key] = oidc_adapter
         if user_store is not None:
+            on_admin = (
+                (lambda ts: ensure_bootstrap_admin_rule(storage, ts))
+                if storage is not None
+                else None
+            )
             adapters.append(
                 OidcEmailBindingIdentityAdapter(
                     oidc_adapter=oidc_adapter,
                     user_store=user_store,
                     bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
+                    on_admin_provisioned=on_admin,
                 )
             )
         else:
@@ -203,6 +233,7 @@ def build_asgi_app(
     vector_index: VectorIndex | None = None,
     user_store: UserStore | None = None,
     bootstrap_admin_emails: Sequence[str] = (),
+    allow_self_registration: bool = True,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -291,6 +322,7 @@ def build_asgi_app(
         vector_index=vector_index,
         user_store=user_store,
         bootstrap_admin_emails=bootstrap_admin_emails,
+        allow_self_registration=allow_self_registration,
     ):
         app.router.routes.append(route)
 
@@ -394,7 +426,9 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         max_retries=2,
         timeout_seconds=20.0,
     )
-    identity_adapter = _build_identity_adapter_from_env(env, user_store=user_store)
+    identity_adapter = _build_identity_adapter_from_env(
+        env, user_store=user_store, storage=storage
+    )
     return build_asgi_app(
         identity_adapter=identity_adapter,
         storage=storage,
@@ -406,6 +440,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         vector_index=_create_worker_vector_index(env),
         user_store=user_store,
         bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
+        allow_self_registration=_read_allow_self_registration(env),
     )
 
 
@@ -433,8 +468,9 @@ class Default(WorkerEntrypoint):
         await ingest_raw_email(email_store, blobs, raw_bytes, envelope_from, envelope_to)
 
     async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
-        """Cloudflare Cron Trigger entrypoint persisting unattended public health scans."""
-        storage, _, query_store, _ = _create_worker_stores(env or self.env)
+        """Cloudflare Cron Trigger entrypoint persisting unattended health scans and cleaning tokens."""
+        active_env = env or self.env
+        storage, _, query_store, _ = _create_worker_stores(active_env)
         record = await run_and_record_health_scan(
             storage=storage,
             query_store=query_store,
@@ -442,8 +478,17 @@ class Default(WorkerEntrypoint):
             source_ip=None,
             trigger_source="cron",
             as_of_date=None,
-            vector_index=_create_worker_vector_index(env or self.env),
+            vector_index=_create_worker_vector_index(active_env),
+            repair_vectors=True,
+            scan_all=True,
         )
+        try:
+            user_store = _create_user_store(active_env, storage)
+            from wiki.auth.users import utc_now_iso
+
+            await user_store.purge_expired_tokens(utc_now_iso())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Scheduled expired-token purge failed: %s", exc)
         logger.info(
             "Scheduled health scan %s persisted: scanned=%d past_review=%d broken=%d isolated=%d",
             record.run_id,

@@ -53,8 +53,8 @@ wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
 ```
 
 Apply the migrations (they live in `migrations/`, numbered `0001` to
-`0005`: initial schema, email and assets, FTS5 search and maintenance,
-page tags, page sources):
+`0006`: initial schema, email and assets, FTS5 search and maintenance,
+page tags, page sources, users and tokens):
 
 ```bash
 wrangler d1 migrations apply memit-wiki --remote

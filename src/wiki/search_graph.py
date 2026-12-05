@@ -749,39 +749,82 @@ async def query_wiki_graph(
     # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
     """
     rules = await storage.list_access_rules()
-    readable = _filter_readable_pages(
-        await query_store.list_active_pages(), rules, principal, source_ip
-    )
-    readable_by_id = {state.page_id: state for state in readable}
     today = datetime.now(UTC).strftime("%Y-%m-%d")
+    node_meta: dict[str, dict[str, Any]] = {}
+    relation_triples: list[tuple[str, str, str]] = []
+
+    if _needs_full_pages(rules):
+        readable = _filter_readable_pages(
+            await query_store.list_active_pages(), rules, principal, source_ip
+        )
+        for state in readable:
+            node_meta[state.page_id] = {
+                "page_id": state.page_id,
+                "title": state.title,
+                "page_kind": state.page_kind,
+                "revision": state.current_revision,
+                "tags": list(state.latest_payload["tags"]),
+                "categories": list(state.latest_payload["categories"]),
+                "review_by": state.latest_payload["review_by"],
+                "review_by_reached": str(state.latest_payload["review_by"]) <= today,
+            }
+            for rel_type, target in extract_all_relations(state.latest_payload):
+                relation_triples.append((state.page_id, rel_type, target))
+    else:
+        summaries, all_relations = await asyncio.gather(
+            query_store.list_active_page_summaries(),
+            query_store.list_active_page_relations(),
+        )
+        for summary in summaries:
+            if evaluate_access(
+                rules, principal, Action.READ, _summary_context(summary), source_ip
+            ).allowed:
+                node_meta[summary.page_id] = {
+                    "page_id": summary.page_id,
+                    "title": summary.title,
+                    "page_kind": summary.page_kind,
+                    "revision": summary.current_revision,
+                    "tags": list(summary.tags),
+                    "categories": [],
+                    "review_by": summary.review_by,
+                    "review_by_reached": str(summary.review_by) <= today,
+                }
+        relation_triples = all_relations
 
     all_edges: list[dict[str, Any]] = []
-    adjacency: dict[str, set[str]] = {pid: set() for pid in readable_by_id}
-    for state in readable:
-        for rel_type, target in extract_all_relations(state.latest_payload):
-            if target not in readable_by_id:
-                continue
-            all_edges.append(
-                {
-                    "from_page_id": state.page_id,
-                    "type": rel_type,
-                    "to_page_id": target,
-                }
-            )
-            adjacency[state.page_id].add(target)
-            adjacency[target].add(state.page_id)
+    adjacency: dict[str, set[str]] = {pid: set() for pid in node_meta}
+    for from_pid, rel_type, target in relation_triples:
+        if from_pid not in node_meta or target not in node_meta:
+            continue
+        all_edges.append(
+            {
+                "from_page_id": from_pid,
+                "type": rel_type,
+                "to_page_id": target,
+            }
+        )
+        adjacency[from_pid].add(target)
+        adjacency[target].add(from_pid)
 
     if include_tag_links:
         pages_by_tag: dict[str, list[str]] = {}
-        for state in readable:
-            for tag in state.latest_payload.get("tags", []):
-                pages_by_tag.setdefault(str(tag), []).append(state.page_id)
+        for pid, meta in node_meta.items():
+            for tag in meta["tags"]:
+                pages_by_tag.setdefault(str(tag), []).append(pid)
         shared_pairs: dict[tuple[str, str], set[str]] = {}
-        for tag, pids in pages_by_tag.items():
+        # Cap per-tag fanout and total shared_tag pairs to avoid O(N^2) edge explosion.
+        max_pages_per_tag = 50
+        max_shared_pairs = 500
+        for tag, pids in sorted(pages_by_tag.items()):
             unique_pids = sorted(set(pids))
+            if len(unique_pids) > max_pages_per_tag:
+                continue
             for i, pid_a in enumerate(unique_pids):
                 for pid_b in unique_pids[i + 1 :]:
-                    shared_pairs.setdefault((pid_a, pid_b), set()).add(tag)
+                    pair = (pid_a, pid_b)
+                    if pair not in shared_pairs and len(shared_pairs) >= max_shared_pairs:
+                        continue
+                    shared_pairs.setdefault(pair, set()).add(tag)
         for (pid_a, pid_b), shared_tags in sorted(shared_pairs.items()):
             all_edges.append(
                 {
@@ -795,7 +838,7 @@ async def query_wiki_graph(
             adjacency[pid_b].add(pid_a)
 
     if root_page_id is not None:
-        if root_page_id not in readable_by_id:
+        if root_page_id not in node_meta:
             return {"root_page_id": root_page_id, "nodes": [], "edges": []}
         max_depth = max(0, min(depth, 5))
         visited: set[str] = {root_page_id}
@@ -810,20 +853,11 @@ async def query_wiki_graph(
                     queue.append((nxt, dist + 1))
         included_ids = visited
     else:
-        included_ids = set(readable_by_id.keys())
+        included_ids = set(node_meta.keys())
 
     nodes = [
-        {
-            "page_id": state.page_id,
-            "title": state.title,
-            "page_kind": state.page_kind,
-            "revision": state.current_revision,
-            "tags": list(state.latest_payload["tags"]),
-            "categories": list(state.latest_payload["categories"]),
-            "review_by": state.latest_payload["review_by"],
-            "review_by_reached": str(state.latest_payload["review_by"]) <= today,
-        }
-        for pid, state in sorted(readable_by_id.items())
+        meta
+        for pid, meta in sorted(node_meta.items())
         if pid in included_ids
     ]
     edges = [

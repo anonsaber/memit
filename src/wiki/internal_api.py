@@ -68,6 +68,7 @@ def build_internal_api_routes(
     vector_index: VectorIndex | None = None,
     user_store: UserStore | None = None,
     bootstrap_admin_emails: Sequence[str] = (),
+    allow_self_registration: bool = True,
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
@@ -301,7 +302,9 @@ def build_internal_api_routes(
 
     async def similar_handler(request: Request) -> JSONResponse:
         """Find similar existing readable pages before creating a new page."""
-        body = await request.json()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
         sec = get_current_security_state()
         data = await find_similar_wiki_pages(
             storage=storage,
@@ -393,6 +396,7 @@ def build_internal_api_routes(
             sec.source_ip,
             as_of,
             vector_index=vector_index,
+            repair_vectors=sec.principal.authenticated,
         )
         return JSONResponse(data, status_code=200)
 
@@ -415,18 +419,25 @@ def build_internal_api_routes(
         data = await backfill_vector_index(
             storage, query_store, vector_index, sec.principal, sec.source_ip, limit
         )
-        status = 200 if data.get("ok") else 401
+        if data.get("ok"):
+            status = 200
+        elif data.get("status") == "unauthenticated":
+            status = 401
+        else:
+            status = 403
         return JSONResponse(data, status_code=status)
 
     async def maintenance_update_handler(request: Request) -> JSONResponse:
         """Execute an unattended background maintenance update through shared review rules."""
-        body = await request.json()
-        if not isinstance(body, dict) or not isinstance(body.get("page"), dict):
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        if not isinstance(body.get("page"), dict):
             return JSONResponse(
                 {"ok": False, "status": "validation_failed", "message": "Missing 'page' object."},
                 status_code=400,
             )
-        if not isinstance(body.get("base_revision"), int):
+        if not isinstance(body.get("base_revision"), int) or isinstance(body.get("base_revision"), bool):
             return JSONResponse(
                 {
                     "ok": False,
@@ -444,11 +455,18 @@ def build_internal_api_routes(
             page=body["page"],
             base_revision=int(body["base_revision"]),
             metadata_only=bool(body.get("metadata_only", False)),
+            vector_index=vector_index,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
     async def maintenance_runs_handler(request: Request) -> JSONResponse:
-        """List persisted unattended maintenance health-scan runs."""
+        """List persisted unattended maintenance health-scan runs (authenticated callers)."""
+        sec = get_current_security_state()
+        if not sec.principal.authenticated:
+            return JSONResponse(
+                {"ok": False, "status": "unauthenticated", "message": "Authentication required."},
+                status_code=401,
+            )
         try:
             limit = int(request.query_params.get("limit", "10"))
         except ValueError:
@@ -513,6 +531,7 @@ def build_internal_api_routes(
             password=str(body.get("password") or ""),
             display_name=str(body.get("display_name") or ""),
             bootstrap_admin_emails=bootstrap_admin_emails,
+            allow_self_registration=allow_self_registration,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 

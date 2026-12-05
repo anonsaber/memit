@@ -176,7 +176,7 @@ class SqliteWikiStorage:
                         UPDATE pages
                         SET current_revision = ?, title = ?, page_kind = ?, policy_ref = ?,
                             read_restricted = ?, updated_at = ?
-                        WHERE page_id = ? AND current_revision = ? AND deleted_at IS NULL
+                        WHERE page_id = ? AND current_revision = ? AND deleted_at IS NULL AND locked_by IS NULL
                         """,
                         (
                             revision,

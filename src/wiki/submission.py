@@ -612,7 +612,11 @@ async def read_wiki_page(
         return OperationResult(False, "forbidden", 403, f"Forbidden: {decision.reason}", {})
 
     target_revision = revision if revision is not None else state.current_revision
-    payload = await storage.get_revision(page_id, target_revision)
+    payload = (
+        state.latest_payload
+        if target_revision == state.current_revision
+        else await storage.get_revision(page_id, target_revision)
+    )
     if payload is None:
         return OperationResult(
             False,

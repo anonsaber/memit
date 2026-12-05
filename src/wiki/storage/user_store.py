@@ -141,6 +141,16 @@ class UserStore(Protocol):
         """Revoke a token (restricted to owner_user_id when provided)."""
         ...
 
+    async def revoke_tokens_for_user(
+        self, user_id: str, token_kind: TokenKind | None, revoked_at: str
+    ) -> int:
+        """Revoke all active tokens for user_id (optionally filtered by token_kind)."""
+        ...
+
+    async def purge_expired_tokens(self, now_iso: str) -> int:
+        """Delete expired or long-revoked tokens from storage."""
+        ...
+
 
 class SqliteUserStore:
     """SQLite UserStore sharing the SqliteWikiStorage connection."""
@@ -332,6 +342,37 @@ class SqliteUserStore:
                 )
         return cursor.rowcount == 1
 
+    async def revoke_tokens_for_user(
+        self, user_id: str, token_kind: TokenKind | None, revoked_at: str
+    ) -> int:
+        with self._conn:
+            if token_kind is None:
+                cursor = self._conn.execute(
+                    "UPDATE user_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+                    (revoked_at, user_id),
+                )
+            else:
+                cursor = self._conn.execute(
+                    """
+                    UPDATE user_tokens SET revoked_at = ?
+                    WHERE user_id = ? AND token_kind = ? AND revoked_at IS NULL
+                    """,
+                    (revoked_at, user_id, token_kind),
+                )
+        return int(cursor.rowcount)
+
+    async def purge_expired_tokens(self, now_iso: str) -> int:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                DELETE FROM user_tokens
+                WHERE (expires_at IS NOT NULL AND expires_at <= ?)
+                   OR (revoked_at IS NOT NULL AND revoked_at <= ?)
+                """,
+                (now_iso, now_iso),
+            )
+        return int(cursor.rowcount)
+
 
 class D1UserStore:
     """Cloudflare D1 UserStore for unified users and personal MCP tokens."""
@@ -522,3 +563,29 @@ class D1UserStore:
                 """
             ).bind(revoked_at, token_id, owner_user_id).run()
         return _extract_changes(res) == 1
+
+    async def revoke_tokens_for_user(
+        self, user_id: str, token_kind: TokenKind | None, revoked_at: str
+    ) -> int:
+        if token_kind is None:
+            res = await self._db.prepare(
+                "UPDATE user_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL"
+            ).bind(revoked_at, user_id).run()
+        else:
+            res = await self._db.prepare(
+                """
+                UPDATE user_tokens SET revoked_at = ?
+                WHERE user_id = ? AND token_kind = ? AND revoked_at IS NULL
+                """
+            ).bind(revoked_at, user_id, token_kind).run()
+        return _extract_changes(res)
+
+    async def purge_expired_tokens(self, now_iso: str) -> int:
+        res = await self._db.prepare(
+            """
+            DELETE FROM user_tokens
+            WHERE (expires_at IS NOT NULL AND expires_at <= ?)
+               OR (revoked_at IS NOT NULL AND revoked_at <= ?)
+            """
+        ).bind(now_iso, now_iso).run()
+        return _extract_changes(res)

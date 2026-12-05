@@ -132,6 +132,10 @@ class QueryStore(Protocol):
         """Return active-page metadata (id, policy, read restriction, tags) without payloads."""
         ...
 
+    async def list_active_page_relations(self) -> list[tuple[str, str, str]]:
+        """Return (from_page_id, relation_type, to_page_id) for active pages' current revisions."""
+        ...
+
     async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
         """Retrieve candidate active pages via SQLite/D1 FTS5 index."""
         ...
@@ -229,6 +233,23 @@ class SqliteQueryStore:
                 review_by=str(row["review_by"] or ""),
                 tags=_split_tags_csv(row["tags_csv"]),
             )
+            for row in rows
+        ]
+
+    async def list_active_page_relations(self) -> list[tuple[str, str, str]]:
+        """Load active current-revision relations without payload JSON."""
+        rows = self._conn.execute(
+            """
+            SELECT pr.from_page_id, pr.relation_type, pr.to_page_id
+            FROM page_relations pr
+            JOIN pages p
+              ON p.page_id = pr.from_page_id AND p.current_revision = pr.revision
+            WHERE p.deleted_at IS NULL
+            ORDER BY pr.from_page_id ASC, pr.relation_type ASC, pr.to_page_id ASC
+            """
+        ).fetchall()
+        return [
+            (str(row["from_page_id"]), str(row["relation_type"]), str(row["to_page_id"]))
             for row in rows
         ]
 
@@ -445,6 +466,25 @@ class D1QueryStore:
                 review_by=str(row.get("review_by") or ""),
                 tags=_split_tags_csv(row.get("tags_csv")),
             )
+            for row in rows
+        ]
+
+    async def list_active_page_relations(self) -> list[tuple[str, str, str]]:
+        """Load active current-revision relations from D1 without payload JSON."""
+        rows = _extract_rows(
+            await self._db.prepare(
+                """
+                SELECT pr.from_page_id, pr.relation_type, pr.to_page_id
+                FROM page_relations pr
+                JOIN pages p
+                  ON p.page_id = pr.from_page_id AND p.current_revision = pr.revision
+                WHERE p.deleted_at IS NULL
+                ORDER BY pr.from_page_id ASC, pr.relation_type ASC, pr.to_page_id ASC
+                """
+            ).all()
+        )
+        return [
+            (str(row["from_page_id"]), str(row["relation_type"]), str(row["to_page_id"]))
             for row in rows
         ]
 

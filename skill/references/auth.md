@@ -19,7 +19,7 @@ and the `source_ip` the server sees (from `CF-Connecting-IP`).
 
 ## User & personal MCP token endpoints (`/api/v1`)
 
-- `POST /api/v1/auth/register` — create a local account (`email`, `password`, optional `display_name`); returns user profile + initial session token (`memit_sess_*`).
+- `POST /api/v1/auth/register` — create a local account (`email`, `password`, optional `display_name`); returns the created user profile (then call `/api/v1/auth/login` for a session token).
 - `POST /api/v1/auth/login` — authenticate with `email` + `password`; returns user profile + session token.
 - `GET /api/v1/users/me` — inspect current authenticated user profile (`user_id`, `email`, `display_name`, `roles`, `is_admin`, `status`).
 - `POST /api/v1/users/me/password` — set or update local password (allows OIDC-provisioned users to also log in locally).

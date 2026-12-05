@@ -165,25 +165,34 @@ class SqliteEmailAssetStore:
         ).fetchone()
         if existing is not None:
             return _row_to_asset(dict(existing))
-        with self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO assets (
-                    asset_id, sha256, blob_key, media_type, filename,
-                    size_bytes, source_email_id, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    asset.asset_id,
-                    asset.sha256,
-                    asset.blob_key,
-                    asset.media_type,
-                    asset.filename,
-                    asset.size_bytes,
-                    asset.source_email_id,
-                    asset.created_at,
-                ),
-            )
+        try:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO assets (
+                        asset_id, sha256, blob_key, media_type, filename,
+                        size_bytes, source_email_id, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        asset.asset_id,
+                        asset.sha256,
+                        asset.blob_key,
+                        asset.media_type,
+                        asset.filename,
+                        asset.size_bytes,
+                        asset.source_email_id,
+                        asset.created_at,
+                    ),
+                )
+        except sqlite3.IntegrityError:
+            existing = self._conn.execute(
+                "SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?",
+                (asset.sha256, asset.asset_id),
+            ).fetchone()
+            if existing is not None:
+                return _row_to_asset(dict(existing))
+            raise
         return asset
 
     async def get_asset(self, asset_id: str) -> StoredAsset | None:
@@ -199,35 +208,44 @@ class SqliteEmailAssetStore:
         ).fetchone()
         if existing is not None:
             return _row_to_pending(dict(existing))
-        with self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO pending_emails (
-                    email_id, message_id, sender, recipient, subject, received_at,
-                    raw_asset_id, text_body, attachments_json, status,
-                    claimed_by, claimed_at, submitted_page_id, submitted_revision,
-                    idempotency_key, cleared_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    record.email_id,
-                    record.message_id,
-                    record.sender,
-                    record.recipient,
-                    record.subject,
-                    record.received_at,
-                    record.raw_asset_id,
-                    record.text_body,
-                    json.dumps(list(record.attachments), ensure_ascii=False),
-                    record.status,
-                    record.claimed_by,
-                    record.claimed_at,
-                    record.submitted_page_id,
-                    record.submitted_revision,
-                    record.idempotency_key,
-                    record.cleared_at,
-                ),
-            )
+        try:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO pending_emails (
+                        email_id, message_id, sender, recipient, subject, received_at,
+                        raw_asset_id, text_body, attachments_json, status,
+                        claimed_by, claimed_at, submitted_page_id, submitted_revision,
+                        idempotency_key, cleared_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        record.email_id,
+                        record.message_id,
+                        record.sender,
+                        record.recipient,
+                        record.subject,
+                        record.received_at,
+                        record.raw_asset_id,
+                        record.text_body,
+                        json.dumps(list(record.attachments), ensure_ascii=False),
+                        record.status,
+                        record.claimed_by,
+                        record.claimed_at,
+                        record.submitted_page_id,
+                        record.submitted_revision,
+                        record.idempotency_key,
+                        record.cleared_at,
+                    ),
+                )
+        except sqlite3.IntegrityError:
+            existing = self._conn.execute(
+                "SELECT * FROM pending_emails WHERE message_id = ?",
+                (record.message_id,),
+            ).fetchone()
+            if existing is not None:
+                return _row_to_pending(dict(existing))
+            raise
         return record
 
     async def get_pending_email(self, email_id: str) -> PendingEmailRecord | None:
@@ -351,23 +369,34 @@ class D1EmailAssetStore:
         )
         if existing:
             return _row_to_asset(existing)
-        await self._db.prepare(
-            """
-            INSERT INTO assets (
-                asset_id, sha256, blob_key, media_type, filename,
-                size_bytes, source_email_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """
-        ).bind(
-            asset.asset_id,
-            asset.sha256,
-            asset.blob_key,
-            asset.media_type,
-            asset.filename,
-            asset.size_bytes,
-            asset.source_email_id,
-            asset.created_at,
-        ).run()
+        try:
+            await self._db.prepare(
+                """
+                INSERT INTO assets (
+                    asset_id, sha256, blob_key, media_type, filename,
+                    size_bytes, source_email_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """
+            ).bind(
+                asset.asset_id,
+                asset.sha256,
+                asset.blob_key,
+                asset.media_type,
+                asset.filename,
+                asset.size_bytes,
+                asset.source_email_id,
+                asset.created_at,
+            ).run()
+        except Exception as exc:  # noqa: BLE001
+            if "UNIQUE" in str(exc) or "PRIMARY KEY" in str(exc):
+                existing = _to_py(
+                    await self._db.prepare("SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?")
+                    .bind(asset.sha256, asset.asset_id)
+                    .first()
+                )
+                if existing:
+                    return _row_to_asset(existing)
+            raise
         return asset
 
     async def get_asset(self, asset_id: str) -> StoredAsset | None:
@@ -386,33 +415,44 @@ class D1EmailAssetStore:
         )
         if existing:
             return _row_to_pending(existing)
-        await self._db.prepare(
-            """
-            INSERT INTO pending_emails (
-                email_id, message_id, sender, recipient, subject, received_at,
-                raw_asset_id, text_body, attachments_json, status,
-                claimed_by, claimed_at, submitted_page_id, submitted_revision,
-                idempotency_key, cleared_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """
-        ).bind(
-            record.email_id,
-            record.message_id,
-            record.sender,
-            record.recipient,
-            record.subject,
-            record.received_at,
-            record.raw_asset_id,
-            record.text_body,
-            json.dumps(list(record.attachments), ensure_ascii=False),
-            record.status,
-            record.claimed_by,
-            record.claimed_at,
-            record.submitted_page_id,
-            record.submitted_revision,
-            record.idempotency_key,
-            record.cleared_at,
-        ).run()
+        try:
+            await self._db.prepare(
+                """
+                INSERT INTO pending_emails (
+                    email_id, message_id, sender, recipient, subject, received_at,
+                    raw_asset_id, text_body, attachments_json, status,
+                    claimed_by, claimed_at, submitted_page_id, submitted_revision,
+                    idempotency_key, cleared_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """
+            ).bind(
+                record.email_id,
+                record.message_id,
+                record.sender,
+                record.recipient,
+                record.subject,
+                record.received_at,
+                record.raw_asset_id,
+                record.text_body,
+                json.dumps(list(record.attachments), ensure_ascii=False),
+                record.status,
+                record.claimed_by,
+                record.claimed_at,
+                record.submitted_page_id,
+                record.submitted_revision,
+                record.idempotency_key,
+                record.cleared_at,
+            ).run()
+        except Exception as exc:  # noqa: BLE001
+            if "UNIQUE" in str(exc) or "PRIMARY KEY" in str(exc):
+                existing = _to_py(
+                    await self._db.prepare("SELECT * FROM pending_emails WHERE message_id = ?")
+                    .bind(record.message_id)
+                    .first()
+                )
+                if existing:
+                    return _row_to_pending(existing)
+            raise
         return record
 
     async def get_pending_email(self, email_id: str) -> PendingEmailRecord | None:

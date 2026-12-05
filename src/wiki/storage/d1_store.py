@@ -24,6 +24,13 @@ _MAX_BINDS_PER_STATEMENT = 100
 # in-isolate cache (same pattern as the JWKS cache) avoids one D1 round trip
 # per call. Writes invalidate it, so a rule change is visible immediately.
 RULES_CACHE_TTL_SECONDS = 60.0
+_D1_RULES_CACHE: tuple[tuple[AccessRule, ...], float] | None = None
+
+
+def reset_d1_rules_cache() -> None:
+    """Clear the isolate-level D1 authorization rules cache."""
+    global _D1_RULES_CACHE
+    _D1_RULES_CACHE = None
 
 
 def _chunks[T](items: list[T], size: int) -> Iterable[list[T]]:
@@ -93,8 +100,6 @@ class D1WikiStorage:
 
     def __init__(self, db: Any) -> None:
         self._db = db
-        self._rules_cache: tuple[AccessRule, ...] | None = None
-        self._rules_cache_expires_at: float = 0.0
 
     async def get_page_state(self, page_id: str) -> StoredPageState | None:
         """Load current page state, latest flat v1 payload, and retired block IDs from D1.
@@ -171,16 +176,19 @@ class D1WikiStorage:
         payload_json = json.dumps(page, ensure_ascii=False, sort_keys=True)
 
         if base_revision is not None:
-            update_res = (
-                await self._db.prepare(
+            # Put UPDATE + guarded INSERT INTO page_revisions in one D1 batch() so a version
+            # conflict or lock never leaves pages.current_revision ahead of page_revisions.
+            # When UPDATE affects 0 rows, changes() == 0 forces NULL into NOT NULL page_id,
+            # aborting and rolling back the entire D1 batch transaction.
+            statements: list[Any] = [
+                self._db.prepare(
                     """
-                UPDATE pages
-                SET current_revision = ?, title = ?, page_kind = ?, policy_ref = ?,
-                    read_restricted = ?, updated_at = ?
-                WHERE page_id = ? AND current_revision = ? AND deleted_at IS NULL
-                """
-                )
-                .bind(
+                    UPDATE pages
+                    SET current_revision = ?, title = ?, page_kind = ?, policy_ref = ?,
+                        read_restricted = ?, updated_at = ?
+                    WHERE page_id = ? AND current_revision = ? AND deleted_at IS NULL AND locked_by IS NULL
+                    """
+                ).bind(
                     revision,
                     page["title"],
                     page["page_kind"],
@@ -189,15 +197,31 @@ class D1WikiStorage:
                     saved_at,
                     page_id,
                     base_revision,
-                )
-                .run()
-            )
-            if _extract_changes(update_res) != 1:
-                raise VersionConflictError(
-                    f"Concurrent modification detected for {page_id!r}: "
-                    f"expected base_revision={base_revision}."
-                )
-            statements: list[Any] = []
+                ),
+                self._db.prepare(
+                    """
+                    INSERT INTO page_revisions (
+                        page_id, revision, schema_version, recorded_at, actor_id,
+                        policy_ref, change_note, update_reason, review_by, payload_json, created_at
+                    ) VALUES (
+                        (SELECT CASE WHEN changes() = 1 THEN ? ELSE NULL END),
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    )
+                    """
+                ).bind(
+                    page_id,
+                    revision,
+                    int(page["schema_version"]),
+                    page["recorded_at"],
+                    page["actor_id"],
+                    page["policy_ref"],
+                    page["change_note"],
+                    page["update_reason"],
+                    page["review_by"],
+                    payload_json,
+                    saved_at,
+                ),
+            ]
         else:
             statements = [
                 self._db.prepare(
@@ -217,31 +241,28 @@ class D1WikiStorage:
                     1 if read_restricted else 0,
                     saved_at,
                     saved_at,
-                )
+                ),
+                self._db.prepare(
+                    """
+                    INSERT INTO page_revisions (
+                        page_id, revision, schema_version, recorded_at, actor_id,
+                        policy_ref, change_note, update_reason, review_by, payload_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """
+                ).bind(
+                    page_id,
+                    revision,
+                    int(page["schema_version"]),
+                    page["recorded_at"],
+                    page["actor_id"],
+                    page["policy_ref"],
+                    page["change_note"],
+                    page["update_reason"],
+                    page["review_by"],
+                    payload_json,
+                    saved_at,
+                ),
             ]
-
-        statements.append(
-            self._db.prepare(
-                """
-                INSERT INTO page_revisions (
-                    page_id, revision, schema_version, recorded_at, actor_id,
-                    policy_ref, change_note, update_reason, review_by, payload_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """
-            ).bind(
-                page_id,
-                revision,
-                int(page["schema_version"]),
-                page["recorded_at"],
-                page["actor_id"],
-                page["policy_ref"],
-                page["change_note"],
-                page["update_reason"],
-                page["review_by"],
-                payload_json,
-                saved_at,
-            )
-        )
 
         # Multi-row inserts keep the batch small: one statement per block/tag/source
         # grows linearly and risks D1's per-batch statement ceiling on large pages.
@@ -361,7 +382,8 @@ class D1WikiStorage:
         try:
             await self._db.batch(statements)
         except Exception as exc:  # noqa: BLE001
-            if "UNIQUE" in str(exc) or "PRIMARY KEY" in str(exc):
+            err_str = str(exc)
+            if "UNIQUE" in err_str or "PRIMARY KEY" in err_str or "NOT NULL" in err_str:
                 raise VersionConflictError(
                     f"Version persistence conflict for {page_id!r} revision {revision}: {exc}"
                 ) from exc
@@ -404,39 +426,45 @@ class D1WikiStorage:
         return _extract_changes(res) == 1
 
     async def soft_delete(self, page_id: str, deleted_at: str) -> bool:
-        """Soft-delete an active page in D1 and remove it from FTS5 index."""
-        res = (
-            await self._db.prepare(
-                "UPDATE pages SET deleted_at = ?, updated_at = ? WHERE page_id = ? AND deleted_at IS NULL"
+        """Soft-delete an active page in D1 atomically and remove it from query indexes."""
+        results = _to_py(
+            await self._db.batch(
+                [
+                    self._db.prepare(
+                        "UPDATE pages SET deleted_at = ?, updated_at = ? WHERE page_id = ? AND deleted_at IS NULL"
+                    ).bind(deleted_at, deleted_at, page_id),
+                    self._db.prepare(
+                        "DELETE FROM page_tags WHERE page_id = ? AND EXISTS (SELECT 1 FROM pages WHERE page_id = ? AND deleted_at IS NOT NULL)"
+                    ).bind(page_id, page_id),
+                    self._db.prepare(
+                        "DELETE FROM page_sources WHERE page_id = ? AND EXISTS (SELECT 1 FROM pages WHERE page_id = ? AND deleted_at IS NOT NULL)"
+                    ).bind(page_id, page_id),
+                    self._db.prepare(
+                        "DELETE FROM pages_fts WHERE page_id = ? AND EXISTS (SELECT 1 FROM pages WHERE page_id = ? AND deleted_at IS NOT NULL)"
+                    ).bind(page_id, page_id),
+                ]
             )
-            .bind(deleted_at, deleted_at, page_id)
-            .run()
         )
-        changed = _extract_changes(res) == 1
-        if changed:
-            await self._db.prepare("DELETE FROM page_tags WHERE page_id = ?").bind(page_id).run()
-            await self._db.prepare("DELETE FROM page_sources WHERE page_id = ?").bind(page_id).run()
-            await self._db.prepare("DELETE FROM pages_fts WHERE page_id = ?").bind(page_id).run()
-        return changed
+        if isinstance(results, list) and results:
+            return _extract_changes(results[0]) == 1
+        return False
 
     def _invalidate_rules_cache(self) -> None:
         """Drop the cached ruleset so the next read sees the latest rules."""
-        self._rules_cache = None
-        self._rules_cache_expires_at = 0.0
+        reset_d1_rules_cache()
 
     async def list_access_rules(self) -> tuple[AccessRule, ...]:
         """List all persisted authorization rules from D1 (cached 60s per isolate)."""
+        global _D1_RULES_CACHE
         now = time.monotonic()
-        if self._rules_cache is not None and now < self._rules_cache_expires_at:
-            return self._rules_cache
+        if _D1_RULES_CACHE is not None and now < _D1_RULES_CACHE[1]:
+            return _D1_RULES_CACHE[0]
         rows = _extract_rows(
             await self._db.prepare("SELECT rule_json FROM access_rules ORDER BY rowid ASC").all()
         )
-        self._rules_cache = tuple(
-            deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows
-        )
-        self._rules_cache_expires_at = now + RULES_CACHE_TTL_SECONDS
-        return self._rules_cache
+        rules = tuple(deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows)
+        _D1_RULES_CACHE = (rules, now + RULES_CACHE_TTL_SECONDS)
+        return rules
 
     async def upsert_access_rule(self, rule: AccessRule, updated_at: str) -> None:
         """Upsert an authorization rule in D1."""

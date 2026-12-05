@@ -137,11 +137,14 @@ class WorkersFetchJsonPoster:
         """Execute an outbound HTTP POST via Cloudflare Workers fetch."""
         from workers import fetch
 
-        resp = await fetch(
-            url,
-            method=HTTPMethod.POST,
-            headers=dict(headers),
-            body=json.dumps(payload, ensure_ascii=False),
+        resp = await asyncio.wait_for(
+            fetch(
+                url,
+                method=HTTPMethod.POST,
+                headers=dict(headers),
+                body=json.dumps(payload, ensure_ascii=False),
+            ),
+            timeout=timeout_seconds,
         )
         status = int(resp.status)
         text = await resp.text()

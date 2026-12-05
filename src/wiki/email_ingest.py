@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email import policy as email_policy
@@ -26,6 +28,7 @@ from wiki.storage import (
     WikiStorage,
 )
 from wiki.submission import OperationResult, SubmissionResult, submit_wiki_version
+from wiki.vector_index import VectorIndex
 
 PENDING_QUEUE_RESOURCE = PageAccessContext(
     page_id="__pending__",
@@ -65,6 +68,23 @@ def _sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _decode_text_part(raw_part: bytes, charset: str | None) -> str:
+    """Decode email text bytes safely, falling back to UTF-8 on unknown charsets."""
+    encoding = charset or "utf-8"
+    try:
+        return raw_part.decode(encoding, errors="replace")
+    except LookupError:
+        return raw_part.decode("utf-8", errors="replace")
+
+
+def _strip_html_tags(raw_html: str) -> str:
+    """Extract readable plain text from an HTML-only email body."""
+    cleaned = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw_html)
+    cleaned = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|h[1-6])>", "\n", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    return html.unescape(re.sub(r"[ \t]+", " ", cleaned)).strip()
+
+
 def parse_raw_email(
     raw_bytes: bytes,
     envelope_from: str,
@@ -79,6 +99,7 @@ def parse_raw_email(
     subject = str(msg.get("Subject") or "(no subject)").strip()
 
     text_parts: list[str] = []
+    html_parts: list[str] = []
     attachments: list[ParsedAttachment] = []
 
     if msg.is_multipart():
@@ -100,20 +121,28 @@ def parse_raw_email(
                     )
                 )
             elif media_type == "text/plain":
-                charset = part.get_content_charset() or "utf-8"
-                text_parts.append(raw_part.decode(charset, errors="replace"))
+                text_parts.append(_decode_text_part(raw_part, part.get_content_charset()))
+            elif media_type == "text/html":
+                html_parts.append(_decode_text_part(raw_part, part.get_content_charset()))
     else:
         payload = msg.get_payload(decode=True)
         raw_part = bytes(payload) if isinstance(payload, bytes) else b""
-        charset = msg.get_content_charset() or "utf-8"
-        text_parts.append(raw_part.decode(charset, errors="replace"))
+        decoded = _decode_text_part(raw_part, msg.get_content_charset())
+        if msg.get_content_type() == "text/html":
+            html_parts.append(decoded)
+        else:
+            text_parts.append(decoded)
+
+    body_text = "\n\n".join(p.strip() for p in text_parts if p.strip())
+    if not body_text and html_parts:
+        body_text = "\n\n".join(_strip_html_tags(h) for h in html_parts if h.strip())
 
     return ParsedEmail(
         message_id=message_id,
         sender=sender,
         recipient=recipient,
         subject=subject,
-        text_body="\n\n".join(p.strip() for p in text_parts if p.strip()),
+        text_body=body_text,
         attachments=tuple(attachments),
     )
 
@@ -331,6 +360,7 @@ async def submit_from_pending_email(
     base_revision: int | None,
     requested_read_restricted: bool | None,
     idempotency_key: str,
+    vector_index: VectorIndex | None = None,
 ) -> SubmissionResult:
     """Submit a formal Wiki version from a pending email with strict idempotency.
 
@@ -338,6 +368,21 @@ async def submit_from_pending_email(
     using the same idempotency_key return the already-saved version without duplicates.
     # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
     """
+    denied = await _authorize_pending_queue(storage, principal, source_ip, Action.WRITE)
+    if denied is not None:
+        return SubmissionResult(
+            ok=False,
+            status="unauthenticated" if denied.http_status == 401 else "forbidden",
+            http_status=denied.http_status,
+            message=denied.message,
+            page_id=None,
+            revision=None,
+            read_restricted=None,
+            review_by=None,
+            issues=({"path": "$", "reason": denied.message},),
+            review=None,
+        )
+
     clean_key = idempotency_key.strip()
     if not clean_key:
         return SubmissionResult(
@@ -434,6 +479,7 @@ async def submit_from_pending_email(
         page=page,
         base_revision=base_revision,
         requested_read_restricted=requested_read_restricted,
+        vector_index=vector_index,
     )
     if not result.ok or result.page_id is None or result.revision is None:
         # Failure retains pending data untouched.
@@ -593,14 +639,40 @@ async def retrieve_original_asset_authorized(
         decision = evaluate_access(rules, principal, Action.READ, ctx, source_ip)
         if not decision.allowed:
             return OperationResult(False, "forbidden", 403, f"Forbidden: {decision.reason}", {})
+
+        # Prevent IDOR: verify the citing page actually references asset_id in attachments/sources
+        # or was submitted from the email owning that original asset.
+        cited_ids = {
+            str(att.get("asset_id", "")) for att in page_state.latest_payload.get("attachments", [])
+        } | {
+            str(src.get("ref", ""))
+            for src in page_state.latest_payload.get("sources", [])
+            if src.get("kind") in {"file", "email"}
+        }
+        asset = await email_store.get_asset(asset_id)
+        if asset is None:
+            return OperationResult(False, "not_found", 404, f"Asset {asset_id!r} not found.", {})
+        if asset_id not in cited_ids:
+            linked_via_email = False
+            if asset.source_email_id:
+                pending = await email_store.get_pending_email(asset.source_email_id)
+                if pending is not None and pending.submitted_page_id == citing_page_id:
+                    linked_via_email = True
+            if not linked_via_email:
+                return OperationResult(
+                    False,
+                    "not_found",
+                    404,
+                    f"Asset {asset_id!r} is not cited by page {citing_page_id!r}.",
+                    {},
+                )
     else:
         denied = await _authorize_pending_queue(storage, principal, source_ip, Action.READ)
         if denied is not None:
             return denied
-
-    asset = await email_store.get_asset(asset_id)
-    if asset is None:
-        return OperationResult(False, "not_found", 404, f"Asset {asset_id!r} not found.", {})
+        asset = await email_store.get_asset(asset_id)
+        if asset is None:
+            return OperationResult(False, "not_found", 404, f"Asset {asset_id!r} not found.", {})
 
     blob = await blobs.get(asset.blob_key)
     if blob is None:

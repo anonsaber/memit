@@ -77,6 +77,8 @@ async def inspect_wiki_health(
     source_ip: str | None,
     as_of_date: str | None,
     vector_index: VectorIndex | None = None,
+    repair_vectors: bool = True,
+    scan_all: bool = False,
 ) -> dict[str, Any]:
     """Run an unattended read-authorized health scan across active Wiki pages.
 
@@ -89,9 +91,11 @@ async def inspect_wiki_health(
     check_date = as_of_date or datetime.now(UTC).strftime("%Y-%m-%d")
     rules = await storage.list_access_rules()
     all_active = await query_store.list_active_pages()
-    readable = [
-        state for state in all_active if _is_readable(state, rules, principal, source_ip)
-    ]
+    readable = (
+        list(all_active)
+        if scan_all
+        else [state for state in all_active if _is_readable(state, rules, principal, source_ip)]
+    )
 
     connected_ids: set[str] = set()
     for state in readable:
@@ -177,7 +181,10 @@ async def inspect_wiki_health(
     # time, exactly like the FTS5 rows. A failure here never fails the
     # health scan.
     if vector_index is not None:
-        vector_coverage = await _check_vector_coverage(query_store, vector_index, all_active)
+        if repair_vectors:
+            vector_coverage = await _check_vector_coverage(query_store, vector_index, all_active)
+        else:
+            vector_coverage = {"enabled": False, "skipped": "authentication_required"}
     else:
         vector_coverage = {"enabled": False}
 
@@ -276,10 +283,19 @@ async def run_and_record_health_scan(
     trigger_source: str,
     as_of_date: str | None,
     vector_index: VectorIndex | None = None,
+    repair_vectors: bool = True,
+    scan_all: bool = False,
 ) -> MaintenanceRunRecord:
     """Execute a health scan and persist an auditable maintenance_runs record."""
     report = await inspect_wiki_health(
-        storage, query_store, principal, source_ip, as_of_date, vector_index=vector_index
+        storage,
+        query_store,
+        principal,
+        source_ip,
+        as_of_date,
+        vector_index=vector_index,
+        repair_vectors=repair_vectors,
+        scan_all=scan_all,
     )
     now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     record = MaintenanceRunRecord(
@@ -305,6 +321,7 @@ async def run_maintenance_update(
     page: dict[str, Any],
     base_revision: int,
     metadata_only: bool,
+    vector_index: VectorIndex | None = None,
 ) -> SubmissionResult:
     """Apply an unattended background maintenance update through the shared review pipeline.
 
@@ -388,4 +405,5 @@ async def run_maintenance_update(
         page=page,
         base_revision=base_revision,
         requested_read_restricted=None,
+        vector_index=vector_index,
     )

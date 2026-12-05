@@ -14,7 +14,7 @@ import os
 import re
 import secrets
 import uuid
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
 from wiki.auth.identity import (
@@ -34,6 +34,8 @@ from wiki.storage.user_store import (
 logger = logging.getLogger("memit.auth.users")
 
 PBKDF2_ITERATIONS = 50_000
+WEBCRYPTO_PBKDF2_ITERATIONS = 600_000
+TOKEN_LAST_USED_THROTTLE_SECONDS = 900
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -77,6 +79,65 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
     except (ValueError, TypeError):
         return False
     actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(actual, expected)
+
+
+async def _webcrypto_pbkdf2_sha256(password: str, salt: bytes, iterations: int) -> bytes | None:
+    """Derive 32-byte PBKDF2-HMAC-SHA256 via native Workers WebCrypto when available."""
+    try:
+        import js
+        from pyodide.ffi import to_js
+    except ImportError:
+        return None
+    crypto_obj = getattr(js, "crypto", None)
+    subtle = getattr(crypto_obj, "subtle", None) if crypto_obj is not None else None
+    if subtle is None:
+        return None
+    key_material = await subtle.importKey(
+        "raw",
+        to_js(password.encode("utf-8")),
+        {"name": "PBKDF2"},
+        False,
+        ["deriveBits"],
+    )
+    bits = await subtle.deriveBits(
+        to_js({"name": "PBKDF2", "salt": salt, "iterations": iterations, "hash": "SHA-256"}),
+        key_material,
+        256,
+    )
+    return bytes(bits.to_py()) if hasattr(bits, "to_py") else bytes(bits)
+
+
+async def hash_password_async(password: str) -> str:
+    """Hash a password using native WebCrypto PBKDF2 in Workers, else stdlib PBKDF2."""
+    validate_password_strength(password)
+    salt = os.urandom(16)
+    digest = await _webcrypto_pbkdf2_sha256(password, salt, WEBCRYPTO_PBKDF2_ITERATIONS)
+    iterations = WEBCRYPTO_PBKDF2_ITERATIONS
+    if digest is None:
+        iterations = PBKDF2_ITERATIONS
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    salt_b64 = base64.urlsafe_b64encode(salt).decode("ascii")
+    digest_b64 = base64.urlsafe_b64encode(digest).decode("ascii")
+    return f"pbkdf2_sha256${iterations}${salt_b64}${digest_b64}"
+
+
+async def verify_password_async(password: str, stored_hash: str | None) -> bool:
+    """Verify a password using native WebCrypto PBKDF2 in Workers, else stdlib PBKDF2."""
+    if not stored_hash or not password:
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+        return False
+    try:
+        iterations = int(parts[1])
+        salt = base64.urlsafe_b64decode(parts[2].encode("ascii"))
+        expected = base64.urlsafe_b64decode(parts[3].encode("ascii"))
+    except (ValueError, TypeError):
+        return False
+    actual = await _webcrypto_pbkdf2_sha256(password, salt, iterations)
+    if actual is None:
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return hmac.compare_digest(actual, expected)
 
 
@@ -128,6 +189,18 @@ def principal_from_user(
     )
 
 
+def _should_touch_last_used(last_used_at: str | None, now: datetime) -> bool:
+    """Throttle last_used_at writes to at most once per TOKEN_LAST_USED_THROTTLE_SECONDS."""
+    if not last_used_at:
+        return True
+    try:
+        raw = last_used_at[:-1] + "+00:00" if last_used_at.endswith("Z") else last_used_at
+        prev = datetime.fromisoformat(raw)
+    except ValueError:
+        return True
+    return (now - prev).total_seconds() >= TOKEN_LAST_USED_THROTTLE_SECONDS
+
+
 class LocalTokenIdentityAdapter:
     """Authenticate user-issued MCP and session Bearer tokens against UserStore.
 
@@ -152,14 +225,16 @@ class LocalTokenIdentityAdapter:
         tok_rec, user_rec = resolved
         if tok_rec.revoked_at is not None or user_rec.status != "active":
             return None
-        now_iso = utc_now_iso()
+        now_dt = datetime.now(UTC)
+        now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
         if tok_rec.expires_at is not None and tok_rec.expires_at <= now_iso:
             return None
 
-        try:
-            await self._user_store.touch_token_last_used(tok_rec.token_id, now_iso)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Failed to update token last_used_at: %s", exc)
+        if _should_touch_last_used(tok_rec.last_used_at, now_dt):
+            try:
+                await self._user_store.touch_token_last_used(tok_rec.token_id, now_iso)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to update token last_used_at: %s", exc)
 
         provider = "local-token" if tok_rec.token_kind == "mcp" else "local-session"
         return principal_from_user(
@@ -184,10 +259,12 @@ class OidcEmailBindingIdentityAdapter:
         oidc_adapter: IdentityAdapter | AsyncIdentityAdapter,
         user_store: UserStore,
         bootstrap_admin_emails: Iterable[str] = (),
+        on_admin_provisioned: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self._oidc_adapter = oidc_adapter
         self._user_store = user_store
         self._bootstrap_admins = frozenset(e.strip().lower() for e in bootstrap_admin_emails if e.strip())
+        self._on_admin_provisioned = on_admin_provisioned
 
     async def authenticate_async(self, context: RequestAuthContext) -> Principal | None:
         """Authenticate OIDC JWT via inner adapter and bind/provision unified user by email."""
@@ -241,6 +318,9 @@ class OidcEmailBindingIdentityAdapter:
                 user = await self._user_store.get_user_by_email(email)
                 if user is None:
                     return None
+
+        if "admin" in user.roles and self._on_admin_provisioned is not None:
+            await self._on_admin_provisioned(utc_now_iso())
 
         if user.status != "active":
             return None

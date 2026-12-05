@@ -15,13 +15,13 @@ from wiki.auth import (
     Action,
     Principal,
     generate_bearer_token,
-    hash_password,
+    hash_password_async,
     is_admin_principal,
     normalize_email,
     utc_future_iso,
     utc_now_iso,
     validate_password_strength,
-    verify_password,
+    verify_password_async,
 )
 from wiki.storage import (
     DuplicateEmailError,
@@ -62,7 +62,7 @@ def _serialize_token(token: UserTokenRecord) -> dict[str, Any]:
     }
 
 
-async def _ensure_bootstrap_admin_rule(storage: WikiStorage, now_iso: str) -> None:
+async def ensure_bootstrap_admin_rule(storage: WikiStorage, now_iso: str) -> None:
     """Seed an admin-role AccessRule once when the first admin is bootstrapped."""
     existing = await storage.list_access_rules()
     has_perm_admin = any(
@@ -94,17 +94,24 @@ async def register_local_user(
     password: str,
     display_name: str,
     bootstrap_admin_emails: Iterable[str],
+    allow_self_registration: bool = True,
 ) -> OperationResult:
-    """Register a local email+password user (first user or bootstrap email becomes admin)."""
+    """Register a local email+password user (first user when no bootstrap list is set, or bootstrap email, becomes admin)."""
+    if not allow_self_registration:
+        return OperationResult(
+            False, "forbidden", 403, "Self-service registration is disabled.", {}
+        )
     try:
         clean_email = normalize_email(email)
-        pw_hash = hash_password(password)
+        pw_hash = await hash_password_async(password)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
     clean_name = display_name.strip() or clean_email.split("@", 1)[0]
     admin_set = frozenset(e.strip().lower() for e in bootstrap_admin_emails if e.strip())
-    is_first_user = (await user_store.count_users()) == 0
+    # When BOOTSTRAP_ADMIN_EMAILS is configured, only those emails may bootstrap admin;
+    # otherwise fall back to the first registered user when the users table is empty.
+    is_first_user = (not admin_set) and (await user_store.count_users()) == 0
     roles = (
         frozenset({"admin", "user"})
         if (is_first_user or clean_email in admin_set)
@@ -133,7 +140,7 @@ async def register_local_user(
         )
 
     if "admin" in saved.roles:
-        await _ensure_bootstrap_admin_rule(storage, now_iso)
+        await ensure_bootstrap_admin_rule(storage, now_iso)
 
     return OperationResult(
         ok=True,
@@ -156,7 +163,7 @@ async def login_local_user(
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
     user = await user_store.get_user_by_email(clean_email)
-    if user is None or not verify_password(password, user.password_hash):
+    if user is None or not await verify_password_async(password, user.password_hash):
         return OperationResult(
             False,
             "unauthenticated",
@@ -198,10 +205,18 @@ async def login_local_user(
     )
 
 
-async def get_my_profile(user_store: UserStore, principal: Principal) -> OperationResult:
-    """Return the authenticated caller's unified profile (local or OIDC-bound)."""
+def _require_authenticated(principal: Principal) -> OperationResult | None:
     if not principal.authenticated or not principal.actor_id:
         return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    return None
+
+
+async def get_my_profile(user_store: UserStore, principal: Principal) -> OperationResult:
+    """Return the authenticated caller's unified profile (local or OIDC-bound)."""
+    unauth = _require_authenticated(principal)
+    if unauth is not None:
+        return unauth
+    assert principal.actor_id is not None
     user = await user_store.get_user_by_id(principal.actor_id)
     if user is None:
         return OperationResult(
@@ -236,31 +251,35 @@ async def set_my_password(
     current_password: str | None,
 ) -> OperationResult:
     """Allow an authenticated local or OIDC-bound user to set or change their local password."""
-    if not principal.authenticated or not principal.actor_id:
-        return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    unauth = _require_authenticated(principal)
+    if unauth is not None:
+        return unauth
+    assert principal.actor_id is not None
     user = await user_store.get_user_by_id(principal.actor_id)
     if user is None:
         return OperationResult(
             False, "not_found", 404, "No unified user profile associated with this token.", {}
         )
-    if user.password_hash is not None and not verify_password(
+    if user.password_hash is not None and not await verify_password_async(
         current_password or "", user.password_hash
     ):
         return OperationResult(False, "forbidden", 403, "Current password is incorrect.", {})
     try:
-        pw_hash = hash_password(new_password)
+        pw_hash = await hash_password_async(new_password)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
+    now_iso = utc_now_iso()
     updated = await user_store.update_user(
         user_id=user.user_id,
         display_name=user.display_name,
         roles=user.roles,
         status=user.status,
         password_hash=pw_hash,
-        updated_at=utc_now_iso(),
+        updated_at=now_iso,
     )
     assert updated is not None
+    await user_store.revoke_tokens_for_user(user.user_id, "session", now_iso)
     return OperationResult(
         ok=True,
         status="password_updated",
@@ -277,8 +296,10 @@ async def create_my_mcp_token(
     expires_in_days: int | None,
 ) -> OperationResult:
     """Issue a personal MCP Bearer token for the authenticated user."""
-    if not principal.authenticated or not principal.actor_id:
-        return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    unauth = _require_authenticated(principal)
+    if unauth is not None:
+        return unauth
+    assert principal.actor_id is not None
     user = await user_store.get_user_by_id(principal.actor_id)
     if user is None or user.status != "active":
         return OperationResult(
@@ -329,8 +350,10 @@ async def list_my_tokens(
     include_revoked: bool,
 ) -> OperationResult:
     """List personal tokens issued by the authenticated user (without raw secrets)."""
-    if not principal.authenticated or not principal.actor_id:
-        return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    unauth = _require_authenticated(principal)
+    if unauth is not None:
+        return unauth
+    assert principal.actor_id is not None
     tokens = await user_store.list_tokens_for_user(principal.actor_id, include_revoked)
     return OperationResult(
         ok=True,
@@ -347,8 +370,9 @@ async def revoke_my_token(
     token_id: str,
 ) -> OperationResult:
     """Revoke one of the authenticated caller's own tokens (or any token if admin)."""
-    if not principal.authenticated or not principal.actor_id:
-        return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    unauth = _require_authenticated(principal)
+    if unauth is not None:
+        return unauth
     owner_filter = None if is_admin_principal(principal) else principal.actor_id
     revoked = await user_store.revoke_token(token_id, owner_filter, utc_now_iso())
     if not revoked:
@@ -365,8 +389,9 @@ async def revoke_my_token(
 
 
 def _require_admin(principal: Principal) -> OperationResult | None:
-    if not principal.authenticated or not principal.actor_id:
-        return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    unauth = _require_authenticated(principal)
+    if unauth is not None:
+        return unauth
     if not is_admin_principal(principal):
         return OperationResult(False, "forbidden", 403, "Admin role is required.", {})
     return None
@@ -406,7 +431,7 @@ async def admin_create_user(
         return denied
     try:
         clean_email = normalize_email(email)
-        pw_hash = hash_password(password) if password is not None else None
+        pw_hash = await hash_password_async(password) if password is not None else None
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
@@ -429,7 +454,7 @@ async def admin_create_user(
             False, "email_already_exists", 409, f"Email {clean_email!r} already exists.", {}
         )
     if "admin" in saved.roles:
-        await _ensure_bootstrap_admin_rule(storage, now_iso)
+        await ensure_bootstrap_admin_rule(storage, now_iso)
     return OperationResult(
         ok=True,
         status="created",
@@ -476,7 +501,7 @@ async def admin_update_user(
     if password is not None:
         try:
             validate_password_strength(password)
-            next_pw = hash_password(password)
+            next_pw = await hash_password_async(password)
         except ValueError as exc:
             return OperationResult(False, "validation_failed", 422, str(exc), {})
 
@@ -490,8 +515,12 @@ async def admin_update_user(
         updated_at=now_iso,
     )
     assert updated is not None
+    if next_status == "disabled":
+        await user_store.revoke_tokens_for_user(target_user_id, None, now_iso)
+    elif password is not None:
+        await user_store.revoke_tokens_for_user(target_user_id, "session", now_iso)
     if "admin" in updated.roles:
-        await _ensure_bootstrap_admin_rule(storage, now_iso)
+        await ensure_bootstrap_admin_rule(storage, now_iso)
     return OperationResult(
         ok=True,
         status="updated",

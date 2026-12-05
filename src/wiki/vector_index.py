@@ -35,6 +35,7 @@ EMBEDDING_DIMENSIONS = 1024
 
 # One vector per page; batch limits match the Vectorize/Workers AI docs.
 MAX_EMBED_TEXTS_PER_CALL = 100
+MAX_GET_BY_IDS = 20
 VECTOR_TOP_K = 20
 RRF_K = 60
 
@@ -59,6 +60,7 @@ _EXACT_HEX_ID_RE = re.compile(r"\b[a-f0-9]{8,}\b")
 _EXACT_SINGLE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 _SEMANTIC_QUESTION_RE = re.compile(r"怎么|如何|为什么|怎么办|怎样|什么|哪|是否|为何")
 _SEMANTIC_PARTICLE_RE = re.compile(r"[的了是在和与]")
+_ASCII_TECH_TOKEN_RE = re.compile(r"[A-Za-z0-9_.\-]{2,}")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -87,6 +89,10 @@ def classify_query(query: str) -> Literal["exact", "semantic", "both"]:
     if len(q) <= 32 and _EXACT_SINGLE_TOKEN_RE.match(q):
         return "exact"
     if _SEMANTIC_QUESTION_RE.search(q):
+        # Question containing ASCII technical terms (e.g. "如何排查 OOMKilled") benefits from
+        # both FTS5 exact term recall and semantic similarity.
+        if _ASCII_TECH_TOKEN_RE.search(q):
+            return "both"
         return "semantic"
     if len(q) >= 10 and _CJK_RE.search(q) and (
         " " in q or _SEMANTIC_PARTICLE_RE.search(q)
@@ -376,8 +382,8 @@ class CloudflareVectorIndex:
 
     async def get_by_ids(self, page_ids: list[str]) -> list[VectorRecord]:
         records: list[VectorRecord] = []
-        for start in range(0, len(page_ids), MAX_EMBED_TEXTS_PER_CALL):
-            chunk = page_ids[start : start + MAX_EMBED_TEXTS_PER_CALL]
+        for start in range(0, len(page_ids), MAX_GET_BY_IDS):
+            chunk = page_ids[start : start + MAX_GET_BY_IDS]
             result = await self._binding.getByIds(chunk)
             for item in _to_py(result) or []:
                 item = _to_py(item)

@@ -405,6 +405,7 @@ def build_wiki_tools(
             base_revision=base_revision,
             requested_read_restricted=read_restricted,
             idempotency_key=idempotency_key,
+            vector_index=vector_index,
         )
         return result.to_dict()
 
@@ -555,6 +556,7 @@ def build_wiki_tools(
             sec.source_ip,
             as_of_date,
             vector_index=vector_index,
+            repair_vectors=sec.principal.authenticated,
         )
 
     async def backfill_vector_index_handler(limit: int = 100) -> dict[str, Any]:
@@ -585,11 +587,15 @@ def build_wiki_tools(
             page=page,
             base_revision=base_revision,
             metadata_only=metadata_only,
+            vector_index=vector_index,
         )
         return result.to_dict()
 
     async def list_maintenance_runs_handler(limit: int = 10) -> dict[str, Any]:
-        """List recent persisted unattended maintenance health-scan records."""
+        """List recent persisted unattended maintenance health-scan records (authenticated callers)."""
+        sec = get_current_security_state()
+        if not sec.principal.authenticated:
+            raise ToolError("unauthenticated: Authentication required.")
         runs = await query_store.list_maintenance_runs(limit)
         return {
             "count": len(runs),

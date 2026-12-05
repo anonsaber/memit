@@ -283,11 +283,16 @@ async def test_submit_inclusion_target_and_read_permission_checks_plus_claim_own
             fts_hits = await query_store.search_active_pages_fts("UniqueZebraKernelPanic", 10)
             assert [p.page_id for p in fts_hits] == ["page-fts-demo"]
 
-            # 4. Scheduled maintenance persistence & listing via API.
+            # 4. Scheduled maintenance persistence & listing via API (requires authentication).
             run_rec = await run_and_record_health_scan(
                 storage, query_store, ANONYMOUS_PRINCIPAL, None, "cron", "2026-12-04"
             )
-            runs_resp = await client.get("/api/v1/maintenance/runs")
+            unauth_runs = await client.get("/api/v1/maintenance/runs")
+            assert unauth_runs.status_code == 401
+            runs_resp = await client.get(
+                "/api/v1/maintenance/runs",
+                headers={"Authorization": "Bearer tok-admin"},
+            )
             assert runs_resp.status_code == 200
             assert runs_resp.json()["runs"][0]["run_id"] == run_rec.run_id
             assert runs_resp.json()["runs"][0]["trigger_source"] == "cron"

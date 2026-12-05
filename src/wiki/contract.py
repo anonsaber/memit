@@ -1078,7 +1078,11 @@ def build_contract_document() -> dict[str, Any]:
         ),
         "unknown_allowed_fields": list(UNKNOWN_ALLOWED_FIELDS),
         "empty_array_allowed_fields": list(EMPTY_ALLOWED_ARRAY_FIELDS),
-        "non_empty_array_fields": ["search_phrases", "tags", "applicability_source_ids", "sources"],
+        "non_empty_array_fields": [
+            spec.name
+            for spec in FIELD_REGISTRY
+            if not spec.allow_empty and (spec.kind.endswith("_list") or spec.name == "sources")
+        ],
         "tag_style_rules": {
             "pattern": CANONICAL_TAG_PATTERN,
             "max_length": TAG_MAX_LENGTH,
