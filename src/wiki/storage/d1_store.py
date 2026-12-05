@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Iterable
 from typing import Any
 
@@ -19,18 +18,6 @@ from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictEr
 # D1 allows at most 100 bound parameters per statement; multi-row inserts are
 # chunked so a single statement never exceeds that ceiling.
 _MAX_BINDS_PER_STATEMENT = 100
-
-# Authorization rules change rarely but are read on nearly every request; a short
-# in-isolate cache (same pattern as the JWKS cache) avoids one D1 round trip
-# per call. Writes invalidate it, so a rule change is visible immediately.
-RULES_CACHE_TTL_SECONDS = 60.0
-_D1_RULES_CACHE: tuple[tuple[AccessRule, ...], float] | None = None
-
-
-def reset_d1_rules_cache() -> None:
-    """Clear the isolate-level D1 authorization rules cache."""
-    global _D1_RULES_CACHE
-    _D1_RULES_CACHE = None
 
 
 def _chunks[T](items: list[T], size: int) -> Iterable[list[T]]:
@@ -169,6 +156,7 @@ class D1WikiStorage:
         read_restricted: bool,
         newly_retired_block_ids: frozenset[str],
         saved_at: str,
+        author_rule: AccessRule | None = None,
     ) -> StoredPageState:
         """Persist a formal Wiki revision atomically via D1 batch with optimistic locking."""
         page_id = str(page["page_id"])
@@ -293,7 +281,7 @@ class D1WikiStorage:
             )
 
         relations = list(extract_all_relations(page))
-        for rel_chunk in _chunks(relations, _MAX_BINDS_PER_STATEMENT // 4):
+        for rel_chunk in _chunks(relations, (_MAX_BINDS_PER_STATEMENT - 1) // 4):
             values = ", ".join("(?, ?, ?, ?)" for _ in rel_chunk)
             rel_params: list[Any] = [
                 value
@@ -379,8 +367,25 @@ class D1WikiStorage:
             ).bind(*build_fts_row(page))
         )
 
+        if author_rule is not None:
+            encoded_rule = json.dumps(
+                serialize_rule(author_rule), ensure_ascii=False, sort_keys=True
+            )
+            statements.append(
+                self._db.prepare(
+                    """
+                    INSERT INTO access_rules (rule_id, effect, rule_json, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(rule_id) DO UPDATE SET
+                        effect = excluded.effect,
+                        rule_json = excluded.rule_json,
+                        updated_at = excluded.updated_at
+                    """
+                ).bind(author_rule.rule_id, author_rule.effect, encoded_rule, saved_at)
+            )
+
         try:
-            await self._db.batch(statements)
+            batch_res = _to_py(await self._db.batch(statements))
         except Exception as exc:  # noqa: BLE001
             err_str = str(exc)
             if "UNIQUE" in err_str or "PRIMARY KEY" in err_str or "NOT NULL" in err_str:
@@ -388,6 +393,15 @@ class D1WikiStorage:
                     f"Version persistence conflict for {page_id!r} revision {revision}: {exc}"
                 ) from exc
             raise
+        if (
+            base_revision is not None
+            and isinstance(batch_res, list)
+            and batch_res
+            and _extract_changes(batch_res[0]) != 1
+        ):
+            raise VersionConflictError(
+                f"Version persistence conflict for {page_id!r} revision {revision}."
+            )
 
         # Re-read only the small pages row (one query) instead of the full state:
         # the payload we just wrote is already in memory, and the retired set is
@@ -449,22 +463,12 @@ class D1WikiStorage:
             return _extract_changes(results[0]) == 1
         return False
 
-    def _invalidate_rules_cache(self) -> None:
-        """Drop the cached ruleset so the next read sees the latest rules."""
-        reset_d1_rules_cache()
-
     async def list_access_rules(self) -> tuple[AccessRule, ...]:
-        """List all persisted authorization rules from D1 (cached 60s per isolate)."""
-        global _D1_RULES_CACHE
-        now = time.monotonic()
-        if _D1_RULES_CACHE is not None and now < _D1_RULES_CACHE[1]:
-            return _D1_RULES_CACHE[0]
+        """List all persisted authorization rules directly from D1."""
         rows = _extract_rows(
             await self._db.prepare("SELECT rule_json FROM access_rules ORDER BY rowid ASC").all()
         )
-        rules = tuple(deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows)
-        _D1_RULES_CACHE = (rules, now + RULES_CACHE_TTL_SECONDS)
-        return rules
+        return tuple(deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows)
 
     async def upsert_access_rule(self, rule: AccessRule, updated_at: str) -> None:
         """Upsert an authorization rule in D1."""
@@ -483,17 +487,13 @@ class D1WikiStorage:
             .bind(rule.rule_id, rule.effect, encoded, updated_at)
             .run()
         )
-        self._invalidate_rules_cache()
 
     async def delete_access_rule(self, rule_id: str) -> bool:
         """Delete an authorization rule by ID from D1."""
         res = (
             await self._db.prepare("DELETE FROM access_rules WHERE rule_id = ?").bind(rule_id).run()
         )
-        changed = _extract_changes(res) == 1
-        if changed:
-            self._invalidate_rules_cache()
-        return changed
+        return _extract_changes(res) == 1
 
     async def record_review_log(self, entry: ReviewLogEntry) -> None:
         """Insert a review audit log record into D1."""

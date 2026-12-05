@@ -75,6 +75,8 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
         return False
     try:
         iterations = int(parts[1])
+        if iterations < 1 or iterations > 1_000_000:
+            return False
         salt = base64.urlsafe_b64decode(parts[2].encode("ascii"))
         expected = base64.urlsafe_b64decode(parts[3].encode("ascii"))
     except (ValueError, TypeError):
@@ -140,6 +142,8 @@ async def verify_password_async(password: str, stored_hash: str | None) -> bool:
         return False
     try:
         iterations = int(parts[1])
+        if iterations < 1 or iterations > 1_000_000:
+            return False
         salt = base64.urlsafe_b64decode(parts[2].encode("ascii"))
         expected = base64.urlsafe_b64decode(parts[3].encode("ascii"))
     except (ValueError, TypeError):

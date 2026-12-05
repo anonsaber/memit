@@ -407,7 +407,7 @@ def build_wiki_tools(
         if not sec.principal.authenticated or not sec.principal.actor_id:
             raise ToolError("Unauthenticated callers cannot manage page readers.")
         state = await storage.get_page_state(page_id)
-        if state is None:
+        if state is None or state.deleted_at is not None:
             raise ToolError(f"Unknown page: {page_id!r}.")
         rules = await storage.list_access_rules()
         owners = find_page_owner_actor_ids(rules, page_id)
@@ -437,7 +437,7 @@ def build_wiki_tools(
         """
         await _require_permission_management(storage)
         state = await storage.get_page_state(page_id)
-        if state is None:
+        if state is None or state.deleted_at is not None:
             raise ToolError(f"Unknown page: {page_id!r}.")
         if user_store is None:
             raise ToolError("Unified user store is not configured on this instance.")
@@ -649,7 +649,7 @@ def build_wiki_tools(
             sec.source_ip,
             as_of_date,
             vector_index=vector_index,
-            repair_vectors=sec.principal.authenticated,
+            repair_vectors=is_admin_principal(sec.principal),
         )
 
     async def backfill_vector_index_handler(limit: int = 100) -> dict[str, Any]:

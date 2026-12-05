@@ -109,6 +109,7 @@ class WikiStorage(Protocol):
         read_restricted: bool,
         newly_retired_block_ids: frozenset[str],
         saved_at: str,
+        author_rule: AccessRule | None = None,
     ) -> StoredPageState:
         """Atomically persist a new revision with optimistic concurrency checks."""
         ...

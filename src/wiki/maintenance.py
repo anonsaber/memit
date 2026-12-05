@@ -13,7 +13,13 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from wiki.auth import Action, PageAccessContext, Principal, evaluate_access
+from wiki.auth import (
+    Action,
+    PageAccessContext,
+    Principal,
+    evaluate_access,
+    is_admin_principal,
+)
 from wiki.contract import FIELD_SPECS_BY_NAME, extract_all_relations, parse_conflict_entry
 from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
@@ -244,15 +250,17 @@ async def backfill_vector_index(
     source_ip: str | None,
     limit: int = 100,
 ) -> dict[str, Any]:
-    """(Re-)embed active pages into the vector index. Authenticated callers only.
+    """(Re-)embed active pages into the vector index. Admin callers only.
 
     Used for the initial load and after an embedding-model change (vectors
     embed with a fixed model; changing the model makes every stored vector
-    stale). Indexing spends Workers AI quota, so anonymous callers are
+    stale). Indexing spends Workers AI quota, so non-admin callers are
     rejected; read access is enforced at query time, not here.
     """
     if not principal.authenticated or not principal.actor_id:
         return {"ok": False, "status": "unauthenticated", "message": "Authentication required."}
+    if not is_admin_principal(principal):
+        return {"ok": False, "status": "forbidden", "message": "Admin role is required."}
     targets = (await query_store.list_active_pages())[: max(1, min(limit, 1000))]
     failed = await vector_index.index_pages(
         [

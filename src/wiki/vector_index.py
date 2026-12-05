@@ -203,7 +203,12 @@ class WorkersAiEmbeddingProvider:
                     f"{len(vector) if isinstance(vector, list) else 'non-list'} dims; "
                     f"expected {EMBEDDING_DIMENSIONS}."
                 )
-            vectors.append([float(x) for x in vector])
+            try:
+                vectors.append([float(x) for x in vector])
+            except (TypeError, ValueError) as exc:
+                raise VectorIndexError(
+                    f"Workers AI {self._model} returned non-numeric vector elements."
+                ) from exc
         return vectors
 
 
@@ -385,7 +390,9 @@ class CloudflareVectorIndex:
         for start in range(0, len(page_ids), MAX_GET_BY_IDS):
             chunk = page_ids[start : start + MAX_GET_BY_IDS]
             result = await self._binding.getByIds(chunk)
-            for item in _to_py(result) or []:
+            converted = _to_py(result)
+            items = converted.get("vectors", []) if isinstance(converted, dict) else (converted or [])
+            for item in items:
                 item = _to_py(item)
                 if not isinstance(item, dict):
                     continue

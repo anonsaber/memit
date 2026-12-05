@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import time
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +16,6 @@ from wiki.contract import extract_all_relations, iter_all_blocks
 from wiki.storage.base import ReviewLogEntry, StoredPageState, VersionConflictError, build_fts_row
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
-
-# Authorization rules change rarely but are read on nearly every request; a short
-# in-process cache (same pattern as the JWKS cache) avoids a database round trip
-# per call. Writes invalidate it, so a rule change is visible immediately.
-RULES_CACHE_TTL_SECONDS = 60.0
 
 
 def _retired_ids_from_csv(raw: Any) -> frozenset[str]:
@@ -57,8 +51,6 @@ class SqliteWikiStorage:
         self._conn = conn
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON;")
-        self._rules_cache: tuple[AccessRule, ...] | None = None
-        self._rules_cache_expires_at: float = 0.0
 
     @property
     def connection(self) -> sqlite3.Connection:
@@ -137,6 +129,7 @@ class SqliteWikiStorage:
         read_restricted: bool,
         newly_retired_block_ids: frozenset[str],
         saved_at: str,
+        author_rule: AccessRule | None = None,
     ) -> StoredPageState:
         """Atomically save a formal version with optimistic concurrency protection."""
         page_id = str(page["page_id"])
@@ -289,6 +282,22 @@ class SqliteWikiStorage:
                     """,
                     build_fts_row(page),
                 )
+                if author_rule is not None:
+                    encoded_rule = json.dumps(
+                        serialize_rule(author_rule), ensure_ascii=False, sort_keys=True
+                    )
+                    self._conn.execute(
+                        """
+                        INSERT INTO access_rules (rule_id, effect, rule_json, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(rule_id) DO UPDATE SET
+                            effect = excluded.effect,
+                            rule_json = excluded.rule_json,
+                            updated_at = excluded.updated_at
+                        """,
+                        (author_rule.rule_id, author_rule.effect, encoded_rule, saved_at),
+                    )
+
         except sqlite3.IntegrityError as exc:
             raise VersionConflictError(
                 f"Version persistence conflict for {page_id!r} revision {revision}: {exc}"
@@ -346,24 +355,12 @@ class SqliteWikiStorage:
                 self._conn.execute("DELETE FROM pages_fts WHERE page_id = ?", (page_id,))
         return cursor.rowcount == 1
 
-    def _invalidate_rules_cache(self) -> None:
-        """Drop the cached ruleset so the next read sees the latest rules."""
-        self._rules_cache = None
-        self._rules_cache_expires_at = 0.0
-
     async def list_access_rules(self) -> tuple[AccessRule, ...]:
-        """Return all persisted authorization rules (cached 60s per process)."""
-        now = time.monotonic()
-        if self._rules_cache is not None and now < self._rules_cache_expires_at:
-            return self._rules_cache
+        """Return all persisted authorization rules directly from SQLite."""
         rows = self._conn.execute(
             "SELECT rule_json FROM access_rules ORDER BY rowid ASC"
         ).fetchall()
-        self._rules_cache = tuple(
-            deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows
-        )
-        self._rules_cache_expires_at = now + RULES_CACHE_TTL_SECONDS
-        return self._rules_cache
+        return tuple(deserialize_rule(json.loads(str(row["rule_json"]))) for row in rows)
 
     async def upsert_access_rule(self, rule: AccessRule, updated_at: str) -> None:
         """Insert or replace an authorization rule."""
@@ -380,7 +377,6 @@ class SqliteWikiStorage:
                 """,
                 (rule.rule_id, rule.effect, encoded, updated_at),
             )
-        self._invalidate_rules_cache()
 
     async def delete_access_rule(self, rule_id: str) -> bool:
         """Remove an authorization rule by ID."""
@@ -389,10 +385,7 @@ class SqliteWikiStorage:
                 "DELETE FROM access_rules WHERE rule_id = ?",
                 (rule_id,),
             )
-        changed = cursor.rowcount == 1
-        if changed:
-            self._invalidate_rules_cache()
-        return changed
+        return cursor.rowcount == 1
 
     async def record_review_log(self, entry: ReviewLogEntry) -> None:
         """Insert a review audit log record."""

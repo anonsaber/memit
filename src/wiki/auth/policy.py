@@ -7,12 +7,16 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import lru_cache
 from typing import Literal, Protocol
 
 from wiki.auth.identity import ANONYMOUS_PRINCIPAL, Principal, normalize_ip
+
+logger = logging.getLogger(__name__)
 
 
 class Action(StrEnum):
@@ -92,6 +96,7 @@ class Authorizer(Protocol):
         ...
 
 
+@lru_cache(maxsize=512)
 def parse_cidr_network(
     raw_cidr: str,
 ) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
@@ -113,7 +118,11 @@ def _ip_matches_cidrs(source_ip: str | None, cidrs: Sequence[str]) -> bool:
         return False
     ip_obj = ipaddress.ip_address(normalized)
     for cidr in cidrs:
-        network = parse_cidr_network(cidr)
+        try:
+            network = parse_cidr_network(cidr)
+        except ValueError:
+            logger.warning("Ignoring malformed CIDR %r in access rule", cidr)
+            continue
         if ip_obj.version == network.version and ip_obj in network:
             return True
     return False

@@ -40,7 +40,12 @@ from wiki.auth import (
 from wiki.blobs import BlobStore, MemoryBlobStore, R2BlobStore
 from wiki.build_info import BUILD_INFO
 from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION, validate_page
-from wiki.email_ingest import ingest_raw_email
+from wiki.email_ingest import (
+    MAX_RAW_EMAIL_BYTES,
+    EmailIngestionRejectedError,
+    ingest_raw_email,
+    is_sender_allowed,
+)
 from wiki.internal_api import build_internal_api_routes
 from wiki.landing_page import build_landing_html
 from wiki.maintenance import run_and_record_health_scan
@@ -83,6 +88,7 @@ SKILL_ZIP_MEDIA_TYPE = "application/zip"
 _SKILL_ZIP_BYTES: bytes | None = None
 _JWKS_ADAPTER_CACHE: dict[tuple[Any, ...], OidcJwksIdentityAdapter] = {}
 logger = logging.getLogger("memit.entry")
+_PROBE_ERROR_COUNT = len(validate_page({}))
 
 
 class HttpsRedirectMiddleware:
@@ -184,6 +190,13 @@ def _read_force_https_redirect(env: Any) -> bool:
     return _read_bool_env(env, "FORCE_HTTPS_REDIRECT", True)
 
 
+def _read_allowed_email_senders(env: Any) -> tuple[str, ...]:
+    raw = _read_env_str(env, "EMAIL_ALLOWED_SENDERS")
+    if not raw:
+        return ()
+    return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
+
+
 def _build_identity_adapter_from_env(
     env: Any,
     user_store: UserStore | None = None,
@@ -193,7 +206,14 @@ def _build_identity_adapter_from_env(
     adapters: list[IdentityAdapter | AsyncIdentityAdapter] = []
     raw_tokens = _read_env_str(env, "AUTH_TOKENS_JSON")
     if raw_tokens:
-        parsed = json.loads(raw_tokens)
+        try:
+            parsed = json.loads(raw_tokens)
+        except json.JSONDecodeError as exc:
+            logger.error("Ignoring malformed AUTH_TOKENS_JSON: %s", exc)
+            parsed = {}
+        if not isinstance(parsed, dict):
+            logger.error("Ignoring AUTH_TOKENS_JSON: expected JSON object.")
+            parsed = {}
         token_map: dict[str, Principal] = {}
         for token, spec in parsed.items():
             if not isinstance(spec, dict) or not spec.get("actor_id"):
@@ -341,7 +361,6 @@ def build_asgi_app(
     async def health_handler(request: Request) -> JSONResponse:
         """Report versioned runtime diagnostics and declarative flat v1 contract readiness."""
         started = time.perf_counter()
-        sample_errors = validate_page({})
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         return JSONResponse(
             {
@@ -352,7 +371,7 @@ def build_asgi_app(
                 "commit_short": BUILD_INFO["commit_short"],
                 "runtime": "cloudflare-python-worker",
                 "field_count": FIELD_COUNT,
-                "probe_error_count": len(sample_errors),
+                "probe_error_count": _PROBE_ERROR_COUNT,
                 "probe_ms": round(elapsed_ms, 3),
             }
         )
@@ -406,9 +425,9 @@ def build_asgi_app(
             trusted_ip_headers=trusted_ip_headers,
         ),
     )
-    app.user_middleware.insert(0, Middleware(ApiVersionHeaderMiddleware))
     if force_https_redirect:
         app.user_middleware.insert(0, Middleware(HttpsRedirectMiddleware))
+    app.user_middleware.insert(0, Middleware(ApiVersionHeaderMiddleware))
     app.middleware_stack = app.build_middleware_stack()
     return app
 
@@ -536,11 +555,32 @@ class Default(WorkerEntrypoint):
 
     async def email(self, message: Any, env: Any, ctx: Any) -> None:
         """Cloudflare Email Routing handler preserving raw email and attachments in pending."""
-        _, email_store, _, blobs = _create_worker_stores(env or self.env)
-        raw_bytes = await _read_js_stream_bytes(message.raw)
+        active_env = env or self.env
         envelope_from = str(getattr(message, "from_", None) or getattr(message, "from", "") or "")
         envelope_to = str(getattr(message, "to", "") or "")
-        await ingest_raw_email(email_store, blobs, raw_bytes, envelope_from, envelope_to)
+        allowed_senders = _read_allowed_email_senders(active_env)
+        if not is_sender_allowed(envelope_from, allowed_senders):
+            logger.warning("Rejected email from unauthorized sender %r", envelope_from)
+            return
+        raw_size = getattr(message, "rawSize", None)
+        if isinstance(raw_size, int) and raw_size > MAX_RAW_EMAIL_BYTES:
+            logger.warning(
+                "Rejected oversized email (%d bytes) from %r", raw_size, envelope_from
+            )
+            return
+        _, email_store, _, blobs = _create_worker_stores(active_env)
+        raw_bytes = await _read_js_stream_bytes(message.raw)
+        try:
+            await ingest_raw_email(
+                email_store,
+                blobs,
+                raw_bytes,
+                envelope_from,
+                envelope_to,
+                allowed_senders=allowed_senders,
+            )
+        except EmailIngestionRejectedError as exc:
+            logger.warning("Rejected email from %r: %s", envelope_from, exc)
 
     async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
         """Cloudflare Cron Trigger entrypoint persisting unattended health scans and cleaning tokens."""

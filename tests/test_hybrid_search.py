@@ -422,6 +422,15 @@ async def test_submit_succeeds_when_vector_indexing_fails() -> None:
 # ---------------------------------------------------------------------------
 
 
+_ADMIN = Principal(
+    actor_id="admin-1",
+    authenticated=True,
+    roles=frozenset({"admin"}),
+    provider="static-token",
+    claims={},
+)
+
+
 @pytest.mark.asyncio
 async def test_backfill_indexes_all_active_pages() -> None:
     storage, query_store = _stores()
@@ -429,7 +438,7 @@ async def test_backfill_indexes_all_active_pages() -> None:
     await _save(storage, _make_page("page-b", "Title B", "Summary B.", ["b"]))
     index = _ScriptedVectorIndex()
     result = await backfill_vector_index(
-        storage, query_store, index, _WRITER, None, limit=100
+        storage, query_store, index, _ADMIN, None, limit=100
     )
     assert result == {"ok": True, "status": "backfilled", "scanned": 2, "indexed": 2, "failed": []}
     assert set(index.indexed) == {"page-a", "page-b"}
@@ -444,6 +453,15 @@ async def test_backfill_requires_authentication() -> None:
     )
     assert result["ok"] is False
     assert result["status"] == "unauthenticated"
+
+
+@pytest.mark.asyncio
+async def test_backfill_requires_admin_role() -> None:
+    storage, query_store = _stores()
+    index = _ScriptedVectorIndex()
+    result = await backfill_vector_index(storage, query_store, index, _WRITER, None)
+    assert result["ok"] is False
+    assert result["status"] == "forbidden"
 
 
 @pytest.mark.asyncio

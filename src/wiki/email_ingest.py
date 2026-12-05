@@ -10,10 +10,12 @@ import base64
 import hashlib
 import html
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email import policy as email_policy
 from email.parser import BytesParser
+from email.utils import parseaddr
 from typing import Any
 
 from wiki.auth import Action, PageAccessContext, Principal, evaluate_access
@@ -37,6 +39,35 @@ PENDING_QUEUE_RESOURCE = PageAccessContext(
     tags=frozenset({"__pending__"}),
     read_restricted=True,
 )
+
+MAX_RAW_EMAIL_BYTES = 10 * 1024 * 1024
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
+
+class EmailIngestionRejectedError(ValueError):
+    """Raised when an incoming email violates sender allowlist or size limits."""
+
+
+def is_sender_allowed(envelope_from: str, allowed_senders: Sequence[str]) -> bool:
+    """Return True if allowed_senders is empty or envelope_from matches an email/domain entry."""
+    patterns = [p.strip().lower() for p in allowed_senders if p.strip()]
+    if not patterns:
+        return True
+    _, addr = parseaddr(envelope_from)
+    sender = (addr or envelope_from).strip().lower()
+    if not sender or "@" not in sender:
+        return False
+    domain = sender.split("@", 1)[1]
+    for pattern in patterns:
+        if pattern.startswith("@"):
+            if domain == pattern[1:]:
+                return True
+        elif "@" in pattern:
+            if sender == pattern:
+                return True
+        elif domain == pattern:
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -181,13 +212,29 @@ async def ingest_raw_email(
     raw_eml: bytes,
     envelope_from: str,
     envelope_to: str,
+    allowed_senders: Sequence[str] = (),
+    max_raw_bytes: int = MAX_RAW_EMAIL_BYTES,
+    max_attachment_bytes: int = MAX_ATTACHMENT_BYTES,
 ) -> PendingEmailRecord:
     """Preserve raw email and all attachments in immutable storage and enqueue pending record.
 
     Idempotent on Message-ID so retried email deliveries never duplicate pending records.
     # [ACCEPTANCE]: 4. Email ingestion preserves original messages and attachments in pending. An authorized agent can process them through MCP. After a successful formal submission, pending can be cleared while cited originals remain retrievable. Retried processing cannot create duplicate formal versions or discard evidence.
     """
+    if not is_sender_allowed(envelope_from, allowed_senders):
+        raise EmailIngestionRejectedError(
+            f"Sender {envelope_from!r} is not in EMAIL_ALLOWED_SENDERS."
+        )
+    if len(raw_eml) > max_raw_bytes:
+        raise EmailIngestionRejectedError(
+            f"Raw email size {len(raw_eml)} exceeds limit of {max_raw_bytes} bytes."
+        )
     parsed = parse_raw_email(raw_eml, envelope_from, envelope_to)
+    for att in parsed.attachments:
+        if len(att.data) > max_attachment_bytes:
+            raise EmailIngestionRejectedError(
+                f"Attachment {att.filename!r} size {len(att.data)} exceeds limit of {max_attachment_bytes} bytes."
+            )
     now_iso = _utc_now_iso()
     email_id = f"email-{_sha256_hex(parsed.message_id.encode('utf-8'))[:16]}"
 

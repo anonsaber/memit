@@ -16,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from wiki.auth import Action, evaluate_access, get_current_security_state
+from wiki.auth import Action, evaluate_access, get_current_security_state, is_admin_principal
 from wiki.blobs import BlobStore
 from wiki.email_ingest import (
     PENDING_QUEUE_RESOURCE,
@@ -306,6 +306,13 @@ def build_internal_api_routes(
         if isinstance(body, JSONResponse):
             return body
         sec = get_current_security_state()
+        try:
+            limit = int(body.get("limit", 10))
+        except (TypeError, ValueError):
+            return JSONResponse(
+                {"ok": False, "status": "validation_failed", "message": "limit must be an integer."},
+                status_code=422,
+            )
         data = await find_similar_wiki_pages(
             storage=storage,
             query_store=query_store,
@@ -315,7 +322,7 @@ def build_internal_api_routes(
             symptoms=[str(x) for x in body.get("symptoms", [])],
             search_phrases=[str(x) for x in body.get("search_phrases", [])],
             tags=[str(x) for x in body.get("tags", [])],
-            limit=int(body.get("limit", 10)),
+            limit=limit,
             vector_index=vector_index,
         )
         return JSONResponse(data, status_code=200)
@@ -396,7 +403,7 @@ def build_internal_api_routes(
             sec.source_ip,
             as_of,
             vector_index=vector_index,
-            repair_vectors=sec.principal.authenticated,
+            repair_vectors=is_admin_principal(sec.principal),
         )
         return JSONResponse(data, status_code=200)
 

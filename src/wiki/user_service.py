@@ -103,9 +103,20 @@ async def register_local_user(
         )
     try:
         clean_email = normalize_email(email)
-        pw_hash = await hash_password_async(password)
+        validate_password_strength(password)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
+
+    if await user_store.get_user_by_email(clean_email) is not None:
+        return OperationResult(
+            False,
+            "email_already_exists",
+            409,
+            f"Email {clean_email!r} is already registered (via local registration or OpenID).",
+            {},
+        )
+
+    pw_hash = await hash_password_async(password)
 
     clean_name = display_name.strip() or clean_email.split("@", 1)[0]
     admin_set = frozenset(e.strip().lower() for e in bootstrap_admin_emails if e.strip())
@@ -496,6 +507,17 @@ async def admin_update_user(
         next_status: UserStatus = "disabled" if status == "disabled" else "active"
     else:
         next_status = existing.status
+
+    if target_user_id == principal.actor_id and (
+        next_status != "active" or "admin" not in next_roles
+    ):
+        return OperationResult(
+            False,
+            "forbidden",
+            403,
+            "Admins cannot disable or remove the admin role from their own account.",
+            {},
+        )
 
     next_pw: str | None = existing.password_hash
     if password is not None:

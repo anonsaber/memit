@@ -83,7 +83,6 @@ from wiki.storage import (  # noqa: E402
     UserTokenRecord,
     VersionConflictError,
 )
-from wiki.storage.d1_store import reset_d1_rules_cache  # noqa: E402
 from wiki.user_service import ensure_bootstrap_admin_rule, register_local_user  # noqa: E402
 from wiki.vector_index import (  # noqa: E402
     EMBEDDING_DIMENSIONS,
@@ -493,9 +492,8 @@ async def test_cron_scan_all_includes_restricted_pages_and_purges_expired_tokens
 
 
 @pytest.mark.asyncio
-async def test_d1_isolate_rules_cache_and_async_password_hashing() -> None:
-    """D1 rules cache persists across D1WikiStorage instances; async password hashing round-trips."""
-    reset_d1_rules_cache()
+async def test_d1_rules_reads_are_uncached_across_instances_and_async_password_hashing() -> None:
+    """D1 rules reads reflect cross-instance updates immediately; async password hashing round-trips."""
     sqlite_storage = SqliteWikiStorage.in_memory()
     fake_d1 = _FakeD1(sqlite_storage.connection)
     d1_a = D1WikiStorage(fake_d1)
@@ -507,9 +505,154 @@ async def test_d1_isolate_rules_cache_and_async_password_hashing() -> None:
     )
     r_first = await d1_a.list_access_rules()
     r_second = await d1_b.list_access_rules()
-    assert r_first is r_second
-    reset_d1_rules_cache()
+    assert [r.rule_id for r in r_first] == ["r1"]
+    assert [r.rule_id for r in r_second] == ["r1"]
+
+    await d1_a.delete_access_rule("r1")
+    assert await d1_b.list_access_rules() == ()
 
     pw_hash = await hash_password_async("StrongPass123!")
     assert await verify_password_async("StrongPass123!", pw_hash) is True
     assert await verify_password_async("WrongPass123!", pw_hash) is False
+
+
+@pytest.mark.asyncio
+async def test_review_rejection_leaves_no_orphan_author_rule_and_lock_cannot_be_stolen() -> None:
+    """Rejected creates leave no author-access rule; active locks cannot be stolen by another actor."""
+    from tests.test_contract import make_valid_pdf_install_page
+    from tests.test_submission_pipeline import (
+        ScriptedHttpPoster,
+        _approved_openai_body,
+        _rejected_openai_body,
+    )
+    from wiki.review import OpenAiContentReviewer
+    from wiki.submission import lock_wiki_page, submit_wiki_version
+
+    storage = SqliteWikiStorage.in_memory()
+    poster = ScriptedHttpPoster(
+        [_rejected_openai_body("$.title", "bad", "more"), _approved_openai_body("ok")]
+    )
+    reviewer = OpenAiContentReviewer("https://llm.test/v1", "gpt-test", "k", poster, 1, 5.0)
+    alice = Principal("user-alice", True, frozenset({"user"}), "local-token", {})
+    bob = Principal("user-bob", True, frozenset({"user"}), "local-token", {})
+
+    page_a = make_valid_pdf_install_page()
+    page_a["page_id"] = "page-orphan-test"
+    page_a["actor_id"] = alice.actor_id
+    rejected = await submit_wiki_version(
+        storage=storage,
+        reviewer=reviewer,
+        principal=alice,
+        source_ip=None,
+        page=page_a,
+        base_revision=None,
+        requested_read_restricted=True,
+    )
+    assert rejected.ok is False
+    assert rejected.status == "review_rejected"
+    assert await storage.list_access_rules() == ()
+
+    page_b = make_valid_pdf_install_page()
+    page_b["page_id"] = "page-orphan-test"
+    page_b["actor_id"] = bob.actor_id
+    saved = await submit_wiki_version(
+        storage=storage,
+        reviewer=reviewer,
+        principal=bob,
+        source_ip=None,
+        page=page_b,
+        base_revision=None,
+        requested_read_restricted=True,
+    )
+    assert saved.ok is True
+    rules = await storage.list_access_rules()
+    owner_rule = next(r for r in rules if r.rule_id == "author-access-page-orphan-test")
+    assert owner_rule.actor_ids == frozenset({bob.actor_id})
+
+    # Lock held by admin A cannot be silently stolen by admin B.
+    admin_a = Principal("admin-a", True, frozenset({"admin"}), "local-token", {})
+    admin_b = Principal("admin-b", True, frozenset({"admin"}), "local-token", {})
+    await storage.upsert_access_rule(
+        AccessRule("admin-all", "allow", frozenset(Action), frozenset(), frozenset(), frozenset(), frozenset(), frozenset({"admin"}), (), True),
+        "2026-12-05T00:00:00Z",
+    )
+    lock_a = await lock_wiki_page(storage, admin_a, None, "page-orphan-test")
+    assert lock_a.ok is True
+    lock_b = await lock_wiki_page(storage, admin_b, None, "page-orphan-test")
+    assert lock_b.ok is False
+    assert lock_b.http_status == 423
+
+
+@pytest.mark.asyncio
+async def test_email_allowlist_and_size_caps_and_hardening_guards() -> None:
+    """Email allowlist/size caps, tag newline rejection, review consistency, and bad CIDR/JSON resilience."""
+    import pytest
+
+    from entry import _build_identity_adapter_from_env
+    from wiki.auth import evaluate_access
+    from wiki.auth.policy import PageAccessContext
+    from wiki.contract import is_canonical_tag
+    from wiki.email_ingest import EmailIngestionRejectedError, ingest_raw_email
+    from wiki.review import _parse_review_json
+    from wiki.storage import SqliteEmailAssetStore
+
+    # Email allowlist & size cap
+    storage = SqliteWikiStorage.in_memory()
+    email_store = SqliteEmailAssetStore(storage.connection)
+    blobs = MemoryBlobStore()
+    with pytest.raises(EmailIngestionRejectedError):
+        await ingest_raw_email(
+            email_store,
+            blobs,
+            b"Subject: hi\r\n\r\nbody",
+            "stranger@evil.test",
+            "wiki@motofans.club",
+            allowed_senders=("@motofans.club",),
+        )
+    with pytest.raises(EmailIngestionRejectedError):
+        await ingest_raw_email(
+            email_store,
+            blobs,
+            b"Subject: big\r\n\r\n" + b"x" * 200,
+            "alice@motofans.club",
+            "wiki@motofans.club",
+            allowed_senders=("@motofans.club",),
+            max_raw_bytes=64,
+        )
+
+    # Tag newline rejection
+    assert is_canonical_tag("jenkins") is True
+    assert is_canonical_tag("jenkins\n") is False
+
+    # Contradictory LLM review (approved=True + non-empty issues) -> rejected
+    approved, _, issues = _parse_review_json(
+        '{"approved": true, "summary": "ok", "issues": [{"path": "$.title", "reason": "bad", "needed_material": "more"}]}'
+    )
+    assert approved is False
+    assert len(issues) == 1
+
+    # Malformed AUTH_TOKENS_JSON does not crash startup
+    adapter = _build_identity_adapter_from_env({"AUTH_TOKENS_JSON": "{broken"})
+    assert adapter is not None
+
+    # Malformed CIDR in DB does not crash evaluate_access
+    bad_rule = AccessRule(
+        "bad-cidr",
+        "allow",
+        frozenset({Action.READ}),
+        frozenset(),
+        frozenset(),
+        frozenset(),
+        frozenset(),
+        frozenset(),
+        ("not-a-cidr",),
+        False,
+    )
+    decision = evaluate_access(
+        (bad_rule,),
+        Principal("u1", True, frozenset({"user"}), "local", {}),
+        Action.READ,
+        PageAccessContext("p1", "default", frozenset(), frozenset(), True),
+        "203.0.113.5",
+    )
+    assert decision.allowed is False

@@ -110,35 +110,19 @@ def _rule(rule_id: str) -> AccessRule:
 
 
 @pytest.mark.asyncio
-async def test_rules_cache_serves_repeated_reads_and_invalidates_on_write() -> None:
+async def test_rules_reads_reflect_writes_immediately_without_stale_cache() -> None:
     storage = SqliteWikiStorage.in_memory()
     await storage.upsert_access_rule(_rule("r1"), "2026-12-05T00:00:00Z")
     first = await storage.list_access_rules()
-    second = await storage.list_access_rules()
-    assert first is second  # cached tuple, no second query
     assert [r.rule_id for r in first] == ["r1"]
 
     await storage.upsert_access_rule(_rule("r2"), "2026-12-05T00:00:01Z")
     third = await storage.list_access_rules()
-    assert third is not first  # write invalidated the cache
     assert [r.rule_id for r in third] == ["r1", "r2"]
 
     await storage.delete_access_rule("r2")
     fourth = await storage.list_access_rules()
     assert [r.rule_id for r in fourth] == ["r1"]
-
-
-@pytest.mark.asyncio
-async def test_rules_cache_expires_after_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
-    import wiki.storage.sqlite_store as sqlite_store
-
-    monkeypatch.setattr(sqlite_store, "RULES_CACHE_TTL_SECONDS", 0.0)
-    storage = SqliteWikiStorage.in_memory()
-    await storage.upsert_access_rule(_rule("r1"), "2026-12-05T00:00:00Z")
-    first = await storage.list_access_rules()
-    second = await storage.list_access_rules()
-    assert first is not second  # TTL 0 forces a re-query every call
-    assert [r.rule_id for r in second] == ["r1"]
 
 
 # ---------------------------------------------------------------------------

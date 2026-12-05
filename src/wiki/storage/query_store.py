@@ -209,7 +209,7 @@ class SqliteQueryStore:
                        p.current_revision,
                        GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
                 FROM pages p
-                JOIN pages_fts f ON f.page_id = p.page_id
+                LEFT JOIN pages_fts f ON f.page_id = p.page_id
                 JOIN page_revisions r
                   ON r.page_id = p.page_id AND r.revision = p.current_revision
                 LEFT JOIN page_tags t ON t.page_id = p.page_id
@@ -333,17 +333,20 @@ class SqliteQueryStore:
         bounded = max(1, min(limit, 200))
         clean_loc = (locator_prefix or "").strip()
         if clean_loc:
+            escaped_loc = (
+                clean_loc.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
             sql = """
                 SELECT DISTINCT p.*, r.payload_json
                 FROM pages p
                 JOIN page_revisions r
                   ON r.page_id = p.page_id AND r.revision = p.current_revision
                 JOIN page_sources s ON s.page_id = p.page_id
-                WHERE p.deleted_at IS NULL AND s.source_ref = ? AND s.source_locator LIKE ?
+                WHERE p.deleted_at IS NULL AND s.source_ref = ? AND s.source_locator LIKE ? ESCAPE '\\'
                 ORDER BY p.updated_at DESC
                 LIMIT ?
             """
-            params: tuple[Any, ...] = (clean_ref, f"{clean_loc}%", bounded)
+            params: tuple[Any, ...] = (clean_ref, f"{escaped_loc}%", bounded)
         else:
             sql = """
                 SELECT DISTINCT p.*, r.payload_json
@@ -442,7 +445,7 @@ class D1QueryStore:
                        p.current_revision,
                        GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
                 FROM pages p
-                JOIN pages_fts f ON f.page_id = p.page_id
+                LEFT JOIN pages_fts f ON f.page_id = p.page_id
                 JOIN page_revisions r
                   ON r.page_id = p.page_id AND r.revision = p.current_revision
                 LEFT JOIN page_tags t ON t.page_id = p.page_id
@@ -568,18 +571,21 @@ class D1QueryStore:
         bounded = max(1, min(limit, 200))
         clean_loc = (locator_prefix or "").strip()
         if clean_loc:
+            escaped_loc = (
+                clean_loc.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
             sql = """
                 SELECT DISTINCT p.*, r.payload_json
                 FROM pages p
                 JOIN page_revisions r
                   ON r.page_id = p.page_id AND r.revision = p.current_revision
                 JOIN page_sources s ON s.page_id = p.page_id
-                WHERE p.deleted_at IS NULL AND s.source_ref = ? AND s.source_locator LIKE ?
+                WHERE p.deleted_at IS NULL AND s.source_ref = ? AND s.source_locator LIKE ? ESCAPE '\\'
                 ORDER BY p.updated_at DESC
                 LIMIT ?
             """
             rows = _extract_rows(
-                await self._db.prepare(sql).bind(clean_ref, f"{clean_loc}%", bounded).all()
+                await self._db.prepare(sql).bind(clean_ref, f"{escaped_loc}%", bounded).all()
             )
         else:
             sql = """

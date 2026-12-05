@@ -131,27 +131,6 @@ def page_access_context(state: StoredPageState) -> PageAccessContext:
     return _context_from_state(state)
 
 
-async def _ensure_author_access_rule(
-    storage: WikiStorage,
-    rules: Sequence[AccessRule],
-    page_id: str,
-    owner_actor_ids: frozenset[str],
-) -> AccessRule | None:
-    """Create the page owner access rule when none exists yet, returning it.
-
-    Runs before saving so a failed rule write rejects the submission
-    instead of leaving a restricted page its owner cannot read.
-    # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
-    """
-    if find_page_owner_actor_ids(rules, page_id):
-        return None
-    if not owner_actor_ids:
-        return None
-    rule = build_author_access_rule(page_id, sorted(owner_actor_ids)[0])
-    await storage.upsert_access_rule(rule, _utc_now_iso())
-    return rule
-
-
 def _reject_submission(
     status: SubmissionStatus,
     http_status: int,
@@ -372,15 +351,11 @@ async def submit_wiki_version(
                 None,
             )
 
-        # The creator may restrict their own new page; no manage_permissions needed.
-        # The author rule is created before saving so the owner keeps read/modify.
-        owner_actor_id = principal.actor_id
-        if owner_actor_id is not None:
-            created_rule = await _ensure_author_access_rule(
-                storage, rules, page_id, frozenset({owner_actor_id})
-            )
-            if created_rule is not None:
-                rules = (*rules, created_rule)
+        # Defer writing the author rule until LLM review passes and save_version
+        # runs atomically, so rejected or conflicting creates leave no orphan rule.
+        pending_author_rule: AccessRule | None = None
+        if principal.actor_id is not None and not find_page_owner_actor_ids(rules, page_id):
+            pending_author_rule = build_author_access_rule(page_id, principal.actor_id)
 
         previous_payload: dict[str, Any] | None = None
         newly_retired: frozenset[str] = frozenset()
@@ -440,6 +415,7 @@ async def submit_wiki_version(
             )
 
         owner_actor_ids = find_page_owner_actor_ids(rules, page_id)
+        pending_author_rule = None
         existing_ctx = _context_from_state(existing)
         modify_decision = evaluate_access(rules, principal, Action.MODIFY, existing_ctx, source_ip)
         if not modify_decision.allowed:
@@ -557,7 +533,7 @@ async def submit_wiki_version(
             review_meta,
         )
 
-    # 5. Atomically save the formal version.
+    # 5. Atomically save the formal version (and author rule on creation).
     try:
         saved = await storage.save_version(
             page=page,
@@ -565,6 +541,7 @@ async def submit_wiki_version(
             read_restricted=effective_restricted,
             newly_retired_block_ids=newly_retired,
             saved_at=now_iso,
+            author_rule=pending_author_rule,
         )
     except VersionConflictError as exc:
         return _reject_submission(
@@ -819,6 +796,15 @@ async def lock_wiki_page(
     decision = evaluate_access(rules, principal, Action.LOCK, _context_from_state(state), source_ip)
     if not decision.allowed:
         return OperationResult(False, "forbidden", 403, f"Forbidden (lock): {decision.reason}", {})
+
+    if state.locked_by is not None and state.locked_by != principal.actor_id:
+        return OperationResult(
+            False,
+            "page_locked",
+            423,
+            f"Page {page_id!r} is already locked by {state.locked_by!r}.",
+            {"page_id": page_id, "locked_by": state.locked_by},
+        )
 
     locked_at = _utc_now_iso()
     await storage.set_lock(page_id, principal.actor_id, locked_at)

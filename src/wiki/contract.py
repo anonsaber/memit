@@ -292,7 +292,7 @@ def _schema_for_spec(spec: FieldSpec) -> Schema:
 
 def is_canonical_tag(raw: str) -> bool:
     """Return True when a tag conforms to the canonical lowercase/CJK hyphenated slug style."""
-    return 1 <= len(raw) <= TAG_MAX_LENGTH and bool(_CANONICAL_TAG_RE.match(raw))
+    return 1 <= len(raw) <= TAG_MAX_LENGTH and bool(_CANONICAL_TAG_RE.fullmatch(raw))
 
 
 def build_mcp_instructions(registry: Sequence[FieldSpec]) -> str:
@@ -637,7 +637,7 @@ def parse_conflict_entry(raw: str) -> tuple[str, str, tuple[str, ...]] | None:
 
 def parse_relation_entry(raw: str) -> tuple[str, str] | None:
     """Parse flat relation string '<registered_type>:<target_page_id>'."""
-    match = _RELATION_RE.match(raw.strip())
+    match = _RELATION_RE.fullmatch(raw.strip())
     if not match:
         return None
     rel_type = match.group("rel_type")
