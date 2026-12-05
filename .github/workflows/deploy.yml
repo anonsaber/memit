@@ -50,15 +50,6 @@ jobs:
         if: github.event_name != 'pull_request'
         run: uv run python scripts/write_build_info.py
 
-      - name: Apply D1 migrations
-        if: github.event_name != 'pull_request'
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: "4d7044fcae9d5479228973392f9db974"
-          wranglerVersion: "4.171.0"
-          command: d1 migrations apply memit-wiki --remote
-
       - name: Deploy to Cloudflare
         if: github.event_name != 'pull_request'
         id: deploy
