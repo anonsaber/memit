@@ -99,13 +99,15 @@ async def _register_and_token(client: httpx.AsyncClient, email: str) -> tuple[st
     reg = await client.post(
         "/api/v1/auth/register", json={"email": email, "password": "Password123!"}
     )
-    assert reg.status_code == 201, reg.text
-    user_id = reg.json()["user_id"]
+    assert reg.status_code == 200, reg.text
     login = await client.post(
         "/api/v1/auth/login", json={"email": email, "password": "Password123!"}
     )
     assert login.status_code == 200, login.text
     sess = login.json()["access_token"]
+    me = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {sess}"})
+    assert me.status_code == 200, me.text
+    user_id = me.json()["user_id"]
     tok = await client.post(
         "/api/v1/users/me/tokens",
         headers={"Authorization": f"Bearer {sess}"},
@@ -440,6 +442,8 @@ async def test_registration_toggle_blocks_local_register_and_oidc_provisioning()
         allow_self_registration=True,
     )
     assert result.ok is True, result.message
+    known_rec = await user_store.get_user_by_email("known@example.com")
+    assert known_rec is not None
     known = await adapter.authenticate_async(
         RequestAuthContext(
             authorization_header=f"Bearer {_mint('known@example.com', 'sub-known')}",
@@ -448,5 +452,5 @@ async def test_registration_toggle_blocks_local_register_and_oidc_provisioning()
         )
     )
     assert known is not None
-    assert known.actor_id == result.data["user_id"]
+    assert known.actor_id == known_rec.user_id
     assert "user" in known.roles

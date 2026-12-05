@@ -190,7 +190,7 @@ async def test_register_enforces_configured_minimum_and_login_ignores_it() -> No
                 "/api/v1/auth/register",
                 json={"email": "new@motofans.club", "password": "Password123!Password12"},
             )
-            assert ok.status_code == 201, ok.text
+            assert ok.status_code == 200, ok.text
             # The pre-existing 6-char password still logs in.
             login = await client.post(
                 "/api/v1/auth/login",
@@ -216,7 +216,7 @@ async def test_register_default_minimum_is_12() -> None:
                 "/api/v1/auth/register",
                 json={"email": "a@motofans.club", "password": "Password123!"},
             )
-            assert ok.status_code == 201, ok.text
+            assert ok.status_code == 200, ok.text
 
 
 class _FakeGetter:
@@ -309,7 +309,7 @@ async def test_register_rejects_breached_password_via_hibp() -> None:
                 "/api/v1/auth/register",
                 json={"email": "b@motofans.club", "password": "Xk9!mQ2$vL8#pR4"},
             )
-            assert ok.status_code == 201, ok.text
+            assert ok.status_code == 200, ok.text
 
 
 @pytest.mark.asyncio
@@ -330,4 +330,4 @@ async def test_register_falls_back_to_local_list_when_hibp_is_down() -> None:
                 "/api/v1/auth/register",
                 json={"email": "c@motofans.club", "password": "Xk9!mQ2$vL8#pR4"},
             )
-            assert ok.status_code == 201, ok.text
+            assert ok.status_code == 200, ok.text

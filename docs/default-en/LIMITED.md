@@ -91,3 +91,10 @@ This document records verified runtime, platform, and tier-specific limitations 
 - **Scope**: All Cloudflare Workers tiers.
 - **Limitation**: The only transport a Worker can rely on is HTTPS `fetch()` (port `443`). Port `25` is blocked outright, and SMTP on `465`/`587` needs the TCP sockets API plus a mail library the Python runtime does not have.
 - **Mitigation**: Send mail by calling an HTTP mail API with `fetch()`. Credentials (API key or token) must be stored as a Worker secret (`wrangler secret put`), never in `wrangler.jsonc` or in code. The sending identity and deliverability (SPF/DKIM/DMARC) belong to the mail provider, not to the Worker.
+
+### Outbound Mail Goes Through JMAP (Self-Hosted)
+- **Scope**: All Cloudflare Workers tiers.
+- **Current setup**: The Worker sends user-facing mail (registration verification, password reset, already-registered notice) through a self-hosted JMAP server over HTTPS (`fetch()`, port `443`), following RFC 8620/8621: one `GET` on the session URL to discover `apiUrl` and the mail account, then one `POST` carrying `Email/set` (create the message) plus `EmailSubmission/set` (submit it). No SMTP and no Cloudflare Email Sending are involved.
+- **Configuration**: `JMAP_SESSION_URL`, `JMAP_USERNAME`, `JMAP_PASSWORD` (Worker secrets, `wrangler secret put`); optional `JMAP_FROM_EMAIL` (defaults to the username). No host is hardcoded in code. When any of the three required values is unset, sending is disabled and account flows degrade to generic responses without mail.
+- **Tokens**: Email links carry stateless HS256 signed tokens (`MEMIT_EMAIL_TOKEN_SECRET` Worker secret). Password-reset tokens expire after 1 hour, verification tokens after 24 hours; each token is bound to the current password hash, so it dies automatically when the password changes.
+- **Migration note**: Registration verification needs the `email_verified` column from migration `0007_email_verified.sql`. The code degrades gracefully when the migration has not been applied yet (verification reports unavailable instead of failing), and existing users are backfilled as verified. Login is never gated on verification.

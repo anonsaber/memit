@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 from wiki.auth import (
@@ -22,13 +22,16 @@ from wiki.auth import (
     evaluate_access,
     get_current_security_state,
     is_admin_principal,
+    normalize_email,
 )
+from wiki.auth_pages import build_email_verified_html, build_password_reset_form_html
 from wiki.blobs import BlobStore
 from wiki.email_ingest import (
     PENDING_QUEUE_RESOURCE,
     ingest_raw_email,
     retrieve_original_asset_authorized,
 )
+from wiki.jmap_mail import JmapMailError, JmapMailSender
 from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
 from wiki.password_breach import PasswordBreachChecker
 from wiki.review import ContentReviewer
@@ -55,13 +58,16 @@ from wiki.user_service import (
     admin_create_user,
     admin_list_users,
     admin_update_user,
+    confirm_password_reset,
     create_my_mcp_token,
     get_my_profile,
     list_my_tokens,
     login_local_user,
     register_local_user,
+    request_password_reset,
     revoke_my_token,
     set_my_password,
+    verify_email_address,
 )
 from wiki.vector_index import VectorIndex
 
@@ -78,8 +84,15 @@ def build_internal_api_routes(
     allow_self_registration: bool = True,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
     breach_checker: PasswordBreachChecker | None = None,
+    mailer: JmapMailSender | None = None,
+    email_token_secret: str = "",
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
+
+    def _request_base_url(request: Request) -> str:
+        """Public base URL of this deployment as seen by the incoming request (for email links)."""
+        url = request.url
+        return f"{url.scheme}://{url.netloc}"
 
     async def submit_handler(request: Request) -> JSONResponse:
         """Accept a formal flat v1 submission from a background agent over internal HTTP API."""
@@ -550,8 +563,113 @@ def build_internal_api_routes(
             allow_self_registration=allow_self_registration,
             min_password_length=min_password_length,
             breach_checker=breach_checker,
+            mailer=mailer,
+            base_url=_request_base_url(request),
+            token_secret=email_token_secret,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def auth_password_reset_request_handler(request: Request) -> JSONResponse:
+        """Request a password-reset email; always a generic success (never reveals existence)."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        result = await request_password_reset(
+            user_store=user_store,
+            email=str(body.get("email") or ""),
+            mailer=mailer,
+            base_url=_request_base_url(request),
+            token_secret=email_token_secret,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def auth_password_reset_confirm_handler(request: Request) -> JSONResponse:
+        """Apply a password reset from a signed token."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        result = await confirm_password_reset(
+            user_store=user_store,
+            token=str(body.get("token") or ""),
+            new_password=str(body.get("new_password") or ""),
+            token_secret=email_token_secret,
+            min_password_length=min_password_length,
+            breach_checker=breach_checker,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def auth_password_reset_form_handler(request: Request) -> HTMLResponse:
+        """Serve the minimal self-contained password-reset form for a signed token."""
+        token = request.query_params.get("token", "")
+        return HTMLResponse(build_password_reset_form_html(token))
+
+    async def auth_verify_email_handler(request: Request) -> HTMLResponse:
+        """Verify an email address from a signed link and report the outcome as a page."""
+        token = request.query_params.get("token", "")
+        if user_store is None:
+            return HTMLResponse(
+                build_email_verified_html(
+                    False, "User store is not configured on this instance."
+                ),
+                status_code=503,
+            )
+        result = await verify_email_address(
+            user_store=user_store,
+            token=token,
+            token_secret=email_token_secret,
+        )
+        return HTMLResponse(
+            build_email_verified_html(result.ok, result.message),
+            status_code=result.http_status,
+        )
+
+    async def admin_test_email_handler(request: Request) -> JSONResponse:
+        """Send a test email through the configured JMAP sender (admin only)."""
+        sec = get_current_security_state()
+        if not is_admin_principal(sec.principal):
+            return JSONResponse(
+                {"ok": False, "status": "forbidden", "message": "Admin role is required."},
+                status_code=403,
+            )
+        if mailer is None:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "email_unavailable",
+                    "message": (
+                        "Outbound email is not configured: set JMAP_SESSION_URL, "
+                        "JMAP_USERNAME, and JMAP_PASSWORD."
+                    ),
+                },
+                status_code=503,
+            )
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        try:
+            to = normalize_email(str(body.get("to") or ""))
+        except ValueError as exc:
+            return JSONResponse(
+                {"ok": False, "status": "validation_failed", "message": str(exc)},
+                status_code=422,
+            )
+        subject = str(body.get("subject") or "memit test email")
+        text_body = str(body.get("body") or "This is a test email from memit.")
+        try:
+            await mailer.send_mail(to, subject, text_body)
+        except JmapMailError as exc:
+            return JSONResponse(
+                {"ok": False, "status": "email_send_failed", "message": str(exc)},
+                status_code=502,
+            )
+        return JSONResponse(
+            {"ok": True, "status": "sent", "message": f"Test email sent to {to!r}."},
+            status_code=200,
+        )
 
     async def auth_login_handler(request: Request) -> JSONResponse:
         """Authenticate with local email+password and issue a session Bearer token."""
@@ -705,6 +823,23 @@ def build_internal_api_routes(
     return [
         Route("/api/v1/auth/register", auth_register_handler, methods=["POST"]),
         Route("/api/v1/auth/login", auth_login_handler, methods=["POST"]),
+        Route(
+            "/api/v1/auth/password-reset/request",
+            auth_password_reset_request_handler,
+            methods=["POST"],
+        ),
+        Route(
+            "/api/v1/auth/password-reset/confirm",
+            auth_password_reset_confirm_handler,
+            methods=["POST"],
+        ),
+        Route(
+            "/api/v1/auth/password-reset/form",
+            auth_password_reset_form_handler,
+            methods=["GET"],
+        ),
+        Route("/api/v1/auth/verify-email", auth_verify_email_handler, methods=["GET"]),
+        Route("/api/v1/admin/test-email", admin_test_email_handler, methods=["POST"]),
         Route("/api/v1/users/me", users_me_handler, methods=["GET"]),
         Route("/api/v1/users/me/password", users_me_password_handler, methods=["POST"]),
         Route("/api/v1/users/me/tokens", users_me_create_token_handler, methods=["POST"]),

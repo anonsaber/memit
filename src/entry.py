@@ -49,6 +49,7 @@ from wiki.email_ingest import (
     is_sender_allowed,
 )
 from wiki.internal_api import build_internal_api_routes
+from wiki.jmap_mail import JmapMailSender, WorkersFetchJmapTransport, build_jmap_mail_sender
 from wiki.landing_page import build_landing_html
 from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
@@ -205,6 +206,22 @@ def _read_allowed_email_senders(env: Any) -> tuple[str, ...]:
     return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
 
+def _read_email_token_secret(env: Any) -> str:
+    """Read the MEMIT_EMAIL_TOKEN_SECRET Worker secret (signs reset/verify links)."""
+    return _read_env_str(env, "MEMIT_EMAIL_TOKEN_SECRET")
+
+
+def _build_jmap_mail_sender(env: Any) -> JmapMailSender | None:
+    """Build the JMAP outbound-mail sender from Worker env; None when unconfigured."""
+    return build_jmap_mail_sender(
+        session_url=_read_env_str(env, "JMAP_SESSION_URL"),
+        username=_read_env_str(env, "JMAP_USERNAME"),
+        password=_read_env_str(env, "JMAP_PASSWORD"),
+        from_email=_read_env_str(env, "JMAP_FROM_EMAIL") or None,
+        transport=WorkersFetchJmapTransport(),
+    )
+
+
 def _build_identity_adapter_from_env(
     env: Any,
     user_store: UserStore | None = None,
@@ -322,6 +339,8 @@ def build_asgi_app(
     force_https_redirect: bool = False,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
     breach_checker: PasswordBreachChecker | None = None,
+    mailer: JmapMailSender | None = None,
+    email_token_secret: str = "",
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -349,7 +368,7 @@ def build_asgi_app(
         return JSONResponse(
             {
                 "service": BUILD_INFO["service"],
-                "design_philosophy": "Horizontal-Vertical Weaving (连横合纵)",
+                "design_philosophy": "Horizontal-Vertical Weaving",
                 "api_version": API_VERSION,
                 "schema_version": SCHEMA_VERSION,
                 "field_count": FIELD_COUNT,
@@ -426,6 +445,8 @@ def build_asgi_app(
         allow_self_registration=allow_self_registration,
         min_password_length=min_password_length,
         breach_checker=breach_checker,
+        mailer=mailer,
+        email_token_secret=email_token_secret,
     ):
         app.router.routes.append(route)
 
@@ -549,6 +570,8 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         force_https_redirect=_read_force_https_redirect(env),
         min_password_length=_read_min_password_length(env),
         breach_checker=PasswordBreachChecker(WorkersFetchTextGetter()),
+        mailer=_build_jmap_mail_sender(env),
+        email_token_secret=_read_email_token_secret(env),
     )
 
 

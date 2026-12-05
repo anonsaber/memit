@@ -91,3 +91,10 @@
 - **适用范围**：所有 Cloudflare Workers 套餐层级。
 - **限制说明**：Worker 能依赖的传输方式只有 HTTPS `fetch()`（`443` 端口）。25 端口被直接封禁，465/587 的 SMTP 需要 TCP sockets API 加邮件库，而 Python 运行时没有可用的邮件库。
 - **规避方案**：调用 HTTP 邮件 API 发邮件。凭据（API key 或 token）必须存为 Worker secret（`wrangler secret put`），不得写进 `wrangler.jsonc` 或代码。发件身份与送达率（SPF/DKIM/DMARC）属于邮件服务方，不属于 Worker。
+
+### 外发邮件走 JMAP（自建服务器）
+- **适用范围**：所有 Cloudflare Workers 套餐层级。
+- **当前做法**：Worker 通过自建 JMAP 服务器经 HTTPS（`fetch()`，`443` 端口）发送用户邮件（注册验证、密码重置、已注册提醒），遵循 RFC 8620/8621：先 `GET` 会话 URL 发现 `apiUrl` 与邮件账号，再一次 `POST` 携带 `Email/set`（创建邮件）与 `EmailSubmission/set`（提交发送）。不涉及 SMTP，也不依赖 Cloudflare Email Sending。
+- **配置**：`JMAP_SESSION_URL`、`JMAP_USERNAME`、`JMAP_PASSWORD`（Worker secret，`wrangler secret put`）；可选 `JMAP_FROM_EMAIL`（默认取用户名）。代码里不硬编码任何主机。三项必填值缺任何一项即禁用发信，账号流程退化为不发邮件的通用响应。
+- **令牌**：邮件链接携带无状态 HS256 签名令牌（Worker secret `MEMIT_EMAIL_TOKEN_SECRET`）。密码重置令牌 1 小时过期，验证令牌 24 小时过期；每个令牌绑定当前密码哈希，改密码后自动失效。
+- **迁移说明**：注册验证需要 `0007_email_verified.sql` 迁移新增的 `email_verified` 列。迁移尚未应用时代码会优雅降级（验证报告不可用，而非报错），已有用户回填为已验证。登录从不以验证为前提。

@@ -268,8 +268,10 @@ async def test_oidc_bootstrap_admin_seeds_access_rule_and_blocks_first_user_hija
         bootstrap_admin_emails=bootstrap_admins,
     )
     assert stranger.ok is True
-    assert stranger.data["is_admin"] is False
-    assert stranger.data["roles"] == ["user"]
+    stranger_rec = await user_store.get_user_by_email("stranger@example.com")
+    assert stranger_rec is not None
+    assert "admin" not in stranger_rec.roles
+    assert set(stranger_rec.roles) == {"user"}
 
     # Self-registration disabled returns 403.
     disabled_reg = await register_local_user(
@@ -351,7 +353,7 @@ async def test_password_change_revokes_sessions_and_last_used_is_throttled() -> 
                 "/api/v1/auth/register",
                 json={"email": "u@example.com", "password": "OldPassword123!"},
             )
-            assert reg.status_code == 201
+            assert reg.status_code == 200
             login = await client.post(
                 "/api/v1/auth/login",
                 json={"email": "u@example.com", "password": "OldPassword123!"},
@@ -367,7 +369,9 @@ async def test_password_change_revokes_sessions_and_last_used_is_throttled() -> 
 
             # Rapid consecutive requests only trigger one last_used_at update.
             assert (await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {mcp_tok}"})).status_code == 200
-            first_used = (await user_store.list_tokens_for_user(reg.json()["user_id"], False))[0].last_used_at
+            u_rec = await user_store.get_user_by_email("u@example.com")
+            assert u_rec is not None
+            first_used = (await user_store.list_tokens_for_user(u_rec.user_id, False))[0].last_used_at
             assert first_used is not None
 
             # Change password -> revokes session token, keeps MCP token valid.

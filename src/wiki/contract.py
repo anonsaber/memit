@@ -1068,7 +1068,7 @@ def build_contract_document() -> dict[str, Any]:
     return {
         "api_version": API_VERSION,
         "schema_version": SCHEMA_VERSION,
-        "design_philosophy": "Horizontal-Vertical Weaving (连横合纵)",
+        "design_philosophy": "Horizontal-Vertical Weaving",
         "field_count": FIELD_COUNT,
         "instructions": MCP_CONTRACT_INSTRUCTIONS,
         "rejection_consequences": (

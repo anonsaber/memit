@@ -29,6 +29,10 @@ class UserRecord:
     status: UserStatus
     created_at: str
     updated_at: str
+    # True once the email address was verified (verification link, or the
+    # OIDC identity provider). Defaults True so rows read from a database
+    # without migration 0007 behave as verified.
+    email_verified: bool = True
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,8 @@ def _row_to_user(row: dict[str, Any]) -> UserRecord:
         status="disabled" if str(row["status"]) == "disabled" else "active",
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
+        # Missing column (migration 0007 not applied yet) reads as verified.
+        email_verified=bool(row.get("email_verified", 1)),
     )
 
 
@@ -109,6 +115,15 @@ class UserStore(Protocol):
         updated_at: str,
     ) -> UserRecord | None:
         """Update mutable user attributes and return updated UserRecord, or None if missing."""
+        ...
+
+    async def mark_email_verified(self, user_id: str) -> bool:
+        """Mark the user's email verified; False when the email_verified column is absent.
+
+        Returns False when migration 0007 has not been applied yet (no such
+        column) or the user does not exist; the caller turns the missing-column
+        case into a clear error instead of a crash.
+        """
         ...
 
     async def list_users(self, limit: int) -> list[UserRecord]:
@@ -224,6 +239,19 @@ class SqliteUserStore:
         if cursor.rowcount != 1:
             return None
         return await self.get_user_by_id(user_id)
+
+    async def mark_email_verified(self, user_id: str) -> bool:
+        try:
+            with self._conn:
+                cursor = self._conn.execute(
+                    "UPDATE users SET email_verified = 1 WHERE user_id = ?",
+                    (user_id,),
+                )
+        except sqlite3.OperationalError as exc:
+            if "no such column" in str(exc):
+                return False
+            raise
+        return cursor.rowcount == 1
 
     async def list_users(self, limit: int) -> list[UserRecord]:
         rows = self._conn.execute(
@@ -444,6 +472,17 @@ class D1UserStore:
         if _extract_changes(res) != 1:
             return None
         return await self.get_user_by_id(user_id)
+
+    async def mark_email_verified(self, user_id: str) -> bool:
+        try:
+            res = await self._db.prepare(
+                "UPDATE users SET email_verified = 1 WHERE user_id = ?"
+            ).bind(user_id).run()
+        except Exception as exc:  # noqa: BLE001
+            if "no such column" in str(exc):
+                return False
+            raise
+        return _extract_changes(res) == 1
 
     async def list_users(self, limit: int) -> list[UserRecord]:
         rows = _extract_rows(

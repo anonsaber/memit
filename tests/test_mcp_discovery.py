@@ -112,7 +112,7 @@ async def test_newly_connected_agent_discovers_complete_flat_v1_contract() -> No
             assert contract_resp.status_code == 200
             contract_doc = json.loads(contract_resp.json()["result"]["content"][0]["text"])
             assert contract_doc["api_version"] == API_VERSION
-            assert contract_doc["design_philosophy"] == "Horizontal-Vertical Weaving (连横合纵)"
+            assert contract_doc["design_philosophy"] == "Horizontal-Vertical Weaving"
             assert contract_doc["field_count"] == FIELD_COUNT
             assert contract_doc["unknown_allowed_fields"] == list(UNKNOWN_ALLOWED_FIELDS)
             assert len(contract_doc["field_registry"]) == FIELD_COUNT

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -24,6 +25,14 @@ from wiki.auth import (
     validate_password_strength,
     verify_password_async,
 )
+from wiki.email_tokens import (
+    TOKEN_PURPOSE_RESET,
+    TOKEN_PURPOSE_VERIFY,
+    issue_email_token,
+    password_hash_marker,
+    verify_email_token,
+)
+from wiki.jmap_mail import JmapMailError, JmapMailSender
 from wiki.password_breach import PasswordBreachChecker, check_password_not_breached
 from wiki.storage import (
     DuplicateEmailError,
@@ -35,6 +44,8 @@ from wiki.storage import (
 )
 from wiki.submission import OperationResult
 
+logger = logging.getLogger("memit.user_service")
+
 
 def _serialize_user(user: UserRecord) -> dict[str, Any]:
     return {
@@ -44,6 +55,7 @@ def _serialize_user(user: UserRecord) -> dict[str, Any]:
         "roles": sorted(user.roles),
         "is_admin": "admin" in user.roles,
         "status": user.status,
+        "email_verified": user.email_verified,
         "has_password": user.password_hash is not None,
         "created_at": user.created_at,
         "updated_at": user.updated_at,
@@ -89,6 +101,96 @@ async def ensure_bootstrap_admin_rule(storage: WikiStorage, now_iso: str) -> Non
     )
 
 
+async def _send_mail_best_effort(
+    mailer: JmapMailSender | None, to: str, subject: str, text_body: str
+) -> None:
+    """Send one account email; a mail failure is logged, never fatal to the account operation."""
+    if mailer is None:
+        return
+    try:
+        await mailer.send_mail(to, subject, text_body)
+    except (JmapMailError, ValueError) as exc:
+        logger.warning("Failed to send email to %r: %s", to, exc)
+
+
+def _verification_email_body(base_url: str, token: str) -> tuple[str, str]:
+    """Subject + text body for the registration verification email."""
+    link = f"{base_url}/api/v1/auth/verify-email?token={token}"
+    subject = "Verify your memit email address"
+    body = (
+        "Thanks for registering on memit.\n\n"
+        f"Please verify your email address by opening this link:\n{link}\n\n"
+        "The link is valid for 24 hours. If you did not register, ignore this email.\n"
+    )
+    return subject, body
+
+
+def _password_reset_email_body(base_url: str, token: str) -> tuple[str, str]:
+    """Subject + text body for the password-reset email."""
+    link = f"{base_url}/api/v1/auth/password-reset/form?token={token}"
+    subject = "Reset your memit password"
+    body = (
+        "Someone requested a password reset for your memit account.\n\n"
+        f"Open this link to set a new password:\n{link}\n\n"
+        "The link is valid for 1 hour. If you did not request this, ignore this email.\n"
+    )
+    return subject, body
+
+
+def _already_registered_email_body(base_url: str, token: str | None) -> tuple[str, str]:
+    """Subject + text body telling an existing user about a new registration attempt."""
+    subject = "You already have a memit account"
+    lines = [
+        "Someone tried to register with this email address, but it already has a memit account.",
+        "",
+        "If it was you, log in with your existing password.",
+    ]
+    if token is not None:
+        link = f"{base_url}/api/v1/auth/password-reset/form?token={token}"
+        lines += [
+            "",
+            "If you forgot your password, reset it here:",
+            link,
+            "",
+            "The link is valid for 1 hour.",
+        ]
+    lines += [
+        "",
+        "If it was not you, ignore this email.",
+        "",
+    ]
+    return subject, "\n".join(lines)
+
+
+def _generic_registration_response() -> OperationResult:
+    """Generic registration success that reveals nothing about whether the email exists."""
+    return OperationResult(
+        ok=True,
+        status="registered",
+        http_status=200,
+        message="If the email address is correct, you will receive a verification email.",
+        data={},
+    )
+
+
+async def _send_already_registered_email(
+    user: UserRecord,
+    mailer: JmapMailSender | None,
+    base_url: str,
+    token_secret: str,
+) -> None:
+    """Tell an already-registered address about the new registration attempt."""
+    if mailer is None or not base_url or not token_secret:
+        logger.info(
+            "Skipping already-registered notice for %r: outbound email is not configured.",
+            user.email,
+        )
+        return
+    token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_RESET, user.password_hash)
+    subject, body = _already_registered_email_body(base_url, token)
+    await _send_mail_best_effort(mailer, user.email, subject, body)
+
+
 async def register_local_user(
     storage: WikiStorage,
     user_store: UserStore,
@@ -99,8 +201,19 @@ async def register_local_user(
     allow_self_registration: bool = True,
     min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
     breach_checker: PasswordBreachChecker | None = None,
+    mailer: JmapMailSender | None = None,
+    base_url: str = "",
+    token_secret: str = "",
 ) -> OperationResult:
-    """Register a local email+password user (first user when no bootstrap list is set, or bootstrap email, becomes admin)."""
+    """Register a local email+password user (first user when no bootstrap list is set, or bootstrap email, becomes admin).
+
+    An already-registered email returns a generic success (no 409 leak) and
+    the owner gets an account reminder email instead. Outbound email now
+    exists (JMAP), so the old intentional-409 reason no longer applies.
+    A new registration returns the identical generic success (same body,
+    same status, no user data), so the response never reveals whether the
+    email was already registered.
+    """
     if not allow_self_registration:
         return OperationResult(
             False, "forbidden", 403, "Self-service registration is disabled.", {}
@@ -112,14 +225,10 @@ async def register_local_user(
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
-    if await user_store.get_user_by_email(clean_email) is not None:
-        return OperationResult(
-            False,
-            "email_already_exists",
-            409,
-            f"Email {clean_email!r} is already registered (via local registration or OpenID).",
-            {},
-        )
+    existing = await user_store.get_user_by_email(clean_email)
+    if existing is not None:
+        await _send_already_registered_email(existing, mailer, base_url, token_secret)
+        return _generic_registration_response()
 
     pw_hash = await hash_password_async(password, min_password_length)
 
@@ -141,31 +250,161 @@ async def register_local_user(
         password_hash=pw_hash,
         roles=roles,
         status="active",
+        email_verified=False,
         created_at=now_iso,
         updated_at=now_iso,
     )
     try:
         saved = await user_store.create_user(record)
     except DuplicateEmailError:
-        # Intentional 409: Memit has no outbound email-verification or password-reset
-        # flow yet; silent 200 would confuse users who previously registered via OIDC.
-        return OperationResult(
-            False,
-            "email_already_exists",
-            409,
-            f"Email {clean_email!r} is already registered (via local registration or OpenID).",
-            {},
-        )
+        # Lost a race with a concurrent registration of the same email:
+        # answer exactly like the pre-check above (generic success + reminder).
+        raced = await user_store.get_user_by_email(clean_email)
+        if raced is not None:
+            await _send_already_registered_email(raced, mailer, base_url, token_secret)
+        return _generic_registration_response()
 
     if "admin" in saved.roles:
         await ensure_bootstrap_admin_rule(storage, now_iso)
 
+    if mailer is not None and base_url and token_secret:
+        token = issue_email_token(token_secret, saved.email, TOKEN_PURPOSE_VERIFY, saved.password_hash)
+        subject, body = _verification_email_body(base_url, token)
+        await _send_mail_best_effort(mailer, saved.email, subject, body)
+
+    return _generic_registration_response()
+
+
+async def request_password_reset(
+    user_store: UserStore,
+    email: str,
+    mailer: JmapMailSender | None = None,
+    base_url: str = "",
+    token_secret: str = "",
+) -> OperationResult:
+    """Send a password-reset link when the email is registered; always a generic success.
+
+    The response never reveals whether the email exists: unknown emails,
+    unconfigured mail, and a missing token secret all return the same message.
+    """
+    try:
+        clean_email = normalize_email(email)
+    except ValueError as exc:
+        return OperationResult(False, "validation_failed", 422, str(exc), {})
+
+    user = await user_store.get_user_by_email(clean_email)
+    if user is not None:
+        if mailer is not None and base_url and token_secret:
+            token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_RESET, user.password_hash)
+            subject, body = _password_reset_email_body(base_url, token)
+            await _send_mail_best_effort(mailer, user.email, subject, body)
+        else:
+            logger.warning(
+                "Password-reset requested for %r but outbound email is not configured.",
+                clean_email,
+            )
     return OperationResult(
         ok=True,
-        status="registered",
-        http_status=201,
-        message=f"Registered user {saved.email!r}.",
-        data=_serialize_user(saved),
+        status="ok",
+        http_status=200,
+        message="If the email address is correct, you will receive a password reset email.",
+        data={},
+    )
+
+
+async def confirm_password_reset(
+    user_store: UserStore,
+    token: str,
+    new_password: str,
+    token_secret: str,
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH,
+    breach_checker: PasswordBreachChecker | None = None,
+) -> OperationResult:
+    """Apply a password reset from a signed token; the token dies on any password change."""
+    if not token_secret:
+        return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
+    try:
+        payload = verify_email_token(token_secret, token, TOKEN_PURPOSE_RESET)
+    except ValueError as exc:
+        return OperationResult(False, "unauthenticated", 401, str(exc), {})
+    email = str(payload["email"])
+    user = await user_store.get_user_by_email(email)
+    if user is None:
+        return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
+    if user.status != "active":
+        return OperationResult(False, "forbidden", 403, "User account is disabled.", {})
+    if payload.get("pwd") != password_hash_marker(user.password_hash):
+        return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
+    try:
+        validate_password_strength(new_password, min_password_length)
+        await check_password_not_breached(new_password, breach_checker)
+        pw_hash = await hash_password_async(new_password, min_password_length)
+    except ValueError as exc:
+        return OperationResult(False, "validation_failed", 422, str(exc), {})
+
+    now_iso = utc_now_iso()
+    updated = await user_store.update_user(
+        user_id=user.user_id,
+        display_name=user.display_name,
+        roles=user.roles,
+        status=user.status,
+        password_hash=pw_hash,
+        updated_at=now_iso,
+    )
+    assert updated is not None
+    await user_store.revoke_tokens_for_user(user.user_id, "session", now_iso)
+    return OperationResult(
+        ok=True,
+        status="password_updated",
+        http_status=200,
+        message="Local password updated.",
+        data=_serialize_user(updated),
+    )
+
+
+async def verify_email_address(
+    user_store: UserStore,
+    token: str,
+    token_secret: str,
+) -> OperationResult:
+    """Mark an email verified from a signed verification link."""
+    if not token_secret:
+        return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
+    try:
+        payload = verify_email_token(token_secret, token, TOKEN_PURPOSE_VERIFY)
+    except ValueError as exc:
+        return OperationResult(False, "unauthenticated", 401, str(exc), {})
+    email = str(payload["email"])
+    user = await user_store.get_user_by_email(email)
+    if user is None:
+        return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
+    if payload.get("pwd") != password_hash_marker(user.password_hash):
+        return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
+    if user.email_verified:
+        return OperationResult(
+            ok=True,
+            status="already_verified",
+            http_status=200,
+            message="Email address is already verified.",
+            data=_serialize_user(user),
+        )
+    marked = await user_store.mark_email_verified(user.user_id)
+    if not marked:
+        return OperationResult(
+            False,
+            "email_verification_unavailable",
+            503,
+            "Email verification is not available on this deployment yet (apply migration 0007).",
+            {},
+        )
+    updated = await user_store.get_user_by_id(user.user_id)
+    assert updated is not None
+    return OperationResult(
+        ok=True,
+        status="verified",
+        http_status=200,
+        message="Email address verified.",
+        data=_serialize_user(updated),
     )
 
 

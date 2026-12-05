@@ -60,7 +60,7 @@ async def test_root_exposes_commit_build_info_and_version_headers() -> None:
     assert payload["field_count"] == FIELD_COUNT
     assert payload["runtime"] == "cloudflare-python-worker"
     assert payload["build"] == BUILD_INFO
-    assert payload["design_philosophy"] == "Horizontal-Vertical Weaving (连横合纵)"
+    assert payload["design_philosophy"] == "Horizontal-Vertical Weaving"
     assert payload["endpoints"] == {
         "root": "/",
         "health": "/v1/health",

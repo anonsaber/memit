@@ -19,11 +19,17 @@ and the `source_ip` the server sees (from `CF-Connecting-IP`).
 
 ## User & personal MCP token endpoints (`/api/v1`)
 
-- `POST /api/v1/auth/register` — create a local account (`email`, `password`, optional `display_name`); returns the created user profile (then call `/api/v1/auth/login` for a session token).
+- `POST /api/v1/auth/register` — create a local account (`email`, `password`, optional `display_name`); always returns the same generic success (200) whether or not the email was already registered, and never reveals which case it was. A new address gets a verification email; an already-registered address gets an "already have an account" email instead. (Then call `/api/v1/auth/login` for a session token.)
 - `POST /api/v1/auth/login` — authenticate with `email` + `password`; returns user profile + session token.
 - `GET /api/v1/users/me` — inspect current authenticated user profile (`user_id`, `email`, `display_name`, `roles`, `is_admin`, `status`).
 - `POST /api/v1/users/me/password` — set or update local password (allows OIDC-provisioned users to also log in locally).
 - Password policy: minimum length 12 characters by default (Worker variable `PASSWORD_MIN_LENGTH`, accepts 12–128); new passwords are checked against breached-password lists — Have I Been Pwned's Pwned Passwords (k-anonymity, primary) with a bundled top-10,000 common-password list as fallback when HIBP is unreachable. A breached password is rejected with 422; existing passwords are never re-checked at login.
+- Email verification and password reset (JMAP outbound mail; config: `JMAP_SESSION_URL`, `JMAP_USERNAME`, `JMAP_PASSWORD`, optional `JMAP_FROM_EMAIL`, token secret `MEMIT_EMAIL_TOKEN_SECRET`):
+  - `POST /api/v1/auth/password-reset/request` — request a password-reset email (`email`); always returns the same generic success (200) whether or not the email is registered. The email links to a bilingual reset form page.
+  - `POST /api/v1/auth/password-reset/confirm` — apply a reset (`token`, `new_password`); the signed token expires after 1 hour and dies automatically when the password changes. The same length + breach checks apply as for registration.
+  - `GET /api/v1/auth/password-reset/form?token=...` — minimal bilingual password-entry page (language detection + toggle, same as the landing page); posts to the confirm endpoint.
+  - `GET /api/v1/auth/verify-email?token=...` — marks the email verified; renders a plain English success page (or an error page for an invalid/expired token). Verification tokens expire after 24 hours. Login is never gated on verification.
+  - `POST /api/v1/admin/test-email` — admin-only test send (`to`, optional `subject`/`body`) through the configured JMAP sender.
 - `POST /api/v1/users/me/tokens` — create a personal MCP token (`memit_mcp_*`, shown once on creation).
 - `GET /api/v1/users/me/tokens` — list your tokens (metadata only, never secrets).
 - `DELETE /api/v1/users/me/tokens/{token_id}` — revoke one of your tokens.

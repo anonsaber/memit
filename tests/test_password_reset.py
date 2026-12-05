@@ -1,0 +1,355 @@
+"""End-to-end tests for JMAP-backed password reset and registration verification.
+
+Covers the anti-enumeration rule: password-reset requests and registrations
+return the identical response body and status whether or not the email is
+registered, and the reset/verification emails carry only English copy.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import types
+from typing import Any
+
+import httpx
+import pytest
+
+_TOKEN_SECRET = "test-email-token-secret-at-least-32-chars"
+_RESET_MESSAGE = "If the email address is correct, you will receive a password reset email."
+_VERIFY_MESSAGE = "If the email address is correct, you will receive a verification email."
+
+
+def _install_workers_stub() -> None:
+    if "workers" in sys.modules:
+        return
+    stub = types.ModuleType("workers")
+
+    class _WorkerEntrypoint:
+        env: Any = None
+
+    class _Asgi:
+        @staticmethod
+        async def fetch(app: Any, request: Any, env: Any) -> Any:
+            return None
+
+    stub.WorkerEntrypoint = _WorkerEntrypoint  # type: ignore[attr-defined]
+    stub.asgi = _Asgi  # type: ignore[attr-defined]
+    sys.modules["workers"] = stub
+
+
+_install_workers_stub()
+
+from entry import build_asgi_app  # noqa: E402
+from wiki.auth import ChainIdentityAdapter, LocalTokenIdentityAdapter  # noqa: E402
+from wiki.blobs import MemoryBlobStore  # noqa: E402
+from wiki.email_tokens import TOKEN_PURPOSE_RESET, TOKEN_PURPOSE_VERIFY, issue_email_token  # noqa: E402
+from wiki.password_breach import PasswordBreachChecker  # noqa: E402
+from wiki.review import HttpxJsonPoster, OpenAiContentReviewer  # noqa: E402
+from wiki.storage import (  # noqa: E402
+    SqliteEmailAssetStore,
+    SqliteQueryStore,
+    SqliteUserStore,
+    SqliteWikiStorage,
+)
+
+
+class FakeMailer:
+    """Records sent mail; stands in for JmapMailSender (same send_mail shape)."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+
+    async def send_mail(self, to: str, subject: str, text_body: str) -> None:
+        self.sent.append((to, subject, text_body))
+
+
+class _FailingGetter:
+    """A text getter that always fails, forcing the bundled-list fallback."""
+
+    async def get_text(self, url: str) -> str:
+        raise RuntimeError("connection refused")
+
+
+def _make_app(
+    mailer: Any = None,
+    breach_checker: Any = None,
+) -> tuple[Any, SqliteWikiStorage, SqliteUserStore, FakeMailer | None]:
+    storage = SqliteWikiStorage.in_memory()
+    email_store = SqliteEmailAssetStore(storage.connection)
+    query_store = SqliteQueryStore(storage.connection)
+    user_store = SqliteUserStore(storage.connection)
+    reviewer = OpenAiContentReviewer("", "", "", HttpxJsonPoster(), 1, 5.0)
+    adapters: list[Any] = [LocalTokenIdentityAdapter(user_store=user_store)]
+    app = build_asgi_app(
+        identity_adapter=ChainIdentityAdapter(adapters),
+        storage=storage,
+        email_store=email_store,
+        query_store=query_store,
+        blobs=MemoryBlobStore(),
+        reviewer=reviewer,
+        trusted_ip_headers=("CF-Connecting-IP",),
+        user_store=user_store,
+        breach_checker=breach_checker,
+        mailer=mailer,
+        email_token_secret=_TOKEN_SECRET,
+    )
+    return app, storage, user_store, mailer
+
+
+def _token_from_body(body: str) -> str:
+    match = re.search(r"token=([A-Za-z0-9_.\-]+)", body)
+    assert match is not None, body
+    return match.group(1)
+
+
+async def _register(client: httpx.AsyncClient, email: str) -> None:
+    resp = await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "Password123!"},
+    )
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+async def test_reset_request_returns_identical_response_for_known_and_unknown_email() -> None:
+    """Reset requests never reveal whether the email is registered."""
+    mailer = FakeMailer()
+    app, _storage, _user_store, _ = _make_app(mailer=mailer)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await _register(client, "alice@example.com")
+            mailer.sent.clear()
+
+            known = await client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "alice@example.com"},
+            )
+            unknown = await client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "ghost@example.com"},
+            )
+            assert known.status_code == 200
+            assert unknown.status_code == 200
+            assert known.json() == unknown.json()
+            assert known.json()["message"] == _RESET_MESSAGE
+
+            # Only the registered address gets mail, with a link to the form page.
+            assert len(mailer.sent) == 1
+            to, _subject, body = mailer.sent[0]
+            assert to == "alice@example.com"
+            assert "/api/v1/auth/password-reset/form?token=" in body
+
+
+@pytest.mark.asyncio
+async def test_register_returns_identical_response_for_new_and_existing_email() -> None:
+    """Registration never reveals whether the email was already registered."""
+    mailer = FakeMailer()
+    app, _storage, user_store, _ = _make_app(mailer=mailer)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            first = await client.post(
+                "/api/v1/auth/register",
+                json={"email": "bob@example.com", "password": "Password123!"},
+            )
+            second = await client.post(
+                "/api/v1/auth/register",
+                json={"email": "bob@example.com", "password": "Password123!"},
+            )
+            assert first.status_code == 200
+            assert second.status_code == 200
+            assert first.json() == second.json()
+            assert first.json()["message"] == _VERIFY_MESSAGE
+
+            # The account exists exactly once; both attempts sent mail.
+            assert await user_store.get_user_by_email("bob@example.com") is not None
+            assert len(mailer.sent) == 2
+            assert "verify-email?token=" in mailer.sent[0][2]
+            assert "password-reset/form?token=" in mailer.sent[1][2]
+
+
+@pytest.mark.asyncio
+async def test_reset_confirm_updates_password_and_kills_old_token() -> None:
+    """A reset token works once; changing the password kills it via the hash marker."""
+    mailer = FakeMailer()
+    app, _storage, _user_store, _ = _make_app(mailer=mailer)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await _register(client, "alice@example.com")
+            mailer.sent.clear()
+            await client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "alice@example.com"},
+            )
+            token = _token_from_body(mailer.sent[0][2])
+
+            done = await client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": token, "new_password": "NewPassword123!"},
+            )
+            assert done.status_code == 200, done.text
+            # Note: to_dict() flattens the serialized user into the body, so
+            # "status" is the account status ("active"); the outcome is the message.
+            assert done.json()["ok"] is True
+            assert done.json()["message"] == "Local password updated."
+
+            old_login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "alice@example.com", "password": "Password123!"},
+            )
+            assert old_login.status_code == 401
+            new_login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "alice@example.com", "password": "NewPassword123!"},
+            )
+            assert new_login.status_code == 200
+
+            # The same token is dead now: the password hash it was bound to changed.
+            reuse = await client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": token, "new_password": "AnotherPassword123!"},
+            )
+            assert reuse.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_reset_confirm_rejects_expired_and_wrong_purpose_tokens() -> None:
+    """Expired tokens and verification-purpose tokens cannot reset a password."""
+    mailer = FakeMailer()
+    app, _storage, user_store, _ = _make_app(mailer=mailer)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await _register(client, "alice@example.com")
+            rec = await user_store.get_user_by_email("alice@example.com")
+            assert rec is not None
+
+            expired = issue_email_token(
+                _TOKEN_SECRET, rec.email, TOKEN_PURPOSE_RESET, rec.password_hash, ttl_hours=-1
+            )
+            resp = await client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": expired, "new_password": "NewPassword123!"},
+            )
+            assert resp.status_code == 401
+            assert "expired" in resp.json()["message"]
+
+            wrong_purpose = issue_email_token(
+                _TOKEN_SECRET, rec.email, TOKEN_PURPOSE_VERIFY, rec.password_hash
+            )
+            resp = await client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": wrong_purpose, "new_password": "NewPassword123!"},
+            )
+            assert resp.status_code == 401
+            assert "invalid" in resp.json()["message"]
+
+
+@pytest.mark.asyncio
+async def test_reset_confirm_rejects_weak_and_breached_passwords() -> None:
+    """Reset applies the same length + breach checks as registration."""
+    mailer = FakeMailer()
+    checker = PasswordBreachChecker(_FailingGetter())
+    app, _storage, _user_store, _ = _make_app(mailer=mailer, breach_checker=checker)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await _register(client, "alice@example.com")
+            mailer.sent.clear()
+            await client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "alice@example.com"},
+            )
+            token = _token_from_body(mailer.sent[0][2])
+
+            weak = await client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": token, "new_password": "short"},
+            )
+            assert weak.status_code == 422
+            assert "between 12 and 256" in weak.json()["message"]
+
+            breached = await client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": token, "new_password": "unbelievable"},
+            )
+            assert breached.status_code == 422
+            assert "data breach" in breached.json()["message"]
+
+
+@pytest.mark.asyncio
+async def test_verify_email_marks_verified_and_renders_pages() -> None:
+    """Opening the verification link marks the email verified and renders a plain page."""
+    mailer = FakeMailer()
+    app, _storage, user_store, _ = _make_app(mailer=mailer)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await _register(client, "carol@example.com")
+            assert len(mailer.sent) == 1
+            token = _token_from_body(mailer.sent[0][2])
+
+            page = await client.get(f"/api/v1/auth/verify-email?token={token}")
+            assert page.status_code == 200
+            assert "Your email is verified." in page.text
+            assert "Back to memit" in page.text
+            rec = await user_store.get_user_by_email("carol@example.com")
+            assert rec is not None and rec.email_verified is True
+
+            # Re-opening the same link still renders the verified page.
+            again = await client.get(f"/api/v1/auth/verify-email?token={token}")
+            assert again.status_code == 200
+            assert "Your email is verified." in again.text
+
+            bad = await client.get("/api/v1/auth/verify-email?token=not-a-token")
+            assert bad.status_code == 401
+            assert "This link did not work." in bad.text
+
+
+@pytest.mark.asyncio
+async def test_reset_form_page_is_bilingual_single_language() -> None:
+    """The reset form shows one language at a time, with the landing-page detector + toggle."""
+    mailer = FakeMailer()
+    app, _storage, _user_store, _ = _make_app(mailer=mailer)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            page = await client.get("/api/v1/auth/password-reset/form?token=test-token")
+            assert page.status_code == 200
+            body = page.text
+            assert 'id="langToggle"' in body
+            assert 'localStorage.getItem("memit-lang")' in body
+            assert "Asia/Singapore" in body
+            assert "Reset your memit password" in body
+            assert "重置 memit 密码" in body
+            assert "New password / 新密码" not in body
+            assert 'data-i18n="pw_label"' in body
+            assert 'value="test-token"' in body
+
+            missing = await client.get("/api/v1/auth/password-reset/form")
+            assert missing.status_code == 200
+            assert "This link is incomplete." in missing.text
+
+
+@pytest.mark.asyncio
+async def test_reset_request_stays_generic_without_mailer() -> None:
+    """With outbound mail unconfigured, reset requests still answer identically."""
+    app, _storage, _user_store, _ = _make_app(mailer=None)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await _register(client, "alice@example.com")
+            known = await client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "alice@example.com"},
+            )
+            unknown = await client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "ghost@example.com"},
+            )
+            assert known.status_code == 200
+            assert known.json() == unknown.json()
+            assert known.json()["message"] == _RESET_MESSAGE

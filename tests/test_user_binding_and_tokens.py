@@ -158,18 +158,26 @@ async def test_local_register_login_personal_mcp_tokens_and_admin_whoami() -> No
                     "display_name": "Alice Admin",
                 },
             )
-            assert reg1.status_code == 201
-            d1 = reg1.json()
-            assert d1["email"] == "alice@example.com"
-            assert d1["is_admin"] is True
-            assert set(d1["roles"]) == {"admin", "user"}
+            assert reg1.status_code == 200
+            assert reg1.json()["status"] == "registered"
+            assert reg1.json()["message"] == (
+                "If the email address is correct, you will receive a verification email."
+            )
+            assert "user_id" not in reg1.json()
+            alice_rec = await _user_store.get_user_by_email("alice@example.com")
+            assert alice_rec is not None
+            assert alice_rec.email == "alice@example.com"
+            assert set(alice_rec.roles) == {"admin", "user"}
 
-            # Duplicate email (case-insensitive) is rejected with 409.
+            # Duplicate email (case-insensitive) returns a generic success:
+            # no 409 leak, no second account, and no user data in the response.
             dup = await client.post(
                 "/api/v1/auth/register",
                 json={"email": "alice@example.com", "password": "Password123!"},
             )
-            assert dup.status_code == 409
+            assert dup.status_code == 200
+            assert dup.json()["status"] == "registered"
+            assert "user_id" not in dup.json()
 
             # Second registered user is a normal user.
             reg2 = await client.post(
@@ -180,10 +188,13 @@ async def test_local_register_login_personal_mcp_tokens_and_admin_whoami() -> No
                     "display_name": "Bob User",
                 },
             )
-            assert reg2.status_code == 201
-            d2 = reg2.json()
-            assert d2["is_admin"] is False
-            assert d2["roles"] == ["user"]
+            assert reg2.status_code == 200
+            assert reg2.json()["status"] == "registered"
+            assert "user_id" not in reg2.json()
+            bob_rec = await _user_store.get_user_by_email("bob@example.com")
+            assert bob_rec is not None
+            assert "admin" not in bob_rec.roles
+            assert set(bob_rec.roles) == {"user"}
 
             # Local login works with email + password and fails with wrong password.
             bad_login = await client.post(
@@ -197,7 +208,7 @@ async def test_local_register_login_personal_mcp_tokens_and_admin_whoami() -> No
             )
             assert good_login.status_code == 200
             login_a = good_login.json()
-            assert login_a["user_id"] == d1["user_id"]
+            assert login_a["user_id"] == alice_rec.user_id
             assert login_a["access_token"].startswith("memit_sess_")
             alice_sess = login_a["access_token"]
 
@@ -316,8 +327,10 @@ async def test_oidc_email_binding_auto_provisions_and_merges_with_local_users() 
                 "/api/v1/auth/register",
                 json={"email": "alice@example.com", "password": "Password123!"},
             )
-            assert reg.status_code == 201
-            alice_id = reg.json()["user_id"]
+            assert reg.status_code == 200
+            alice_rec = await user_store.get_user_by_email("alice@example.com")
+            assert alice_rec is not None
+            alice_id = alice_rec.user_id
 
             # 2. Authenticate as Alice via OIDC -> binds to same user_id and admin role.
             alice_oidc = _mint_oidc("Alice@Example.com", "dex-alice-sub")
@@ -408,7 +421,7 @@ async def test_admin_user_management_and_disable_blocks_all_auth_paths() -> None
                 "/api/v1/auth/register",
                 json={"email": "admin@example.com", "password": "Password123!"},
             )
-            assert reg_admin.status_code == 201
+            assert reg_admin.status_code == 200
             login_admin = await client.post(
                 "/api/v1/auth/login",
                 json={"email": "admin@example.com", "password": "Password123!"},

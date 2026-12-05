@@ -359,6 +359,8 @@ class OidcEmailBindingIdentityAdapter:
                 password_hash=None,
                 roles=roles,
                 status="active",
+                # The identity provider already verified this email address.
+                email_verified=True,
                 created_at=now_iso,
                 updated_at=now_iso,
             )
