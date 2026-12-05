@@ -5,14 +5,16 @@
 
 This is a promo page, not a manual. It assumes the visitor knows
 nothing about memit, wikis, or MCP. Structure follows the
-landing-page-design skill, Part A first: headline (outcome), subheadline
-(what and who), one primary CTA, the example page shown as the product,
-problem as a scene, three outcome-driven benefits, three plain steps,
-a tagline reveal, and a final CTA identical to the top. Every technical
-detail (field names, field count, stack, endpoints) lives behind the
-install button or in the footer, the way Apple and Google defer specs
-to a deeper page. Copy follows stop-slop-zh: plain sentences, concrete,
-no slogans, nothing invented. The page is one HTML document with inline
+landing-page-design skill, Part A first: headline (a complaint in the
+visitor's own voice, not an outcome slogan), subheadline (what and
+who), one primary CTA, the example page shown as the product, problem
+as a second complaint, three concrete benefits, a one-line reassurance
+instead of numbered steps, a tagline reveal, and a final CTA identical
+to the top. Every technical detail (field names, field count, stack,
+endpoints) lives behind the install button or in the footer, the way
+Apple and Google defer specs to a deeper page. Copy follows
+stop-slop-zh: plain sentences, concrete, no slogans, no second-person
+"you", nothing invented. The page is one HTML document with inline
 CSS and JS: no external requests, no web fonts, no analytics. It is
 bilingual (Chinese/English, frontend only) and picks its language from
 the browser language first, then the browser timezone, falling back to
@@ -28,7 +30,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Paste something in and memit keeps it. Months later, search by the problem you had and find it, still knowing why you kept it.">
+<meta name="description" content="Paste something in and memit keeps it. Three months later, search by the problem and find it.">
 <title>memit · personal wiki on Cloudflare</title>
 <style>
 :root {
@@ -124,14 +126,7 @@ section.block h2 {
 .benefits { display: grid; gap: 1.5rem; }
 .benefit h3 { margin: 0 0 0.25rem; font-size: 1.25rem; line-height: 1.4; font-weight: 600; }
 .benefit p { margin: 0; font-size: 1rem; line-height: 1.6; color: var(--color-muted); }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
-.steps li { display: flex; gap: 1rem; }
-.steps .num {
-  flex: none; font-size: 1rem; color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-}
-.steps h3 { margin: 0 0 0.25rem; font-size: 1rem; line-height: 1.5; font-weight: 600; }
-.steps p { margin: 0; color: var(--color-muted); font-size: 1rem; line-height: 1.6; }
+.closing { margin-top: 1.5rem; }
 .tagline { margin-top: 4rem; }
 .tagline-line {
   margin: 0; max-width: 42.5rem; font-size: 2.25rem; line-height: 1.1;
@@ -203,10 +198,10 @@ footer.foot a:hover { color: var(--color-accent); }
 
   <main>
     <div class="hero">
-      <h1 data-i18n="hero_headline">Find it back, months later.</h1>
-      <p class="sub" data-i18n="hero_sub">Paste something in and memit keeps it. Months later, search by the problem you had and find it, still knowing why you kept it.</p>
+      <h1 data-i18n="hero_headline">Every time I dig through old notes, I can't find the one I want.</h1>
+      <p class="sub" data-i18n="hero_sub">Paste something in and memit keeps it. Three months later, search by the problem and find it.</p>
       <div class="cta-row">
-        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
+        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">Connect memit to AI</button>
       </div>
       <div class="hero-visual">
         <p class="hero-caption" data-i18n="hero_caption">One memit page looks like this.</p>
@@ -219,36 +214,28 @@ footer.foot a:hover { color: var(--color-accent); }
     </div>
 
     <section class="block reveal">
-      <h2 data-i18n="prob_h2">The thing is still there. The context is gone.</h2>
-      <p class="plain" data-i18n="prob_scene">You copy something useful and paste it into your notes. Months later you open it and can't remember what it is, why you kept it, or even where it is.</p>
+      <h2 data-i18n="prob_h2">Found it, but can't remember why.</h2>
+      <p class="plain" data-i18n="prob_scene">Copy something useful and paste it into a note. Three months later it turns up again, and what it is, why it was kept, and where it is are all a mystery.</p>
       <p class="plain" data-i18n="prob_turn">That's what memit is for.</p>
     </section>
 
     <section class="block reveal">
       <h2 data-i18n="ben_h2">Why memit</h2>
       <div class="benefits">
-        <div class="benefit"><h3 data-i18n="b1_title">Find it back</h3><p data-i18n="b1_body">Search by the problem you had, not the title you gave it.</p></div>
-        <div class="benefit"><h3 data-i18n="b2_title">Still know why</h3><p data-i18n="b2_body">Every page keeps why you kept it, what problem it solved, and where it came from.</p></div>
-        <div class="benefit"><h3 data-i18n="b3_title">It's yours</h3><p data-i18n="b3_body">Public by default. If you wrote it, you can pull it back anytime.</p></div>
+        <div class="benefit"><h3 data-i18n="b1_title">Find it back</h3><p data-i18n="b1_body">Can't remember the title? Search by the problem.</p></div>
+        <div class="benefit"><h3 data-i18n="b2_title">Why it was kept, right on the page</h3><p data-i18n="b2_body">Every page keeps why it was kept, what problem it solved, and where it came from.</p></div>
+        <div class="benefit"><h3 data-i18n="b3_title">Pull it back anytime</h3><p data-i18n="b3_body">Public by default. The author can pull it back anytime.</p></div>
       </div>
-    </section>
-
-    <section class="block reveal">
-      <h2 data-i18n="steps_h2">How it works</h2>
-      <ol class="steps">
-        <li><span class="num">1</span><div><h3 data-i18n="s1_title">Connect</h3><p data-i18n="s1_body">Connect memit to your AI.</p></div></li>
-        <li><span class="num">2</span><div><h3 data-i18n="s2_title">Paste it in</h3><p data-i18n="s2_body">Text, links, code. Just paste it in. The AI fills in the card, so you don't fill in every field by hand.</p></div></li>
-        <li><span class="num">3</span><div><h3 data-i18n="s3_title">Find it back</h3><p data-i18n="s3_body">Months later, search by the problem and find it.</p></div></li>
-      </ol>
+      <p class="plain closing" data-i18n="closing_line">There's nothing to learn. Just paste it in.</p>
     </section>
 
     <section class="tagline" id="tagline">
-      <p class="tagline-line" data-tagline="tagline_l1">What you paste in is still findable, months later.</p>
-      <p class="tagline-line" data-tagline="tagline_l2">And when you open it, you still know why it's there.</p>
+      <p class="tagline-line" data-tagline="tagline_l1">Open it three months later,</p>
+      <p class="tagline-line" data-tagline="tagline_l2">and still know why it's there.</p>
     </section>
 
     <section class="final-cta reveal">
-      <button class="btn btn-primary" id="installBtn2" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
+      <button class="btn btn-primary" id="installBtn2" type="button" data-i18n="cta_connect">Connect memit to AI</button>
     </section>
   </main>
 
@@ -263,8 +250,8 @@ footer.foot a:hover { color: var(--color-accent); }
 
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <h2 id="modalTitle" data-i18n="modal_title">Connect memit to your AI</h2>
-    <p data-i18n="modal_body">Copy the text below to your AI and it will know how to connect to this memit.</p>
+    <h2 id="modalTitle" data-i18n="modal_title">Connect memit to AI</h2>
+    <p data-i18n="modal_body">Copy the text below to the AI and it will know how to connect to this memit.</p>
     <textarea id="installPrompt" readonly></textarea>
     <div class="cta-row">
       <button class="btn btn-primary" id="copyPromptBtn" type="button" data-i18n="modal_copy">Copy</button>
@@ -280,39 +267,33 @@ footer.foot a:hover { color: var(--color-accent); }
   var I18N = {
     en: {
       title: "memit · personal wiki on Cloudflare",
-      hero_headline: "Find it back, months later.",
-      hero_sub: "Paste something in and memit keeps it. Months later, search by the problem you had and find it, still knowing why you kept it.",
-      cta_connect: "Connect memit to your AI",
+      hero_headline: "Every time I dig through old notes, I can't find the one I want.",
+      hero_sub: "Paste something in and memit keeps it. Three months later, search by the problem and find it.",
+      cta_connect: "Connect memit to AI",
       cta_copy_mcp: "Copy MCP URL",
       hero_caption: "One memit page looks like this.",
       ex_title: "Context is lost",
       ex_summary: "Months later the author forgets what was pasted, why, what problem it solved, or where to find it.",
       ex_tags_label: "Tags:",
       ex_tags: "context loss",
-      prob_h2: "The thing is still there. The context is gone.",
-      prob_scene: "You copy something useful and paste it into your notes. Months later you open it and can't remember what it is, why you kept it, or even where it is.",
+      prob_h2: "Found it, but can't remember why.",
+      prob_scene: "Copy something useful and paste it into a note. Three months later it turns up again, and what it is, why it was kept, and where it is are all a mystery.",
       prob_turn: "That's what memit is for.",
       ben_h2: "Why memit",
       b1_title: "Find it back",
-      b1_body: "Search by the problem you had, not the title you gave it.",
-      b2_title: "Still know why",
-      b2_body: "Every page keeps why you kept it, what problem it solved, and where it came from.",
-      b3_title: "It's yours",
-      b3_body: "Public by default. If you wrote it, you can pull it back anytime.",
-      steps_h2: "How it works",
-      s1_title: "Connect",
-      s1_body: "Connect memit to your AI.",
-      s2_title: "Paste it in",
-      s2_body: "Text, links, code. Just paste it in. The AI fills in the card, so you don't fill in every field by hand.",
-      s3_title: "Find it back",
-      s3_body: "Months later, search by the problem and find it.",
-      tagline_l1: "What you paste in is still findable, months later.",
-      tagline_l2: "And when you open it, you still know why it's there.",
+      b1_body: "Can't remember the title? Search by the problem.",
+      b2_title: "Why it was kept, right on the page",
+      b2_body: "Every page keeps why it was kept, what problem it solved, and where it came from.",
+      b3_title: "Pull it back anytime",
+      b3_body: "Public by default. The author can pull it back anytime.",
+      closing_line: "There's nothing to learn. Just paste it in.",
+      tagline_l1: "Open it three months later,",
+      tagline_l2: "and still know why it's there.",
       foot_skill: "Skill package",
       foot_health: "Health",
       foot_mcp: "MCP endpoint",
-      modal_title: "Connect memit to your AI",
-      modal_body: "Copy the text below to your AI and it will know how to connect to this memit.",
+      modal_title: "Connect memit to AI",
+      modal_body: "Copy the text below to the AI and it will know how to connect to this memit.",
       modal_copy: "Copy",
       modal_download: "Download skill.zip",
       modal_close: "Close",
@@ -322,39 +303,33 @@ footer.foot a:hover { color: var(--color-accent); }
     },
     zh: {
       title: "memit · 跑在 Cloudflare 上的个人 wiki",
-      hero_headline: "几个月后，还找得回来",
-      hero_sub: "把东西粘进来，memit 帮你存好。几个月后按你当时遇到的问题搜，找得到，还知道当初为什么留它。",
-      cta_connect: "把 memit 接进你的 AI",
+      hero_headline: "每次翻旧笔记，都找不到要找的那篇",
+      hero_sub: "东西粘进来，memit 记好。按当时遇到的问题搜，三个月后还找得到。",
+      cta_connect: "把 memit 接进 AI",
       cta_copy_mcp: "复制 MCP 地址",
       hero_caption: "一页 memit 长这样。",
       ex_title: "记录失去上下文",
       ex_summary: "几个月后忘了粘贴的内容是什么、为什么记录、解决什么问题，甚至找不到这篇记录。",
       ex_tags_label: "标签：",
       ex_tags: "上下文丢失",
-      prob_h2: "东西还在，上下文没了",
-      prob_scene: "复制了一段有用的东西，贴进笔记里。几个月后翻出来，却想不起来它是什么、为什么留它，甚至找不到它在哪儿。",
+      prob_h2: "翻出来了，也想不起来为什么",
+      prob_scene: "复制了一段有用的东西，贴进笔记里。三个月后翻出来，却想不起来它是什么、为什么留它，甚至找不到它在哪儿。",
       prob_turn: "这就是 memit 要解决的事。",
       ben_h2: "为什么用 memit",
-      b1_title: "找得回来",
-      b1_body: "不用记得标题，按你当时遇到的问题搜就行。",
-      b2_title: "还知道为什么",
+      b1_title: "按问题搜",
+      b1_body: "标题想不起来也没关系，按当时遇到的问题搜就行。",
+      b2_title: "为什么留它，写在上面",
       b2_body: "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
-      b3_title: "东西是你的",
-      b3_body: "写的东西默认公开，是你写的，你随时可以收回。",
-      steps_h2: "怎么用",
-      s1_title: "接进来",
-      s1_body: "把 memit 连上你的 AI。",
-      s2_title: "粘进来",
-      s2_body: "文字、链接、代码，随手粘进来就行。AI 帮你填好，你不用自己一个个填。",
-      s3_title: "找回来",
-      s3_body: "几个月后按问题搜，找得到。",
-      tagline_l1: "粘进来的东西，几个月后还找得回来。",
-      tagline_l2: "翻出来的时候，还知道它为什么在那儿。",
+      b3_title: "随时可以收回",
+      b3_body: "写的东西默认公开，作者随时可以收回。",
+      closing_line: "不用学什么，粘进来就行。",
+      tagline_l1: "三个月后翻出来，",
+      tagline_l2: "还知道它为什么在那儿。",
       foot_skill: "技能包",
       foot_health: "健康检查",
       foot_mcp: "MCP 端点",
-      modal_title: "把 memit 接进你的 AI",
-      modal_body: "把下面这段话复制给你的 AI，它就知道怎么连上这个 memit。",
+      modal_title: "把 memit 接进 AI",
+      modal_body: "把下面这段话复制给 AI，它就知道怎么连上这个 memit。",
       modal_copy: "复制",
       modal_download: "下载 skill.zip",
       modal_close: "关闭",

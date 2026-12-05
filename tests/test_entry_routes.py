@@ -138,9 +138,9 @@ async def test_health_and_mcp_discovery() -> None:
 async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() -> None:
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 
-    The page is a promo page, not a manual: an outcome headline, a plain
+    The page is a promo page, not a manual: a complaint headline, a plain
     subheadline, one primary CTA, the example page shown as the product,
-    a problem scene, three benefits, three plain steps, and a tagline
+    a problem scene, three benefits, a one-line reassurance, and a tagline
     reveal. It renders no build metadata and no code details (no field
     names, no field count, no filenames). API clients (default Accept
     */*) keep receiving the JSON summary, so the deploy verify step and
@@ -159,16 +159,20 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert html_resp.headers["x-memit-api-version"] == API_VERSION
             body = html_resp.text
             assert "memit" in body
-            assert "Find it back, months later." in body
-            assert "几个月后，还找得回来" in body
-            assert "Connect memit to your AI" in body
-            assert "把 memit 接进你的 AI" in body
+            assert "Every time I dig through old notes, I can't find the one I want." in body
+            assert "每次翻旧笔记，都找不到要找的那篇" in body
+            assert "Connect memit to AI" in body
+            assert "把 memit 接进 AI" in body
             assert "One memit page looks like this." in body
-            assert "The thing is still there. The context is gone." in body
+            assert "Found it, but can't remember why." in body
             assert "Why memit" in body
-            assert "What you paste in is still findable, months later." in body
-            assert "粘进来的东西，几个月后还找得回来。" in body
-            assert "How it works" in body
+            assert "Open it three months later," in body
+            assert "三个月后翻出来，" in body
+            assert "不用学什么，粘进来就行。" in body
+            assert "There's nothing to learn. Just paste it in." in body
+            assert "How it works" not in body
+            assert "怎么用" not in body
+            assert 'class="steps"' not in body
             assert "/download/skill.zip" in body
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" in body
