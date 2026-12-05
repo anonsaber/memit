@@ -138,10 +138,10 @@ async def test_health_and_mcp_discovery() -> None:
 async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() -> None:
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 
-    The page states what memit is in plain words and shows one real page as
-    an example; it renders no build metadata. API clients (default Accept
-    */*) keep receiving the JSON summary, so the deploy verify step and
-    skill clients are unaffected.
+    The page itself is a memit record: a monumental title, flat field rows,
+    and a fragment included from another page. It renders no build metadata.
+    API clients (default Accept */*) keep receiving the JSON summary, so the
+    deploy verify step and skill clients are unaffected.
     """
     app = create_asgi_app()
     async with app.router.lifespan_context(app):
@@ -163,6 +163,11 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "memit-lang" in body
             assert "Context is lost" in body
             assert "PAIN_POINTS.md" in body
+            assert "FIRST_PRINCIPLES.md" in body
+            assert "Included from another page" in body
+            assert "引自另一页" in body
+            assert "How it works" not in body
+            assert "One page looks like this" not in body
             assert BUILD_INFO["commit_short"] not in body
             assert "Copy MCP URL" in body
             # One primary CTA in the opening section: hero Install and modal
