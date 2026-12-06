@@ -162,7 +162,7 @@ async def test_health_serves_html_page_to_browsers_and_json_to_api_clients() -> 
             assert html_resp.headers["x-memit-api-version"] == API_VERSION
             body = html_resp.text
             assert "Healthy" in body
-            assert "Self-check passed" in body
+            assert "The empty-page probe found the expected 36 errors." in body
             assert "Contract self-check" in body
             assert "pass" in body
             assert "Probe errors" in body
@@ -185,7 +185,7 @@ async def test_health_serves_html_page_to_browsers_and_json_to_api_clients() -> 
             assert "text/html" in zh_resp.headers["content-type"]
             zh_body = zh_resp.text
             assert "正常" in zh_body
-            assert "自检通过" in zh_body
+            assert "空页面探针找到的 36 个错误都在预期内。" in zh_body
             assert "合约自检" in zh_body
             assert "探针错误数" in zh_body
             assert "返回首页" in zh_body

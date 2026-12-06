@@ -24,14 +24,12 @@ Lang = Literal["en", "zh"]
 _STRINGS: dict[Lang, dict[str, str]] = {
     "en": {
         "title": "Memit Admin",
-        "subtitle": "Set up this Memit instance in the browser, no config files to edit.",
         "lang_switch": "中文",
         "optional": "Optional",
         "saved": "Saved.",
         "login_title": "Admin Sign In",
-        "login_desc": "This instance is already initialized. Sign in with an admin account to manage settings.",
         "setup_title": "Admin Account",
-        "setup_desc": "Create the first administrator account. No email verification needed; it works right away. Once created, public setup locks automatically, so no one else can take over this instance.",
+        "setup_desc": "No email verification needed; it works right away. Once created, public setup locks automatically, so no one else can take over this instance.",
         "email": "Email",
         "display_name": "Display Name",
         "password": "Password",
@@ -40,21 +38,17 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "sign_in": "Sign In",
         "sign_out": "Sign Out",
         "llm_title": "LLM Reviewer",
-        "llm_desc": "Enter your OpenAI-compatible base URL, model, and API key.",
+        "llm_desc": "OpenAI-compatible.",
         "base_url": "Base URL",
         "model": "Model",
         "api_key": "API Key",
         "api_key_ph": "Enter new key (leave blank to keep existing)",
-        "secret_badge": "Cloudflare Secret",
-        "secret_title": "Configured via Cloudflare Secret; applies until overridden in D1.",
-        "db_badge": "D1",
-        "db_title": "Saved in the D1 database.",
-        "none_badge": "Not configured",
-        "none_title": "Not configured yet.",
+        "secret_status": "Currently using the Cloudflare Secret value. Fill in to override.",
+        "db_status": "Currently using the value saved here. Fill in a new one to replace it.",
+        "none_status": "Not configured",
         "test_conn": "Test Connection",
         "save": "Save",
         "access_title": "Registration & Access",
-        "access_desc": "Who can register, and which senders can mail content in.",
         "allow_reg": "Allow self-registration",
         "allow_reg_desc": "Recommended off for a private instance.",
         "public_url": "Public Base URL",
@@ -68,20 +62,17 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "jmap_pass": "JMAP Password",
         "jmap_from": "JMAP From Email",
         "security_title": "Password & Security",
-        "security_desc": "Password rules and transport.",
         "pw_min_len": "Min Password Length",
         "pw_min_hint": "12-128",
         "bootstrap_admins": "Bootstrap Admin Emails",
         "bootstrap_hint": "Comma-separated",
         "force_https": "Force HTTPS Redirect",
-        "force_https_desc": "Send http visits to https.",
         "oidc_title": "Sign-in (OIDC)",
         "oidc_desc": "Only needed if you sign in with an identity provider. Otherwise leave this whole section alone.",
         "oidc_issuer": "OIDC Issuer URL",
         "oidc_audience": "OIDC Audience",
         "oidc_jwks": "OIDC JWKS URL",
         "oidc_algs": "OIDC Algorithms",
-        "algs_hint": "Comma-separated",
         "oidc_actor_claim": "OIDC Actor Claim",
         "oidc_roles_claim": "OIDC Roles Claim",
         "oidc_provider": "OIDC Provider Name",
@@ -97,14 +88,12 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
     "zh": {
         "title": "Memit 管理",
-        "subtitle": "在浏览器里完成 memit 的初始化，不用改配置文件。",
         "lang_switch": "English",
         "optional": "可选",
         "saved": "已保存。",
         "login_title": "管理员登录",
-        "login_desc": "当前实例已完成初始化，请使用管理员账号登录后修改配置。",
         "setup_title": "管理员账号",
-        "setup_desc": "创建首个管理员账号。不用验证邮箱，建好就能用；创建完成后公开安装向导自动锁定，防止别人抢注。",
+        "setup_desc": "不用验证邮箱，建好就能用；创建完成后公开安装向导自动锁定，防止别人抢注。",
         "email": "邮箱",
         "display_name": "显示名称",
         "password": "密码",
@@ -113,21 +102,17 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "sign_in": "登录",
         "sign_out": "退出登录",
         "llm_title": "审核模型",
-        "llm_desc": "填写任意兼容 OpenAI 接口的地址、模型与 Key。",
+        "llm_desc": "兼容 OpenAI 接口。",
         "base_url": "接口地址",
         "model": "模型名称",
         "api_key": "API Key",
         "api_key_ph": "输入新 Key（留空则保持当前已配置值）",
-        "secret_badge": "Cloudflare Secret",
-        "secret_title": "已通过 Cloudflare Secret 配置，D1 未覆盖时生效。",
-        "db_badge": "D1",
-        "db_title": "已保存至 D1 数据库。",
-        "none_badge": "未配置",
-        "none_title": "尚未配置。",
+        "secret_status": "当前使用 Cloudflare Secret 中配置的，可填写覆盖",
+        "db_status": "当前使用这里保存的，可填写新的覆盖。",
+        "none_status": "未配置",
         "test_conn": "测试连通性",
         "save": "保存",
         "access_title": "注册与访问",
-        "access_desc": "谁能注册，哪些发件人能把内容发进来。",
         "allow_reg": "允许自助注册",
         "allow_reg_desc": "个人私有实例建议关闭。",
         "public_url": "公开访问域名",
@@ -141,20 +126,17 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "jmap_pass": "JMAP 密码",
         "jmap_from": "JMAP 发件人邮箱",
         "security_title": "密码与安全",
-        "security_desc": "密码规则和传输安全。",
         "pw_min_len": "最小密码长度",
         "pw_min_hint": "12-128",
         "bootstrap_admins": "预设管理员邮箱",
         "bootstrap_hint": "英文逗号分隔",
         "force_https": "强制 HTTPS 重定向",
-        "force_https_desc": "用 http 访问时自动跳到 https。",
         "oidc_title": "登录（OIDC）",
         "oidc_desc": "只有用身份提供方登录时才需要，不用就可以整个留空。",
         "oidc_issuer": "OIDC Issuer 地址",
         "oidc_audience": "OIDC Audience",
         "oidc_jwks": "OIDC JWKS 地址",
         "oidc_algs": "OIDC 签名算法",
-        "algs_hint": "英文逗号分隔",
         "oidc_actor_claim": "OIDC Actor Claim",
         "oidc_roles_claim": "OIDC Roles Claim",
         "oidc_provider": "OIDC Provider 名称",
@@ -196,7 +178,6 @@ _ADMIN_CSS = """
 header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}
 .brand{display:flex;align-items:center;gap:14px;min-width:0}
 h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
-.sub{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-height:1.45;text-wrap:pretty}
 .top-actions{display:flex;gap:4px;align-items:center;flex-shrink:0}
 .layout{display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;align-items:start}
 .layout.solo{grid-template-columns:minmax(0,540px);justify-content:center}
@@ -220,6 +201,9 @@ section.card{padding:28px;scroll-margin-block-start:88px}
   display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-wrap:balance;
 }
 .sec-head p.desc{margin:3px 0 0;color:var(--muted);font-size:.875rem;line-height:1.5;text-wrap:pretty}
+.status-note:empty{display:none}
+.status-note.ok{color:var(--ok-text)}
+.status-note.warn{color:var(--warn-text)}
 .switch-row{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);
@@ -334,15 +318,15 @@ async function loadSettings() {
   document.getElementById("allowReg").checked = Boolean(s.allow_self_registration);
   document.getElementById("forceHttps").checked = Boolean(s.force_https_redirect);
   document.getElementById("mcpUrl").textContent = s.mcp_endpoint || (location.origin + "/mcp");
-  const setBadge = (elId, src, masked) => {
+  const setStatus = (elId, src) => {
     const b = document.getElementById(elId);
-    if (src === "secret") { b.className = "badge ok"; b.textContent = T.secret_badge; b.title = T.secret_title; }
-    else if (src === "database") { b.className = "badge ok"; b.textContent = T.db_badge + " " + masked; b.title = T.db_title; }
-    else { b.className = "badge warn"; b.textContent = T.none_badge; b.title = T.none_title; }
+    if (src === "secret") { b.className = "hint status-note ok"; b.textContent = T.secret_status; }
+    else if (src === "database") { b.className = "hint status-note ok"; b.textContent = T.db_status; }
+    else { b.className = "hint status-note warn"; b.textContent = T.none_status; }
   };
-  setBadge("keyBadge", s.llm_api_key_source, s.llm_api_key_masked);
-  setBadge("emailSecretBadge", s.memit_email_token_secret_source, s.memit_email_token_secret_masked);
-  setBadge("jmapPassBadge", s.jmap_password_source, s.jmap_password_masked);
+  setStatus("keyStatus", s.llm_api_key_source);
+  setStatus("emailSecretStatus", s.memit_email_token_secret_source);
+  setStatus("jmapPassStatus", s.jmap_password_source);
 }
 async function refresh() {
   const boot = await api("/api/v1/admin/bootstrap-status");
@@ -471,32 +455,34 @@ def build_admin_html(lang: Lang) -> str:
         val = f' value="{esc(value)}"' if value else ""
         return f'<input id="{fid}" type="{kind}"{cls}{ph}{val}{extra}>'
 
-    def field(fid, label, control, optional=False, badge="", hint="", mono_hint=False):
+    def field(fid, label, control, optional=False, status="", hint=""):
         opt = f'<span class="opt">{esc(t["optional"])}</span>' if optional else ""
-        badge_html = f'<span id="{badge}" class="badge"></span>' if badge else ""
-        hint_html = f'<p class="hint{" mono" if mono_hint else ""}">{esc(hint)}</p>' if hint else ""
+        status_html = f'<p id="{status}" class="hint status-note" role="status"></p>' if status else ""
+        hint_html = f'<p class="hint">{esc(hint)}</p>' if hint else ""
         return (
             f'<div class="field"><div class="label-row">'
-            f'<label for="{fid}">{esc(label)}</label>{opt}{badge_html}</div>'
-            f"{control}{hint_html}</div>"
+            f'<label for="{fid}">{esc(label)}</label>{opt}</div>'
+            f"{control}{status_html}{hint_html}</div>"
         )
 
-    def switch(fid, title, desc):
+    def switch(fid, title, desc=""):
+        desc_html = f'<span class="switch-desc">{esc(desc)}</span>' if desc else ""
         return (
             f'<label class="switch-row"><span class="switch-text">'
             f'<span class="switch-title">{esc(title)}</span>'
-            f'<span class="switch-desc">{esc(desc)}</span></span>'
+            f"{desc_html}</span>"
             f'<span class="switch"><input id="{fid}" type="checkbox">'
             f'<span class="slider"></span></span></label>'
         )
 
     def section(sid, icon, title, desc, body, actions, msg, optional=False, hidden=False):
         opt = f'<span class="opt">{esc(t["optional"])}</span>' if optional else ""
+        desc_html = f'<p class="desc">{esc(desc)}</p>' if desc else ""
         cls = "card hidden" if hidden else "card"
         return (
             f'<section id="{sid}" class="{cls}"><div class="sec-head">{_icon(icon)}'
             f"<div><h2>{esc(title)}{opt}</h2>"
-            f'<p class="desc">{esc(desc)}</p></div></div>{body}'
+            f"{desc_html}</div></div>{body}"
             f'<div class="row-actions">{actions}</div>'
             f'<div id="{msg}" class="msg" role="status"></div></section>'
         )
@@ -521,12 +507,10 @@ def build_admin_html(lang: Lang) -> str:
     )
     llm_body = (
         field("llmBaseUrl", t["base_url"],
-              inp("llmBaseUrl", "url", "https://api.openai.com/v1", mono=True),
-              hint="LLM_BASE_URL", mono_hint=True)
-        + field("llmModel", t["model"], inp("llmModel", ph="gpt-4o-mini", mono=True),
-                hint="LLM_MODEL", mono_hint=True)
+              inp("llmBaseUrl", "url", "https://api.openai.com/v1", mono=True))
+        + field("llmModel", t["model"], inp("llmModel", ph="gpt-4o-mini", mono=True))
         + field("llmApiKey", t["api_key"], inp("llmApiKey", "password", t["api_key_ph"]),
-                optional=True, badge="keyBadge", hint="LLM_API_KEY", mono_hint=True)
+                optional=True, status="keyStatus")
     )
     access_body = (
         switch("allowReg", t["allow_reg"], t["allow_reg_desc"])
@@ -540,12 +524,11 @@ def build_admin_html(lang: Lang) -> str:
               inp("jmapUrl", "url", "https://api.fastmail.com/jmap/session", mono=True))
         + field("jmapUser", t["jmap_user"], inp("jmapUser"))
         + field("jmapPass", t["jmap_pass"], inp("jmapPass", "password", t["api_key_ph"]),
-                optional=True, badge="jmapPassBadge")
+                optional=True, status="jmapPassStatus")
         + field("jmapFrom", t["jmap_from"], inp("jmapFrom", "email"), optional=True)
         + field("emailTokenSecret", t["email_token_secret"],
                 inp("emailTokenSecret", "password", t["api_key_ph"]),
-                optional=True, badge="emailSecretBadge",
-                hint="MEMIT_EMAIL_TOKEN_SECRET", mono_hint=True)
+                optional=True, status="emailSecretStatus")
     )
     security_body = (
         field("pwMinLen", t["pw_min_len"],
@@ -553,7 +536,7 @@ def build_admin_html(lang: Lang) -> str:
               optional=True, hint=t["pw_min_hint"])
         + field("bootstrapAdmins", t["bootstrap_admins"], inp("bootstrapAdmins"),
                 optional=True, hint=t["bootstrap_hint"])
-        + '<div class="field">' + switch("forceHttps", t["force_https"], t["force_https_desc"]) + "</div>"
+        + '<div class="field">' + switch("forceHttps", t["force_https"]) + "</div>"
     )
     algs = (
         '<select id="oidcAlgs">'
@@ -565,7 +548,7 @@ def build_admin_html(lang: Lang) -> str:
         field("oidcIssuer", t["oidc_issuer"], inp("oidcIssuer", "url", mono=True))
         + field("oidcAudience", t["oidc_audience"], inp("oidcAudience", mono=True))
         + field("oidcJwks", t["oidc_jwks"], inp("oidcJwks", "url", mono=True), optional=True)
-        + field("oidcAlgs", t["oidc_algs"], algs, optional=True, hint=t["algs_hint"])
+        + field("oidcAlgs", t["oidc_algs"], algs, optional=True)
         + field("oidcActorClaim", t["oidc_actor_claim"],
                 inp("oidcActorClaim", ph="sub", mono=True), optional=True)
         + field("oidcRolesClaim", t["oidc_roles_claim"],
@@ -586,11 +569,11 @@ def build_admin_html(lang: Lang) -> str:
         ("section-llm", "cpu", "llm_title", "llm_desc", llm_body,
          f'<button id="btnTestLlm" class="btn-sec spacer" type="button">{esc(t["test_conn"])}</button>'
          + save("btnSaveLlm"), "msg-llm", False),
-        ("section-access", "users", "access_title", "access_desc", access_body,
+        ("section-access", "users", "access_title", None, access_body,
          save("btnSaveAccess"), "msg-access", False),
         ("section-email", "mail", "email_title", "email_desc", email_body,
          save("btnSaveEmail"), "msg-email", False),
-        ("section-security", "shield", "security_title", "security_desc", security_body,
+        ("section-security", "shield", "security_title", None, security_body,
          save("btnSaveSecurity"), "msg-security", False),
         ("section-oidc", "key", "oidc_title", "oidc_desc", oidc_body,
          save("btnSaveOidc"), "msg-oidc", True),
@@ -604,7 +587,7 @@ def build_admin_html(lang: Lang) -> str:
         for i, (sid, _icon_name, title, *_rest) in enumerate(sections)
     )
     settings_html = "".join(
-        section(sid, icon, t[title], t[desc], body, actions, msg, optional=optional)
+        section(sid, icon, t[title], t[desc] if desc else "", body, actions, msg, optional=optional)
         for sid, icon, title, desc, body, actions, msg, optional in sections
     )
     setup = section(
@@ -613,7 +596,7 @@ def build_admin_html(lang: Lang) -> str:
         "msg-setup", hidden=True,
     )
     login = section(
-        "section-login", "lock", t["login_title"], t["login_desc"], login_body,
+        "section-login", "lock", t["login_title"], "", login_body,
         f'<button class="btn" type="submit" form="formLogin">{esc(t["sign_in"])}</button>',
         "msg-login", hidden=True,
     )
@@ -633,7 +616,6 @@ def build_admin_html(lang: Lang) -> str:
       <span class="brand-mark" aria-hidden="true">m</span>
       <div>
         <h1>{esc(t["title"])}</h1>
-        <p class="sub">{esc(t["subtitle"])}</p>
       </div>
     </div>
     <div class="top-actions">

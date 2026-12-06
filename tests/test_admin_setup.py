@@ -171,6 +171,23 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert "Memit 管理" in page_zh.text
         assert "不用验证邮箱" in page_zh.text
         assert "防止别人抢注" in page_zh.text
+        # Filler copy stays out: no subtitle or descriptions restating headings.
+        for filler in (
+            "在浏览器里完成 memit 的初始化，不用改配置文件。",
+            "当前实例已完成初始化，请使用管理员账号登录后修改配置。",
+            "谁能注册，哪些发件人能把内容发进来。",
+            "密码规则和传输安全。",
+            "用 http 访问时自动跳到 https。",
+        ):
+            assert filler not in page_zh.text
+        for filler in (
+            "Set up this Memit instance in the browser, no config files to edit.",
+            "This instance is already initialized.",
+            "Who can register, and which senders can mail content in.",
+            "Password rules and transport.",
+            "Send http visits to https.",
+        ):
+            assert filler not in page_en.text
 
         # Redesign: no numbered steps, finer sections, optional markers.
         for numbered in ("1. 管理员账号", "2. 审核模型", "3. 站点与权限", "4. 接入 AI"):
@@ -196,14 +213,23 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         # The whole OIDC block is optional as a feature and says so.
         assert "整个留空" in page_zh.text
         assert "leave this whole section alone" in page_en.text
-        # Visual redesign: section rail, short badges, short labels with
-        # technical names demoted to helper text.
+        # Visual redesign: section rail, short labels.
         assert 'id="sideNav"' in page_zh.text
         assert 'href="#section-oidc"' in page_zh.text
-        assert "Cloudflare Secret" in page_zh.text
+        # Secret status is a plain sentence, not a cryptic badge pill.
+        assert "当前使用 Cloudflare Secret 中配置的，可填写覆盖" in page_zh.text
+        assert "当前使用这里保存的，可填写新的覆盖。" in page_zh.text
+        assert "Currently using the Cloudflare Secret value. Fill in to override." in page_en.text
+        assert "Currently using the value saved here." in page_en.text
+        assert 'class="badge' not in page_zh.text
         assert "已通过 Cloudflare Secret 配置（D1 未覆盖时生效）" not in page_zh.text
         assert "接口地址 (LLM_BASE_URL)" not in page_zh.text
-        assert "LLM_BASE_URL" in page_zh.text
+        # One name per field: human labels only, no env-var helper text.
+        for env_name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "MEMIT_EMAIL_TOKEN_SECRET"):
+            assert env_name not in page_zh.text
+            assert env_name not in page_en.text
+        assert "邮件链接签名密钥" in page_zh.text
+        assert "Email Token Signing Secret" in page_en.text
         assert "--accent:#2f4bd7" in page_zh.text
 
         boot = await client.get("/api/v1/admin/bootstrap-status")

@@ -63,17 +63,8 @@ label{font-size:.875rem;line-height:1.43;font-weight:550}
   padding:1px 8px;border:1px solid var(--line);border-radius:999px;
   font-size:.75rem;line-height:1.5;font-weight:500;color:var(--muted);background:var(--surface-2);
 }
-.badge{
-  display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:999px;
-  font-size:.75rem;line-height:1.5;font-weight:550;background:var(--surface-2);color:var(--muted);
-  white-space:nowrap;
-}
-.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
-.badge:empty{display:none}
-.badge.ok{background:var(--ok-bg);color:var(--ok-text)}
-.badge.warn{background:var(--warn-bg);color:var(--warn-text)}
 .hint{margin:8px 0 0;font-size:.8125rem;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
-.hint.mono,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem}
 input[type=text],input[type=email],input[type=password],input[type=url],
 input[type=number],select{
   width:100%;min-height:44px;padding:10px 12px;

@@ -101,7 +101,7 @@ _RESET_FORM_TEMPLATE = """<!DOCTYPE html>
 <button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language">中文</button>
 </header>
 <h1 data-i18n="heading">Reset your memit password</h1>
-<p class="muted" data-i18n="hint">Choose a new password. It must be at least 12 characters.</p>
+<p class="muted" data-i18n="hint">At least 12 characters.</p>
 __NOTE__
 <form id="reset-form">
 <input type="hidden" id="token" value="__TOKEN__">
@@ -123,7 +123,7 @@ __NOTE__
     en: {
       title: "Reset your memit password",
       heading: "Reset your memit password",
-      hint: "Choose a new password. It must be at least 12 characters.",
+      hint: "At least 12 characters.",
       pw_label: "New password",
       confirm_label: "Confirm new password",
       submit: "Set new password",
@@ -137,7 +137,7 @@ __NOTE__
     zh: {
       title: "重置 memit 密码",
       heading: "重置 memit 密码",
-      hint: "设置一个新密码，至少 12 个字符。",
+      hint: "至少 12 个字符。",
       pw_label: "新密码",
       confirm_label: "确认新密码",
       submit: "设置新密码",
