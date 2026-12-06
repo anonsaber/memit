@@ -499,7 +499,7 @@ def build_asgi_app(
 
     @mcp_server.custom_route("/admin", methods=["GET"])
     async def admin_page_handler(request: Request) -> Response:
-        """Serve the lightweight zero-build /admin setup wizard and settings SPA."""
+        """Serve the lightweight zero-build /admin settings page."""
         raw_lang = request.query_params.get("lang", "").strip().lower()
         if raw_lang in {"en", "zh"}:
             lang = raw_lang

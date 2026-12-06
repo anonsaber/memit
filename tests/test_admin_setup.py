@@ -168,9 +168,34 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
 
         page_zh = await client.get("/admin", headers={"Accept-Language": "zh-CN,zh;q=0.9"})
         assert page_zh.status_code == 200
-        assert "Memit 管理与初始化向导" in page_zh.text
+        assert "Memit 管理" in page_zh.text
         assert "不用验证邮箱" in page_zh.text
         assert "防止别人抢注" in page_zh.text
+
+        # Redesign: no numbered steps, finer sections, optional markers.
+        for numbered in ("1. 管理员账号", "2. 审核模型", "3. 站点与权限", "4. 接入 AI"):
+            assert numbered not in page_zh.text
+        for numbered in ("1. Admin Account", "2. LLM Reviewer", "3. Site & Access", "4. Connect AI"):
+            assert numbered not in page_en.text
+        assert "data-step" not in page_zh.text
+        assert "Save & Continue" not in page_en.text
+        for section in ("审核模型", "注册与访问", "邮件发信", "密码与安全", "登录（OIDC）", "接入 AI"):
+            assert section in page_zh.text
+        for section in (
+            "LLM Reviewer",
+            "Registration & Access",
+            "Outbound Email",
+            "Password & Security",
+            "Sign-in (OIDC)",
+            "Connect AI",
+        ):
+            assert section in page_en.text
+        # Optional fields are marked on the label, not only in the placeholder.
+        assert page_zh.text.count("可选") >= 10
+        assert page_en.text.count("Optional") >= 10
+        # The whole OIDC block is optional as a feature and says so.
+        assert "整个留空" in page_zh.text
+        assert "leave this whole section alone" in page_en.text
 
         boot = await client.get("/api/v1/admin/bootstrap-status")
         assert boot.status_code == 200
