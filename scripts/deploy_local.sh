@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
-# Deploy Memit locally via the dev container using overrides from .env.
+# Opt-in manual local deployment script using .env overrides.
+#
+# DEFAULT POLICY:
+# - Remote GitHub Actions CI (.github/workflows/deploy.yml) is the default
+#   deployment path whenever CLOUDFLARE_API_TOKEN is configured in GitHub Secrets
+#   (with production overrides stored in GitHub Actions Variables).
+# - Do NOT use this script for routine releases unless explicitly requested.
+# - Requires passing `--confirm` to avoid accidental local deploys overriding CI.
 set -euo pipefail
+
+if [[ "${1:-}" != "--confirm" ]]; then
+  echo "Remote GitHub Actions CI is the default deployment path." >&2
+  echo "Pass --confirm only when explicitly performing a manual local deploy: $0 --confirm" >&2
+  exit 2
+fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"

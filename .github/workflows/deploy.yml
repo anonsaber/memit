@@ -43,15 +43,15 @@ jobs:
         run: uv run pytest -v
 
       - name: Sync Pyodide Worker packages
-        if: github.event_name != 'pull_request' && vars.ENABLE_CI_DEPLOY == 'true' && secrets.CLOUDFLARE_API_TOKEN != ''
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         run: uv run pywrangler sync
 
       - name: Embed Git commit metadata
-        if: github.event_name != 'pull_request' && vars.ENABLE_CI_DEPLOY == 'true' && secrets.CLOUDFLARE_API_TOKEN != ''
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         run: uv run python scripts/write_build_info.py
 
       - name: Apply optional CI variable overrides to wrangler.jsonc
-        if: github.event_name != 'pull_request' && vars.ENABLE_CI_DEPLOY == 'true' && secrets.CLOUDFLARE_API_TOKEN != ''
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         env:
           VAR_LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           VAR_LLM_MODEL: ${{ vars.LLM_MODEL }}
@@ -84,7 +84,7 @@ jobs:
           PY
 
       - name: Deploy to Cloudflare
-        if: github.event_name != 'pull_request' && vars.ENABLE_CI_DEPLOY == 'true' && secrets.CLOUDFLARE_API_TOKEN != ''
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         id: deploy
         uses: cloudflare/wrangler-action@v3
         with:
@@ -93,7 +93,7 @@ jobs:
           wranglerVersion: "4.171.0"
 
       - name: Verify deployed commit on GET /
-        if: github.event_name != 'pull_request' && vars.ENABLE_CI_DEPLOY == 'true' && secrets.CLOUDFLARE_API_TOKEN != ''
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
           EXPECTED_SHA: ${{ github.sha }}
