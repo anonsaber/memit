@@ -4,7 +4,7 @@
 
 ## 访问入口
 
-当前阶段不开发前端。
+当前阶段不包含完整的 Wiki 读写前端（浏览器访问 `GET /` 会返回双语落地页，`/api/v1/auth/*` 提供最小化的邮箱验证与密码重置 HTML 页面）。
 
 Wiki 必须部署在 Cloudflare 上，提供 MCP、电子邮件和 HTTP API 三个入口。AI 客户端通过 HTTPS 访问标准 MCP 端点，用户可向指定邮箱发送资料，其他程序可通过 HTTPS 调用 Wiki API 查询或投递待整理的原始资料。
 
@@ -26,7 +26,7 @@ MCP 应向 Agent 提供可发现的输入输出说明，涵盖正文、代码块
 
 Wiki 需要用户身份系统。身份验证能力应与主服务高度解耦，通过可替换的接口或适配方式接入本地账号、OpenID Connect（OIDC）、静态 Token 或其他身份验证系统。具体身份验证协议和提供商的实现不应写入主服务，使后续对接和切换更容易。
 
-统一本地用户源以全平台唯一的小写邮箱（`email`）作为主标识，并在扁平 `/api/v1` 路径下提供本地邮箱加密码登录、自助注册与个人 MCP Bearer Token 管理（`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/users/me`、`/api/v1/users/me/password`、`/api/v1/users/me/tokens`、`/api/v1/users/me/tokens/{token_id}`），以及管理员管理接口（`/api/v1/admin/users`、`/api/v1/admin/users/{user_id}`）。当通过 OIDC 登录时，服务根据 OIDC 提供的已验证邮箱自动匹配并绑定本地用户记录，使两种登录方式解析到相同的 `user_id` 与角色；首次登录的未知已验证邮箱会自动创建为最普通的 `user` 账号。被禁用的用户在本地登录、个人 MCP Token 与 OIDC 登录中均会被拒绝。MCP `whoami` 返回 `is_admin`、`email`、`display_name` 以及 `actor_id`、`roles`、`provider`，使 MCP 客户端能够准确识别管理员。
+统一本地用户源以全平台唯一的小写邮箱（`email`）作为主标识，并在扁平 `/api/v1` 路径下提供本地邮箱加密码登录、自助注册、基于 JMAP 的邮箱验证与密码重置，以及个人 MCP Bearer Token 管理（`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/verify-email`、`/api/v1/auth/password-reset/request`、`/api/v1/auth/password-reset/confirm`、`/api/v1/auth/password-reset/form`、`/api/v1/users/me`、`/api/v1/users/me/password`、`/api/v1/users/me/tokens`、`/api/v1/users/me/tokens/{token_id}`），以及管理员管理接口（`/api/v1/admin/users`、`/api/v1/admin/users/{user_id}`、`/api/v1/admin/test-email`）。未完成邮箱验证的账号（`email_verified = false`）允许登录与读取，但在验证邮箱前不允许通过 MCP 写入、修改密码或重置密码。当通过 OIDC 登录时，服务根据 OIDC 提供的已验证邮箱自动匹配并绑定本地用户记录，使两种登录方式解析到相同的 `user_id` 与角色；首次登录的未知已验证邮箱会自动创建为最普通的 `user` 账号（关闭自助注册时除外）。被禁用的用户在本地登录、个人 MCP Token 与 OIDC 登录中均会被拒绝。MCP `whoami` 返回 `authenticated`、`is_admin`、`email`、`email_verified`、`verification_notice`、`display_name`、`source_ip`、`actor_id`、`roles` 与 `provider`，使 MCP 客户端能够准确识别管理员与邮箱验证状态。
 
 Wiki 需要一套高度解耦的权限系统。权限规则应支持按分类、标签等形式定义，并允许通过 MCP 配置。权限设计应具备扩展性，以支持其他形式的权限规则。
 

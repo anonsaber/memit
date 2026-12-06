@@ -14,16 +14,17 @@
 
 Adapters chain: a request is identified by the first adapter that
 recognizes its credential. `whoami` reports the resolved `actor_id`,
-`authenticated`, `roles`, `is_admin`, `email`, `display_name`, `provider`,
-and the `source_ip` the server sees (from `CF-Connecting-IP`).
+`authenticated`, `roles`, `is_admin`, `email`, `email_verified`,
+`verification_notice` (when unverified), `display_name`, `provider`, and
+the `source_ip` the server sees (from `CF-Connecting-IP`).
 
 ## User & personal MCP token endpoints (`/api/v1`)
 
 - `POST /api/v1/auth/register` — create a local account (`email`, `password`, optional `display_name`); always returns the same generic success (200) whether or not the email was already registered, and never reveals which case it was. A new address gets a verification email; an already-registered address gets an "already have an account" email instead. (Then call `/api/v1/auth/login` for a session token.)
 - `POST /api/v1/auth/login` — authenticate with `email` + `password`; returns user profile + session token.
-- `GET /api/v1/users/me` — inspect current authenticated user profile (`user_id`, `email`, `display_name`, `roles`, `is_admin`, `status`).
-- `POST /api/v1/users/me/password` — set or update local password (allows OIDC-provisioned users to also log in locally).
-- Password policy: minimum length 12 characters by default (Worker variable `PASSWORD_MIN_LENGTH`, accepts 12–128); new passwords are checked against breached-password lists — Have I Been Pwned's Pwned Passwords (k-anonymity, primary) with a bundled top-10,000 common-password list as fallback when HIBP is unreachable. A breached password is rejected with 422; existing passwords are never re-checked at login.
+- `GET /api/v1/users/me` — inspect current authenticated user profile (`user_id`, `email`, `display_name`, `roles`, `is_admin`, `status`, `email_verified`, `has_password`, `provider`, `created_at`, `updated_at`).
+- `POST /api/v1/users/me/password` — set or update local password (allows OIDC-provisioned users to also log in locally; requires `email_verified`).
+- Password policy: minimum length 12 characters by default (Worker variable `PASSWORD_MIN_LENGTH`, accepts 12–128) and maximum length 256 characters; new passwords are checked against breached-password lists — Have I Been Pwned's Pwned Passwords (k-anonymity, primary) with a bundled top-10,000 common-password list as fallback when HIBP is unreachable. A breached password is rejected with 422; existing passwords are never re-checked at login.
 - Email verification and password reset (JMAP outbound mail; config: `JMAP_SESSION_URL`, `JMAP_USERNAME`, `JMAP_PASSWORD`, optional `JMAP_FROM_EMAIL`, token secret `MEMIT_EMAIL_TOKEN_SECRET`):
   - `POST /api/v1/auth/password-reset/request` — request a password-reset email (`email`); always returns the same generic success (200) whether or not the email is registered. The email links to a bilingual reset form page.
   - `POST /api/v1/auth/password-reset/confirm` — apply a reset (`token`, `new_password`); the signed token expires after 1 hour and dies automatically when the password changes. The same length + breach checks apply as for registration.
@@ -35,9 +36,9 @@ and the `source_ip` the server sees (from `CF-Connecting-IP`).
 - `DELETE /api/v1/users/me/tokens/{token_id}` — revoke one of your tokens.
 - `GET /api/v1/admin/users`, `POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/{user_id}` — admin-only user listing, creation, role assignment (`admin`/`user`), and enable/disable management.
 
-## The 7 actions (independent grants)
+## The 8 actions (independent grants)
 
-`read`, `write`, `modify`, `delete`, `create`, `lock`, `unlock`.
+`read`, `write`, `modify`, `delete`, `create`, `lock`, `unlock`, `manage_permissions`.
 
 Each is enforced separately. Write does **not** imply create or modify;
 lock does **not** imply unlock. Every entry point (MCP, internal API,
@@ -124,7 +125,9 @@ references, and history versions all enforce the reader's permissions.
 
 - Before submitting, call `whoami`. If `authenticated` is false and the
   deployment requires auth, your token is missing or wrong. Check `is_admin`
-  and `email` to confirm whether you have administrator privileges.
+  and `email` to confirm whether you have administrator privileges, and
+  check `email_verified`: if `false`, share `verification_notice` with the
+  user so they can open their verification email before retrying writes.
 - If a submit fails with a permission error, call `check_access` for the
   action and page to see which condition failed, instead of guessing.
 - Users can register/log in via `/api/v1/auth/register` or `/api/v1/auth/login`

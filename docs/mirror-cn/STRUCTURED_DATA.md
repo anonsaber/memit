@@ -19,7 +19,7 @@ Memit 面向 AI Agent 以及跨领域知识协作者（覆盖运维、研发、�
 - **外部 MCP（Streamable HTTP，自动识别最新版本）**：`POST /mcp` —— 稳定无版本入口，接入后自动暴露当前最新 API 版本、`schema_version`、动态 `field_count` 及完整契约（`initialize`、`tools/list`、`get_wiki_contract`）。
 - **内部 HTTP API（显式版本）**：`/api/v1/*`（含扁平字段投影 `GET /api/v1/pages/{page_id}?fields=...`、版本 Diff `GET /api/v1/pages/{page_id}/diff?from=1&to=2`、四维影响面 `GET /api/v1/pages/{page_id}/impact`、标签索引 `GET /api/v1/tags` 与 `GET /api/v1/tags/pages?tags=jenkins,jdk&match=all`、来源反查 `GET /api/v1/sources/pages?ref=...&locator=...`，以及 PDF 单页精准提取 `GET /api/v1/assets/{asset_id}?page_id=...&locator=page+7&extract_page=true`）。
 - **版本化健康探针**：`GET /v1/health`。
-- **根发现元数据**：`GET /`（暴露 `api_version`、`schema_version`、`field_count`、当前线上 `build` commit 信息及所有入口）。
+- **根发现元数据**：`GET /`（API 客户端请求 `Accept: */*` 时暴露 `api_version`、`schema_version`、`field_count`、当前线上 `build` commit 信息及所有入口；浏览器请求 `Accept: text/html` 时返回双语落地页）。
 - 所有 HTTP 响应均附带版本头 `X-Memit-API-Version: v1` 与 `X-Memit-Schema-Version: 1`。
 
 ## 1. 版本与权限（7 个标量字段）

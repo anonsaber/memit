@@ -43,11 +43,11 @@ npx wrangler secret put LLM_API_KEY        # 在 wrangler.jsonc 中配置 LLM_BA
 uv run pywrangler sync && npx wrangler deploy
 ```
 
-*（可选）* 配置 `OIDC_ISSUER` / `OIDC_AUDIENCE` 开启 OIDC 登录，或配置 `EMAIL_ALLOWED_SENDERS` 限制邮件发件人白名单。
+*（可选）* 配置 `BOOTSTRAP_ADMIN_EMAILS` 指定初始管理员邮箱、`OIDC_ISSUER` / `OIDC_AUDIENCE` 开启 OIDC 登录、`JMAP_SESSION_URL` / `JMAP_USERNAME` / `JMAP_PASSWORD` + `MEMIT_EMAIL_TOKEN_SECRET` 启用验证与重置密码邮件，或配置 `EMAIL_ALLOWED_SENDERS` 限制邮件发件人白名单。
 
 ## 写入与管理自己的实例
 
-1. **账号与个人 MCP Token**：注册（`POST /api/v1/auth/register`，首位用户自动成为管理员）、登录（`POST /api/v1/auth/login`）并生成个人 MCP Token（`POST /api/v1/users/me/tokens`）；启用 OIDC 时已验证邮箱会自动绑定。
+1. **账号、邮箱验证与个人 MCP Token**：注册（`POST /api/v1/auth/register`；未配置 `BOOTSTRAP_ADMIN_EMAILS` 时首位用户自动成为管理员）、点击收件箱中的验证链接完成邮箱验证（`GET /api/v1/auth/verify-email?token=...`，启用 JMAP 发信时）、登录（`POST /api/v1/auth/login`）并生成个人 MCP Token（`POST /api/v1/users/me/tokens`）。未验证邮箱前仅允许登录与读取，MCP 写入、修改密码与重置密码均需先完成邮箱验证；启用 OIDC 时已验证邮箱会自动绑定。
 2. **通过 MCP 写入**：在 MCP 客户端配置 `Authorization: Bearer <你的 MCP Token>`，遵循“先查后写”（`search_wiki` / `find_similar_pages` -> `submit_wiki_page`）即可沉淀已验证知识。
 
 ## 相关文档

@@ -1,9 +1,13 @@
 # Self-hosting memit
 
-> Reference deployment: Cloudflare Python Workers + D1 + R2, free tier
-> preferred. The LLM is reached over an OpenAI-compatible endpoint (the
-> reference uses a self-hosted gateway); Workers AI is not required. There
-> is no frontend yet.
+> Reference deployment: Cloudflare Python Workers + D1 + R2 + Vectorize,
+> free tier preferred. Content review uses an OpenAI-compatible LLM
+> endpoint (the reference uses a self-hosted gateway); Workers AI is not
+> required for LLM review, though the reference `wrangler.jsonc` uses
+> Workers AI (`@cf/baai/bge-m3`) with Vectorize for semantic search. There
+> is no full wiki web UI yet (`GET /` serves a bilingual landing page for
+> browsers, and `/api/v1/auth/*` serves minimal HTML verification/reset
+> pages).
 
 ## Prerequisites
 
@@ -53,8 +57,8 @@ wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
 ```
 
 Apply the migrations (they live in `migrations/`, numbered `0001` to
-`0006`: initial schema, email and assets, FTS5 search and maintenance,
-page tags, page sources, users and tokens):
+`0007`: initial schema, email and assets, FTS5 search and maintenance,
+page tags, page sources, users and tokens, email verification):
 
 ```bash
 wrangler d1 migrations apply memit-wiki --remote
@@ -73,10 +77,26 @@ In `wrangler.jsonc` (`vars`) or as Worker secrets:
 The server-side reviewer calls this endpoint for every formal submission.
 Keep the model cheap: review traffic is the main ongoing cost.
 
-## 4. Configure identity
+## 4. Configure identity and outbound email
 
-Two adapters, either or both; both are optional and replaceable, and the
-main service never hardcodes a provider.
+Three replaceable adapters, usable alone or chained together; the main
+service never hardcodes a provider.
+
+**Local users & personal MCP tokens** (uses D1 `users` + `user_tokens`):
+
+- Self-service registration (`POST /api/v1/auth/register`), login
+  (`POST /api/v1/auth/login`), and personal MCP tokens
+  (`POST /api/v1/users/me/tokens`).
+- Optional vars/secrets: `BOOTSTRAP_ADMIN_EMAILS` (comma-separated admin
+  emails; when unset, the first registered user becomes admin),
+  `ALLOW_SELF_REGISTRATION` (default on; set `false`/`0`/`off` to close
+  self-service registration and OIDC auto-provisioning),
+  `PASSWORD_MIN_LENGTH` (default `12`, accepts `12`–`128`; max is `256`).
+- Outbound JMAP mail (optional, enables email verification links and
+  password-reset emails; unverified accounts can log in and read, but
+  cannot write via MCP or change/reset passwords): set `JMAP_SESSION_URL`,
+  `JMAP_USERNAME`, `JMAP_PASSWORD`, optional `JMAP_FROM_EMAIL`, and
+  `MEMIT_EMAIL_TOKEN_SECRET`.
 
 **Static bearer tokens** (simplest; good for a personal instance):
 

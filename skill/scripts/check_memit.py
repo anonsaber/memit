@@ -17,7 +17,11 @@ import urllib.request
 
 def fetch(url: str, timeout: float = 15.0) -> tuple[int, dict[str, str], bytes]:
     """GET a URL, returning (status, headers, body) without raising on HTTP errors."""
-    req = urllib.request.Request(url, method="GET")
+    req = urllib.request.Request(
+        url,
+        method="GET",
+        headers={"User-Agent": "memit-check/1.0", "Accept": "application/json, */*"},
+    )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, dict(resp.headers.items()), resp.read()

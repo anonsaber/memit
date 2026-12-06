@@ -17,8 +17,10 @@
    the active contract version and field count.
 4. `get_wiki_contract` — read the full live contract before any write.
 5. `whoami` — confirm `actor_id`, `authenticated`, `roles`, `is_admin`,
-   `email`, `provider`, and the `source_ip` the server sees (permission
-   rules may match on it).
+   `email`, `email_verified`, `verification_notice`, `display_name`,
+   `provider`, and the `source_ip` the server sees (permission rules may
+   match on it). Unverified local accounts (`email_verified: false`) can
+   read but cannot write via MCP until verified.
 
 Authentication: if the deployment requires it, send
 `Authorization: Bearer <token>` using a personal MCP token
@@ -30,7 +32,7 @@ Anonymous callers can read public pages but cannot submit.
 | Tool | Purpose |
 | --- | --- |
 | `search_wiki` | Hybrid search: exact lookups (CVE numbers, versions, paths, commands, single tokens) run FTS5; natural-language questions run the vector channel; ambiguous queries run both and merge (reciprocal rank fusion). Vector hits carry `matched_fields: ["semantic"]`. |
-| `find_similar_pages` | Given a draft title/summary, returns existing pages that may already cover it. Call this before creating a page. Token matches and semantic matches (same meaning, different words) both surface, the latter with a "Semantic similarity" reason. |
+| `find_similar_pages` | Takes `title`, `symptoms`, `search_phrases`, `tags` (and optional `limit`), returning existing pages that may already cover the draft. Call this before creating a page. Token matches and semantic matches (same meaning, different words) both surface, the latter with a "Semantic similarity" reason. |
 | `find_pages_by_tags` | Pages sharing tags; `match=all` requires every tag. |
 | `list_wiki_tags` | All tags in use, with co-occurring `related_tags`. |
 | `find_pages_by_source` | Pages citing a given source (`ref` + `locator`). |
@@ -41,9 +43,12 @@ Anonymous callers can read public pages but cannot submit.
 
 HTTP equivalents exist under `/api/v1/`: `GET /pages/{id}`,
 `GET /pages/{id}/revisions`, `GET /pages/{id}/diff?from=1&to=2`,
-`GET /pages/{id}/impact`, `GET /search`, `POST /search/similar`,
+`GET /pages/{id}/impact`, `POST /pages/{id}/lock`,
+`POST /pages/{id}/unlock`, `DELETE /pages/{id}`,
+`GET /assets/{asset_id}`, `GET /search`, `POST /search/similar`,
 `GET /tags`, `GET /tags/pages?tags=a,b&match=all`,
-`GET /sources/pages?ref=...&locator=...`, `GET /graph`.
+`GET /sources/pages?ref=...&locator=...`, `GET /graph`,
+`POST /emails/ingest`.
 
 Rule: **search before you create.** If `find_similar_pages` returns a
 close match, update that page (with `base_revision`) instead of creating
@@ -62,10 +67,12 @@ a duplicate. Duplication is one of the pains memit exists to kill.
    publicly readable; omit it otherwise (new pages default to public
    read, updates keep their existing restriction).
 4. The server then enforces, in order: authentication and `actor_id`
-   match, create/modify authorization, optimistic concurrency
-   (`base_revision`), structural and cross-reference validation, and the
-   automated LLM content review. Any failure rejects the whole submission
-   and creates no version. The response explains why; fix and resubmit.
+   match, verified email (`email_verified`; unverified local accounts are
+   rejected with 403 and prompted to verify), create/modify authorization,
+   optimistic concurrency (`base_revision`), structural and
+   cross-reference validation, and the automated LLM content review. Any
+   failure rejects the whole submission and creates no version. The
+   response explains why; fix and resubmit.
 5. On success, record the returned `page_id` and `revision` for later
    updates.
 
@@ -90,11 +97,11 @@ mail to the Email Worker). The flow:
 4. Read the originals (`get_original_asset` for attachments, including
    PDF pages by number) and write the formal page object.
 5. `submit_from_pending_email` with `{"email_id", "idempotency_key",
-   "page", "base_revision"}` — links the saved version to the email.
-   Retrying with the same `idempotency_key` cannot create a duplicate
-   formal version. Ownership: when the sender is a registered user, the
-   new page belongs to them; otherwise it belongs to the agent that
-   processed the email. The page actor_id stays the submitting agent.
+   "page", "base_revision", "read_restricted"?}` — links the saved version
+   to the email. Retrying with the same `idempotency_key` cannot create a
+   duplicate formal version. Ownership: when the sender is a registered
+   user, the new page belongs to them; otherwise it belongs to the agent
+   that processed the email. The page actor_id stays the submitting agent.
 6. `clear_pending_email` — only after the formal version is saved and the
    cited originals remain independently retrievable. Clearing never
    deletes cited evidence.

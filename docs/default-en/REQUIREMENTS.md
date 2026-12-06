@@ -4,7 +4,7 @@ See [pain points](PAIN_POINTS.md) for scenarios and [structured data](STRUCTURED
 
 ## Access
 
-The current phase does not include frontend development.
+The current phase does not include a full wiki reader/editor frontend (`GET /` serves a bilingual landing page for browsers, and `/api/v1/auth/*` serves minimal HTML pages for email verification and password reset).
 
 Deploy the Wiki on Cloudflare with MCP, email and HTTP API entry points. AI clients access a standard MCP endpoint over HTTPS. Users send material to an address. Other programs use HTTPS to query or submit raw material for processing.
 
@@ -26,7 +26,7 @@ MCP exposes discoverable input and output descriptions for body content, code, a
 
 A decoupled identity system supports replaceable adapters for local accounts, OpenID Connect (OIDC), static tokens, or other authentication systems. Provider-specific implementations stay outside the main service.
 
-A unified local user source uses platform-unique lowercase email addresses (`email`) and supports local password authentication (`email + password`), self-service registration, and per-user personal MCP Bearer token management under flat `/api/v1` endpoints (`/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/users/me`, `/api/v1/users/me/password`, `/api/v1/users/me/tokens`, `/api/v1/users/me/tokens/{token_id}`, and admin management at `/api/v1/admin/users` and `/api/v1/admin/users/{user_id}`). When logging in via OIDC, the service matches the verified OIDC `email` against the local user record so both login paths resolve to the same `user_id` and roles; unknown verified OIDC emails are automatically provisioned as standard `user` accounts. Disabled users are blocked across local login, personal MCP tokens, and OIDC. MCP `whoami` reports `is_admin`, `email`, and `display_name` alongside `actor_id`, `roles`, and `provider` so MCP callers can reliably recognize administrators.
+A unified local user source uses platform-unique lowercase email addresses (`email`) and supports local password authentication (`email + password`), self-service registration, outbound JMAP email verification and password reset (`/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/verify-email`, `/api/v1/auth/password-reset/request`, `/api/v1/auth/password-reset/confirm`, `/api/v1/auth/password-reset/form`, `/api/v1/users/me`, `/api/v1/users/me/password`, `/api/v1/users/me/tokens`, `/api/v1/users/me/tokens/{token_id}`, and admin management at `/api/v1/admin/users`, `/api/v1/admin/users/{user_id}`, and `/api/v1/admin/test-email`). Unverified accounts (`email_verified = false`) can log in and read, but MCP writes, password changes, and password resets are blocked until the email is verified. When logging in via OIDC, the service matches the verified OIDC `email` against the local user record so both login paths resolve to the same `user_id` and roles; unknown verified OIDC emails are automatically provisioned as standard `user` accounts (unless self-service registration is disabled). Disabled users are blocked across local login, personal MCP tokens, and OIDC. MCP `whoami` reports `authenticated`, `is_admin`, `email`, `email_verified`, `verification_notice`, `display_name`, `source_ip`, `actor_id`, `roles`, and `provider` so MCP callers can reliably recognize administrators and verification status.
 
 A decoupled extensible authorization system supports rules based on categories, tags and other forms and is configurable through MCP.
 

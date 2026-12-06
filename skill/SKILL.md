@@ -8,8 +8,10 @@ description: Use or self-host memit, an AI-agent-oriented structured wiki on Clo
 Memit is a wiki built for AI agents first and humans second. An agent throws
 raw material at it (chat, email, API); memit forces the material into a
 strict, flat, fully-required page contract, with evidence citations, a
-shelf-life date, and version history. There is no frontend yet: the only
-entries are MCP, email, and the HTTP API.
+shelf-life date, and version history. There is no full wiki web UI yet:
+entries are MCP, email, and the HTTP API (while browsers on `GET /`
+receive a bilingual landing page, and `/api/v1/auth/*` serves minimal
+HTML pages for email verification and password reset).
 
 Key facts (verify against the live instance; the contract is the source of
 truth, not this file):
@@ -22,8 +24,9 @@ truth, not this file):
   version 1. Field count may grow; always discover it live.
 - LLM review is server-side over an OpenAI-compatible endpoint. The
   reference deployment uses a self-hosted gateway, not Workers AI.
-- Identity: static bearer tokens and/or OIDC (Dex). Default: new pages are
-  publicly readable; restrictions must be set explicitly.
+- Identity: local email+password accounts with personal MCP tokens
+  (`memit_mcp_*`), static bearer tokens, and/or OIDC (Dex). Default: new
+  pages are publicly readable; restrictions must be set explicitly.
 
 ## Two modes
 
@@ -42,7 +45,9 @@ truth, not this file):
    the complete active contract: field specs, enums, citation syntax, tag
    rules, and rejection consequences. Never hardcode the field list from
    this skill; the live contract wins if they disagree.
-5. Call `whoami` to confirm your identity and roles.
+5. Call `whoami` to confirm your identity, roles, and `email_verified`
+   status (plus `verification_notice` if unverified — unverified local
+   accounts can read, but MCP writes require a verified email).
 6. Search before writing: `search_wiki`, then `find_similar_pages`. If a
    similar page already exists, update it (with `base_revision`) instead of
    creating a duplicate. See `references/usage.md`.
@@ -90,8 +95,8 @@ submission that breaks them is rejected whole; no version is created.
   Every update records `change_note` (what changed and on what basis) and
   `changed_blocks`.
 - **Permissions are independent.** Read, write, modify, delete, create,
-  lock, and unlock are separate grants. A rule may combine page, identity,
-  source IP/CIDR, and actions. See `references/auth.md`.
+  lock, unlock, and `manage_permissions` are separate grants. A rule may
+  combine page, identity, source IP/CIDR, and actions. See `references/auth.md`.
 
 ## References
 
@@ -100,7 +105,7 @@ submission that breaks them is rejected whole; no version is created.
   email/maintenance flows.
 - `references/setup.md` — self-hosting: deploy, D1/R2, LLM, identity,
   email routing, local dev.
-- `references/auth.md` — identity adapters, the 7 actions, and rule
+- `references/auth.md` — identity adapters, the 8 actions, and rule
   conditions.
 - `scripts/check_memit.py` — stdlib-only deployment health check.
 
