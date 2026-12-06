@@ -196,6 +196,15 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         # The whole OIDC block is optional as a feature and says so.
         assert "整个留空" in page_zh.text
         assert "leave this whole section alone" in page_en.text
+        # Visual redesign: section rail, short badges, short labels with
+        # technical names demoted to helper text.
+        assert 'id="sideNav"' in page_zh.text
+        assert 'href="#section-oidc"' in page_zh.text
+        assert "Cloudflare Secret" in page_zh.text
+        assert "已通过 Cloudflare Secret 配置（D1 未覆盖时生效）" not in page_zh.text
+        assert "接口地址 (LLM_BASE_URL)" not in page_zh.text
+        assert "LLM_BASE_URL" in page_zh.text
+        assert "--accent:#2f4bd7" in page_zh.text
 
         boot = await client.get("/api/v1/admin/bootstrap-status")
         assert boot.status_code == 200

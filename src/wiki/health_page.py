@@ -6,15 +6,18 @@ shows exactly the same facts as the JSON, plus one plain-language line that
 states what the probe numbers mean, so a bare `probe_error_count` is never
 mistaken for an outage. Status is text plus an icon, never colour alone.
 
-Visual tokens match the landing page (one accent per product): warm paper,
-blue accent, dark mode via prefers-color-scheme. No loading signals, no
-hero, no decoration — a tool page opens directly into its content.
+Visual tokens come from wiki.page_style, shared with the admin and auth
+pages (one accent per product, dark mode via prefers-color-scheme). No
+loading signals, no hero, no decoration — a tool page opens directly
+into its content.
 """
 
 from __future__ import annotations
 
 import html
 from typing import Literal
+
+from wiki.page_style import PAGE_STYLE
 
 Lang = Literal["en", "zh"]
 
@@ -59,49 +62,39 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
 }
 
-_HEALTH_CSS = """
-:root {
-  --paper: #fafaf7; --surface: #ffffff; --line: #e7e5e0;
-  --ink: #17171a; --muted: #71717a;
-  --accent: #2f4bd7; --accent-hover: #2740b8;
-  --ok: #15803d; --err: #b91c1c;
+_HEALTH_CSS = PAGE_STYLE + """
+.wrap{width:100%;max-width:680px;margin:0 auto;padding:32px 20px 56px}
+header.top{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #121214; --surface: #1c1c1f; --line: #2c2c31;
-    --ink: #f4f4f2; --muted: #9a9a94;
-    --accent: #8ea2f8; --accent-hover: #a9b8fa;
-    --ok: #4ade80; --err: #f87171;
-  }
+.brand{display:inline-flex;align-items:center;gap:10px;font-size:1.0625rem;font-weight:650;letter-spacing:-.01em}
+.status-card{padding:28px}
+.status{display:flex;align-items:center;gap:16px}
+.status .mark{
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  width:52px;height:52px;border-radius:50%;font-size:1.5rem;line-height:1;font-weight:650;
 }
-* { box-sizing: border-box; }
-body {
-  margin: 0; background: var(--paper); color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  font-size: 1rem; line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
+.status.ok .mark{background:var(--ok-bg);color:var(--ok-text)}
+.status.bad .mark{background:var(--err-bg);color:var(--err-text)}
+.status h1{margin:0;font-size:1.625rem;line-height:1.25;font-weight:650;letter-spacing:-.01em}
+.explain{margin:16px 0 0;color:var(--muted);max-width:38rem;text-wrap:pretty}
+.facts-card{margin-top:20px;padding:8px 28px}
+.facts{margin:0}
+.facts .row{
+  display:flex;justify-content:space-between;gap:24px;
+  padding:14px 0;border-bottom:1px solid var(--line);
 }
-a { color: var(--accent); }
-.wrap { width: 100%; max-width: 44rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
-.status { display: flex; align-items: center; gap: 0.75rem; margin: 0; }
-.status .mark { font-size: 1.875rem; line-height: 1; }
-.status.ok .mark { color: var(--ok); }
-.status.bad .mark { color: var(--err); }
-.status h1 { margin: 0; font-size: 1.875rem; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
-.explain { margin: 1rem 0 0; max-width: 38rem; }
-.facts { margin: 2rem 0 0; border-top: 1px solid var(--line); }
-.facts .row {
-  display: flex; justify-content: space-between; gap: 1rem;
-  padding: 0.75rem 0; border-bottom: 1px solid var(--line);
+.facts .row:last-child{border-bottom:none}
+.facts .row dt{color:var(--muted);font-size:.9375rem}
+.facts .row dd{
+  margin:0;font-weight:550;font-variant-numeric:tabular-nums;
+  text-align:right;overflow-wrap:anywhere;min-width:0;
 }
-.facts .row dt { color: var(--muted); }
-.facts .row dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
-.foot { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.875rem; }
-.foot a { color: var(--muted); }
-.foot a:hover { color: var(--accent); }
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none; }
+@media(max-width:560px){
+  .wrap{padding:20px 16px 40px}
+  .status-card{padding:22px 20px}
+  .facts-card{padding:4px 20px}
+  .facts .row{gap:16px;padding:12px 0}
 }
 """
 
@@ -160,15 +153,20 @@ def build_health_html(
 </head>
 <body>
 <div class="wrap">
-  <div class="status {state}">
-    <span class="mark" aria-hidden="true">{mark}</span>
-    <h1>{html.escape(status_text)}</h1>
-  </div>
-  <p class="explain">{html.escape(explain)}</p>
-  <dl class="facts">{rows_html}</dl>
-  <footer class="foot">
-    <a href="/">{html.escape(t["back_home"])}</a>
-  </footer>
+  <header class="top">
+    <span class="brand"><span class="brand-mark" aria-hidden="true">m</span>{html.escape(t["title"])}</span>
+    <a class="btn-ghost" href="/">{html.escape(t["back_home"])}</a>
+  </header>
+  <section class="card status-card">
+    <div class="status {state}">
+      <span class="mark" aria-hidden="true">{mark}</span>
+      <h1>{html.escape(status_text)}</h1>
+    </div>
+    <p class="explain">{html.escape(explain)}</p>
+  </section>
+  <section class="card facts-card">
+    <dl class="facts">{rows_html}</dl>
+  </section>
 </div>
 </body>
 </html>"""

@@ -1,9 +1,11 @@
 """Lightweight zero-build /admin settings page.
 
-Served at GET /admin. A single scrolling page of small, clearly-headed
-sections (no numbered wizard). New deployments create the first admin
-(atomic bootstrap, no email verification); signed-in admins manage all
-runtime settings in D1.
+Served at GET /admin. A settings page with a section rail on desktop
+that becomes a single-row scrolling strip on mobile; each small section
+saves on its own. New deployments create the first admin (atomic
+bootstrap, no email verification); signed-in admins manage all runtime
+settings in D1. Visual tokens come from wiki.page_style, shared with
+the auth and health pages.
 
 # [PLANS]: 8. Provide a WordPress-style /admin setup wizard and settings SPA.
 # [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The LLM endpoint and model are configurable through an OpenAI-compatible interface.
@@ -14,6 +16,8 @@ from __future__ import annotations
 import html
 import json
 from typing import Literal
+
+from wiki.page_style import PAGE_STYLE
 
 Lang = Literal["en", "zh"]
 
@@ -30,44 +34,54 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "setup_desc": "Create the first administrator account. No email verification needed; it works right away. Once created, public setup locks automatically, so no one else can take over this instance.",
         "email": "Email",
         "display_name": "Display Name",
-        "password": "Password (min 12 chars)",
+        "password": "Password",
+        "password_hint": "At least 12 characters.",
         "create_admin": "Create Admin",
         "sign_in": "Sign In",
         "sign_out": "Sign Out",
         "llm_title": "LLM Reviewer",
         "llm_desc": "Enter your OpenAI-compatible base URL, model, and API key.",
-        "base_url": "LLM Base URL",
-        "model": "LLM Model",
-        "api_key": "LLM API Key",
+        "base_url": "Base URL",
+        "model": "Model",
+        "api_key": "API Key",
         "api_key_ph": "Enter new key (leave blank to keep existing)",
-        "secret_badge": "Cloudflare Secret active (fallback until overridden in D1)",
-        "db_badge": "Saved in D1 database",
-        "none_badge": "Not configured yet",
+        "secret_badge": "Cloudflare Secret",
+        "secret_title": "Configured via Cloudflare Secret; applies until overridden in D1.",
+        "db_badge": "D1",
+        "db_title": "Saved in the D1 database.",
+        "none_badge": "Not configured",
+        "none_title": "Not configured yet.",
         "test_conn": "Test Connection",
         "save": "Save",
         "access_title": "Registration & Access",
         "access_desc": "Who can register, and which senders can mail content in.",
-        "allow_reg": "Allow self-registration (recommended off for a private instance)",
+        "allow_reg": "Allow self-registration",
+        "allow_reg_desc": "Recommended off for a private instance.",
         "public_url": "Public Base URL",
-        "email_senders": "Allowed Email Senders (comma-separated, e.g. @example.com)",
+        "email_senders": "Allowed Email Senders",
+        "senders_hint": "Comma-separated, e.g. @example.com",
         "email_title": "Outbound Email",
         "email_desc": "Sends verification and password reset emails.",
-        "email_token_secret": "Email Token Signing Secret (MEMIT_EMAIL_TOKEN_SECRET)",
+        "email_token_secret": "Email Token Signing Secret",
         "jmap_url": "JMAP Session URL",
         "jmap_user": "JMAP Username",
         "jmap_pass": "JMAP Password",
         "jmap_from": "JMAP From Email",
         "security_title": "Password & Security",
         "security_desc": "Password rules and transport.",
-        "pw_min_len": "Min Password Length (12-128)",
-        "bootstrap_admins": "Bootstrap Admin Emails (comma-separated)",
+        "pw_min_len": "Min Password Length",
+        "pw_min_hint": "12-128",
+        "bootstrap_admins": "Bootstrap Admin Emails",
+        "bootstrap_hint": "Comma-separated",
         "force_https": "Force HTTPS Redirect",
+        "force_https_desc": "Send http visits to https.",
         "oidc_title": "Sign-in (OIDC)",
         "oidc_desc": "Only needed if you sign in with an identity provider. Otherwise leave this whole section alone.",
         "oidc_issuer": "OIDC Issuer URL",
         "oidc_audience": "OIDC Audience",
         "oidc_jwks": "OIDC JWKS URL",
-        "oidc_algs": "OIDC Algorithms (comma-separated)",
+        "oidc_algs": "OIDC Algorithms",
+        "algs_hint": "Comma-separated",
         "oidc_actor_claim": "OIDC Actor Claim",
         "oidc_roles_claim": "OIDC Roles Claim",
         "oidc_provider": "OIDC Provider Name",
@@ -93,44 +107,54 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "setup_desc": "创建首个管理员账号。不用验证邮箱，建好就能用；创建完成后公开安装向导自动锁定，防止别人抢注。",
         "email": "邮箱",
         "display_name": "显示名称",
-        "password": "密码（至少 12 位）",
+        "password": "密码",
+        "password_hint": "至少 12 位。",
         "create_admin": "创建管理员",
         "sign_in": "登录",
         "sign_out": "退出登录",
         "llm_title": "审核模型",
         "llm_desc": "填写任意兼容 OpenAI 接口的地址、模型与 Key。",
-        "base_url": "接口地址 (LLM_BASE_URL)",
-        "model": "模型名称 (LLM_MODEL)",
-        "api_key": "API Key (LLM_API_KEY)",
+        "base_url": "接口地址",
+        "model": "模型名称",
+        "api_key": "API Key",
         "api_key_ph": "输入新 Key（留空则保持当前已配置值）",
-        "secret_badge": "已通过 Cloudflare Secret 配置（D1 未覆盖时生效）",
-        "db_badge": "已保存至 D1 数据库",
-        "none_badge": "尚未配置",
+        "secret_badge": "Cloudflare Secret",
+        "secret_title": "已通过 Cloudflare Secret 配置，D1 未覆盖时生效。",
+        "db_badge": "D1",
+        "db_title": "已保存至 D1 数据库。",
+        "none_badge": "未配置",
+        "none_title": "尚未配置。",
         "test_conn": "测试连通性",
         "save": "保存",
         "access_title": "注册与访问",
         "access_desc": "谁能注册，哪些发件人能把内容发进来。",
-        "allow_reg": "允许自助注册（建议个人私有实例关闭此项）",
+        "allow_reg": "允许自助注册",
+        "allow_reg_desc": "个人私有实例建议关闭。",
         "public_url": "公开访问域名",
-        "email_senders": "允许入库的发件人/域名（英文逗号分隔，如 @motofans.club）",
+        "email_senders": "允许入库的发件人/域名",
+        "senders_hint": "英文逗号分隔，如 @motofans.club",
         "email_title": "邮件发信",
         "email_desc": "用来发验证邮件和密码重置邮件。",
-        "email_token_secret": "邮件链接签名密钥 (MEMIT_EMAIL_TOKEN_SECRET)",
+        "email_token_secret": "邮件链接签名密钥",
         "jmap_url": "JMAP Session 地址",
         "jmap_user": "JMAP 用户名",
         "jmap_pass": "JMAP 密码",
         "jmap_from": "JMAP 发件人邮箱",
         "security_title": "密码与安全",
         "security_desc": "密码规则和传输安全。",
-        "pw_min_len": "最小密码长度 (12-128)",
-        "bootstrap_admins": "预设管理员邮箱（英文逗号分隔）",
+        "pw_min_len": "最小密码长度",
+        "pw_min_hint": "12-128",
+        "bootstrap_admins": "预设管理员邮箱",
+        "bootstrap_hint": "英文逗号分隔",
         "force_https": "强制 HTTPS 重定向",
+        "force_https_desc": "用 http 访问时自动跳到 https。",
         "oidc_title": "登录（OIDC）",
         "oidc_desc": "只有用身份提供方登录时才需要，不用就可以整个留空。",
         "oidc_issuer": "OIDC Issuer 地址",
         "oidc_audience": "OIDC Audience",
         "oidc_jwks": "OIDC JWKS 地址",
-        "oidc_algs": "OIDC 签名算法（英文逗号分隔）",
+        "oidc_algs": "OIDC 签名算法",
+        "algs_hint": "英文逗号分隔",
         "oidc_actor_claim": "OIDC Actor Claim",
         "oidc_roles_claim": "OIDC Roles Claim",
         "oidc_provider": "OIDC Provider 名称",
@@ -146,68 +170,118 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
 }
 
+# Small stroke icons (20px, currentColor) for section headers.
+_ICON_PATHS = {
+    "user": '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/>',
+    "lock": '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+    "cpu": '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
+    "users": '<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.9-3.4 3.1-5 6-5s5.1 1.6 6 5M16 5.6a3.5 3.5 0 0 1 0 5.8M18.5 15.4c1.2.8 2.1 2.3 2.5 4.6"/>',
+    "mail": '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m4 7 8 6 8-6"/>',
+    "shield": '<path d="M12 3.5 5 6v5c0 4.6 3 7.8 7 9.5 4-1.7 7-4.9 7-9.5V6Z"/><path d="m9 11.8 2.2 2.2L15.5 9.7"/>',
+    "key": '<circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 8.3-8.3M17 6.5l2.5 2.5M14 9.5l2 2"/>',
+    "plug": '<path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0Z"/><path d="M12 16.5V21"/>',
+}
+
+
+def _icon(name: str) -> str:
+    return (
+        '<span class="sec-icon" aria-hidden="true"><svg width="20" height="20" '
+        'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" '
+        f'stroke-linecap="round" stroke-linejoin="round">{_ICON_PATHS[name]}</svg></span>'
+    )
+
+
 _ADMIN_CSS = """
-:root {
-  --paper: #fafaf7; --surface: #ffffff; --line: #e7e5e0;
-  --ink: #17171a; --muted: #71717a;
-  --accent: #2f4bd7; --accent-hover: #2740b8; --accent-soft: #e9edfd;
-  --ok: #15803d; --err: #b91c1c; --warn: #b45309;
+.wrap{max-width:1060px;margin:0 auto;padding:32px 24px 64px}
+header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}
+.brand{display:flex;align-items:center;gap:14px;min-width:0}
+h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
+.sub{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-height:1.45;text-wrap:pretty}
+.top-actions{display:flex;gap:4px;align-items:center;flex-shrink:0}
+.layout{display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;align-items:start}
+.layout.solo{grid-template-columns:minmax(0,540px);justify-content:center}
+nav.side{position:sticky;top:24px;display:flex;flex-direction:column;gap:2px}
+nav.side a{
+  padding:9px 12px;border-radius:10px;color:var(--muted);
+  font-size:.9375rem;line-height:1.4;font-weight:550;white-space:nowrap;
+  transition:background-color 150ms ease-out,color 150ms ease-out;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #121214; --surface: #1c1c1f; --line: #2c2c31;
-    --ink: #f4f4f2; --muted: #9a9a94;
-    --accent: #8ea2f8; --accent-hover: #a9b8fa; --accent-soft: #232946;
-    --ok: #4ade80; --err: #f87171; --warn: #fbbf24;
-  }
+nav.side a:hover{background:var(--surface-2);color:var(--text);text-decoration:none}
+nav.side a.active{background:var(--accent-soft);color:var(--accent)}
+.content{min-width:0;display:flex;flex-direction:column;gap:20px}
+section.card{padding:28px;scroll-margin-block-start:88px}
+.sec-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:24px}
+.sec-icon{
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+  width:40px;height:40px;border-radius:12px;background:var(--accent-soft);color:var(--accent);
 }
-*{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;background:var(--paper);color:var(--ink);line-height:1.6;font-size:1rem}
-.wrap{max-width:780px;margin:32px auto;padding:0 16px 48px}
-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:24px}
-.head-text{min-width:0}
-h1{margin:0;font-size:1.5rem;line-height:1.33;letter-spacing:-.02em;text-wrap:balance}
-.sub{margin:4px 0 0;color:var(--muted);font-size:.875rem;line-height:1.43;text-wrap:pretty}
-.top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
-.btn-ghost{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:8px;cursor:pointer;text-decoration:none;font-size:.875rem;line-height:1.43}
-.btn-ghost:hover{border-color:var(--ink)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:0 2px 10px rgba(0,0,0,.03);margin-bottom:16px}
-.card h2{margin:0 0 6px;font-size:1.125rem;line-height:1.56;text-wrap:balance}
-.card p.desc{margin:0 0 16px;color:var(--muted);font-size:.875rem;line-height:1.43;text-wrap:pretty}
-label{display:block;font-size:.875rem;line-height:1.43;font-weight:600;margin:16px 0 8px}
-.opt{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:999px;font-size:.75rem;line-height:1.33;font-weight:500;color:var(--muted);margin-left:6px;vertical-align:1px}
-input[type=text],input[type=email],input[type=password],input[type=url],input[type=number],select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:1rem;line-height:1.5;background:var(--surface);color:var(--ink)}
-input:focus,select:focus{outline:none;border-color:var(--accent)}
-input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0;font-size:1rem;line-height:1.5;font-weight:500;cursor:pointer}
-.switch-row>span:first-child{flex:1;min-width:0}
-.switch{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0}
-.switch input{opacity:0;width:0;height:0}
-.slider{position:absolute;inset:0;background:#d1d5db;border-radius:999px;transition:.2s}
-.slider:before{content:"";position:absolute;height:18px;width:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+.sec-head h2{
+  margin:1px 0 0;font-size:1.0625rem;line-height:1.4;font-weight:650;
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-wrap:balance;
+}
+.sec-head p.desc{margin:3px 0 0;color:var(--muted);font-size:.875rem;line-height:1.5;text-wrap:pretty}
+.switch-row{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);
+  cursor:pointer;
+}
+.switch-text{min-width:0}
+.switch-title{display:block;font-size:.9375rem;line-height:1.4;font-weight:600}
+.switch-desc{display:block;margin-top:2px;font-size:.8125rem;line-height:1.45;color:var(--muted)}
+.switch{position:relative;display:inline-block;width:48px;height:28px;flex-shrink:0}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.slider{position:absolute;inset:0;background:var(--line-strong);border-radius:999px;transition:background-color 150ms ease-out;pointer-events:none}
+.slider::before{
+  content:"";position:absolute;height:22px;width:22px;left:3px;bottom:3px;
+  background:#fff;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.25);
+  transition:transform 150ms ease-out;
+}
 .switch input:checked+.slider{background:var(--accent)}
-.switch input:checked+.slider:before{transform:translateX(20px)}
-.row-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px;align-items:center}
-.btn{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:1rem;line-height:1.5;font-weight:600;cursor:pointer}
-.btn:hover{background:var(--accent-hover)}
-.btn-sec{background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:8px 12px;border-radius:8px;font-size:.875rem;line-height:1.43;cursor:pointer}
-.btn-sec:hover{border-color:var(--ink)}
-.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:.75rem;line-height:1.33;margin-left:6px;background:#f3f4f6;color:var(--muted)}
-.badge.ok{background:#dcfce7;color:var(--ok)}
-.badge.warn{background:#fef3c7;color:var(--warn)}
-.msg{margin-top:16px;padding:10px 12px;border-radius:8px;font-size:.875rem;line-height:1.43;display:none}
-.msg.ok{display:block;background:#dcfce7;color:var(--ok)}
-.msg.err{display:block;background:#fee2e2;color:var(--err)}
-pre{background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:14px;border-radius:10px;overflow-x:auto;font-size:.875rem;line-height:1.43}
-.hidden{display:none}
-@media(max-width:640px){
-  header{flex-direction:column;align-items:stretch;gap:12px}
-  .top-actions{flex-wrap:wrap}
-  .card{padding:16px}
-  .wrap{margin:24px auto;padding:0 16px 40px}
+.switch input:checked+.slider::before{transform:translateX(20px)}
+.switch input:focus-visible+.slider{outline:2px solid var(--accent);outline-offset:2px}
+.row-actions{
+  display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;
+  margin-top:28px;padding-top:20px;border-top:1px solid var(--line);
 }
-@media (prefers-reduced-motion: reduce) {
-  .slider,.slider:before{transition:none}
+.row-actions .spacer{margin-right:auto}
+.endpoint{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);
+}
+.endpoint+.endpoint{margin-top:12px}
+.endpoint .ep-label{font-size:.875rem;font-weight:600;flex-shrink:0}
+.endpoint code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.8125rem;color:var(--muted);overflow-wrap:anywhere;text-align:right;min-width:0;
+}
+pre{
+  margin:16px 0 0;background:var(--surface-2);color:var(--text);
+  border:1px solid var(--line);padding:16px;border-radius:12px;
+  overflow-x:auto;font-size:.8125rem;line-height:1.55;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media(max-width:820px){
+  .wrap{padding:20px 16px 48px}
+  header.top{flex-direction:column;align-items:stretch;gap:14px;margin-bottom:20px}
+  .top-actions{flex-wrap:wrap;margin-left:-12px}
+  .layout{grid-template-columns:minmax(0,1fr);gap:16px}
+  nav.side{
+    position:sticky;top:0;z-index:5;flex-direction:row;gap:8px;
+    overflow-x:auto;padding:10px 2px;margin:-6px -2px 2px;
+    background:var(--bg);scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  }
+  nav.side::-webkit-scrollbar{display:none}
+  nav.side a{
+    flex-shrink:0;padding:8px 14px;border:1px solid var(--line);
+    border-radius:999px;background:var(--surface);font-size:.875rem;
+  }
+  nav.side a.active{border-color:transparent}
+  section.card{padding:20px;scroll-margin-block-start:72px}
+  .sec-head{margin-bottom:20px}
+  .row-actions .btn,.row-actions .btn-sec{flex:1}
+  .row-actions .spacer{margin-right:0}
+  .endpoint{flex-direction:column;align-items:flex-start;gap:4px}
+  .endpoint code{text-align:left}
 }
 """
 
@@ -239,35 +313,32 @@ function renderSections() {
   document.getElementById("section-setup").classList.toggle("hidden", !showSetup);
   document.getElementById("section-login").classList.toggle("hidden", !showLogin);
   document.getElementById("settings").classList.toggle("hidden", !state.isAdmin);
+  document.getElementById("sideNav").classList.toggle("hidden", !state.isAdmin);
+  document.getElementById("layout").classList.toggle("solo", !state.isAdmin);
   document.getElementById("btnSignOut").classList.toggle("hidden", !getToken());
 }
 async function loadSettings() {
   const s = await api("/api/v1/admin/settings");
   state.settings = s;
-  document.getElementById("llmBaseUrl").value = s.llm_base_url || "";
-  document.getElementById("llmModel").value = s.llm_model || "";
+  const fields = {
+    llmBaseUrl: s.llm_base_url, llmModel: s.llm_model,
+    publicBaseUrl: s.public_base_url, emailSenders: s.email_allowed_senders,
+    jmapUrl: s.jmap_session_url, jmapUser: s.jmap_username, jmapFrom: s.jmap_from_email,
+    pwMinLen: String(s.password_min_length || 12), bootstrapAdmins: s.bootstrap_admin_emails,
+    oidcIssuer: s.oidc_issuer, oidcAudience: s.oidc_audience, oidcJwks: s.oidc_jwks_url,
+    oidcAlgs: s.oidc_algorithms || "RS256,ES256,PS256",
+    oidcActorClaim: s.oidc_actor_claim || "sub", oidcRolesClaim: s.oidc_roles_claim || "groups",
+    oidcProvider: s.oidc_provider_name || "oidc"
+  };
+  Object.entries(fields).forEach(([id, v]) => { document.getElementById(id).value = v || ""; });
   document.getElementById("allowReg").checked = Boolean(s.allow_self_registration);
-  document.getElementById("publicBaseUrl").value = s.public_base_url || "";
-  document.getElementById("emailSenders").value = s.email_allowed_senders || "";
-  document.getElementById("jmapUrl").value = s.jmap_session_url || "";
-  document.getElementById("jmapUser").value = s.jmap_username || "";
-  document.getElementById("jmapFrom").value = s.jmap_from_email || "";
-  document.getElementById("pwMinLen").value = String(s.password_min_length || 12);
-  document.getElementById("bootstrapAdmins").value = s.bootstrap_admin_emails || "";
   document.getElementById("forceHttps").checked = Boolean(s.force_https_redirect);
-  document.getElementById("oidcIssuer").value = s.oidc_issuer || "";
-  document.getElementById("oidcAudience").value = s.oidc_audience || "";
-  document.getElementById("oidcJwks").value = s.oidc_jwks_url || "";
-  document.getElementById("oidcAlgs").value = s.oidc_algorithms || "RS256,ES256,PS256";
-  document.getElementById("oidcActorClaim").value = s.oidc_actor_claim || "sub";
-  document.getElementById("oidcRolesClaim").value = s.oidc_roles_claim || "groups";
-  document.getElementById("oidcProvider").value = s.oidc_provider_name || "oidc";
   document.getElementById("mcpUrl").textContent = s.mcp_endpoint || (location.origin + "/mcp");
   const setBadge = (elId, src, masked) => {
     const b = document.getElementById(elId);
-    if (src === "secret") { b.className = "badge ok"; b.textContent = T.secret_badge; }
-    else if (src === "database") { b.className = "badge ok"; b.textContent = T.db_badge + " (" + masked + ")"; }
-    else { b.className = "badge warn"; b.textContent = T.none_badge; }
+    if (src === "secret") { b.className = "badge ok"; b.textContent = T.secret_badge; b.title = T.secret_title; }
+    else if (src === "database") { b.className = "badge ok"; b.textContent = T.db_badge + " " + masked; b.title = T.db_title; }
+    else { b.className = "badge warn"; b.textContent = T.none_badge; b.title = T.none_title; }
   };
   setBadge("keyBadge", s.llm_api_key_source, s.llm_api_key_masked);
   setBadge("emailSecretBadge", s.memit_email_token_secret_source, s.memit_email_token_secret_masked);
@@ -289,6 +360,20 @@ async function saveSection(msgId, body, clearIds) {
     await refresh();
     showMsg(msgId, true, T.saved);
   } catch (err) { showMsg(msgId, false, err.message); }
+}
+const navLinks = Array.from(document.querySelectorAll("nav.side a"));
+function setActiveNav(id) {
+  navLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + id));
+}
+navLinks.forEach(a => a.addEventListener("click", () => setActiveNav(a.getAttribute("href").slice(1))));
+if ("IntersectionObserver" in window) {
+  const spy = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) setActiveNav(e.target.id); });
+  }, { rootMargin: "-30% 0px -60% 0px" });
+  navLinks.forEach(a => {
+    const target = document.querySelector(a.getAttribute("href"));
+    if (target) spy.observe(target);
+  });
 }
 document.getElementById("btnSignOut").addEventListener("click", () => { setToken(""); state.isAdmin = false; state.settings = null; refresh(); });
 document.getElementById("formLogin").addEventListener("submit", async e => {
@@ -324,49 +409,33 @@ document.getElementById("btnTestLlm").addEventListener("click", async () => {
     showMsg("msg-llm", Boolean(r.ok), r.message || (r.ok ? "OK" : "Failed"));
   } catch (err) { showMsg("msg-llm", false, err.message); }
 });
-document.getElementById("btnSaveLlm").addEventListener("click", async () => {
-  const body = { llm_base_url: val("llmBaseUrl"), llm_model: val("llmModel") };
-  const k = val("llmApiKey");
-  if (k) body.llm_api_key = k;
-  await saveSection("msg-llm", body, ["llmApiKey"]);
-});
-document.getElementById("btnSaveAccess").addEventListener("click", async () => {
-  await saveSection("msg-access", {
-    allow_self_registration: document.getElementById("allowReg").checked,
-    public_base_url: val("publicBaseUrl"),
-    email_allowed_senders: val("emailSenders")
+function onSave(btnId, msgId, build, clearIds) {
+  document.getElementById(btnId).addEventListener("click", async () => {
+    const body = build();
+    (clearIds || []).forEach(id => { if (val(id)) body[{
+      llmApiKey: "llm_api_key", emailTokenSecret: "memit_email_token_secret", jmapPass: "jmap_password"
+    }[id]] = val(id); });
+    await saveSection(msgId, body, clearIds);
   });
-});
-document.getElementById("btnSaveEmail").addEventListener("click", async () => {
-  const body = {
-    jmap_session_url: val("jmapUrl"),
-    jmap_username: val("jmapUser"),
-    jmap_from_email: val("jmapFrom")
-  };
-  const es = val("emailTokenSecret");
-  if (es) body.memit_email_token_secret = es;
-  const jp = val("jmapPass");
-  if (jp) body.jmap_password = jp;
-  await saveSection("msg-email", body, ["emailTokenSecret", "jmapPass"]);
-});
-document.getElementById("btnSaveSecurity").addEventListener("click", async () => {
-  await saveSection("msg-security", {
-    password_min_length: val("pwMinLen"),
-    bootstrap_admin_emails: val("bootstrapAdmins"),
-    force_https_redirect: document.getElementById("forceHttps").checked
-  });
-});
-document.getElementById("btnSaveOidc").addEventListener("click", async () => {
-  await saveSection("msg-oidc", {
-    oidc_issuer: val("oidcIssuer"),
-    oidc_audience: val("oidcAudience"),
-    oidc_jwks_url: val("oidcJwks"),
-    oidc_algorithms: val("oidcAlgs"),
-    oidc_actor_claim: val("oidcActorClaim"),
-    oidc_roles_claim: val("oidcRolesClaim"),
-    oidc_provider_name: val("oidcProvider")
-  });
-});
+}
+onSave("btnSaveLlm", "msg-llm", () => ({ llm_base_url: val("llmBaseUrl"), llm_model: val("llmModel") }), ["llmApiKey"]);
+onSave("btnSaveAccess", "msg-access", () => ({
+  allow_self_registration: document.getElementById("allowReg").checked,
+  public_base_url: val("publicBaseUrl"), email_allowed_senders: val("emailSenders")
+}));
+onSave("btnSaveEmail", "msg-email", () => ({
+  jmap_session_url: val("jmapUrl"), jmap_username: val("jmapUser"), jmap_from_email: val("jmapFrom")
+}), ["emailTokenSecret", "jmapPass"]);
+onSave("btnSaveSecurity", "msg-security", () => ({
+  password_min_length: val("pwMinLen"), bootstrap_admin_emails: val("bootstrapAdmins"),
+  force_https_redirect: document.getElementById("forceHttps").checked
+}));
+onSave("btnSaveOidc", "msg-oidc", () => ({
+  oidc_issuer: val("oidcIssuer"), oidc_audience: val("oidcAudience"),
+  oidc_jwks_url: val("oidcJwks"), oidc_algorithms: val("oidcAlgs"),
+  oidc_actor_claim: val("oidcActorClaim"), oidc_roles_claim: val("oidcRolesClaim"),
+  oidc_provider_name: val("oidcProvider")
+}));
 document.getElementById("btnGenToken").addEventListener("click", async () => {
   try {
     const r = await api("/api/v1/users/me/tokens", { method: "POST", body: JSON.stringify({
@@ -393,174 +462,193 @@ def build_admin_html(lang: Lang) -> str:
     """Render the self-contained /admin settings page."""
     t = _STRINGS[lang]
     alt_lang = "zh" if lang == "en" else "en"
-    opt = f' <span class="opt">{html.escape(t["optional"])}</span>'
     js = _ADMIN_JS.replace("__STRINGS_JSON__", json.dumps(t, ensure_ascii=False))
+    esc = html.escape
+
+    def inp(fid, kind="text", ph="", value="", mono=False, extra=""):
+        cls = ' class="mono"' if mono else ""
+        ph = f' placeholder="{esc(ph)}"' if ph else ""
+        val = f' value="{esc(value)}"' if value else ""
+        return f'<input id="{fid}" type="{kind}"{cls}{ph}{val}{extra}>'
+
+    def field(fid, label, control, optional=False, badge="", hint="", mono_hint=False):
+        opt = f'<span class="opt">{esc(t["optional"])}</span>' if optional else ""
+        badge_html = f'<span id="{badge}" class="badge"></span>' if badge else ""
+        hint_html = f'<p class="hint{" mono" if mono_hint else ""}">{esc(hint)}</p>' if hint else ""
+        return (
+            f'<div class="field"><div class="label-row">'
+            f'<label for="{fid}">{esc(label)}</label>{opt}{badge_html}</div>'
+            f"{control}{hint_html}</div>"
+        )
+
+    def switch(fid, title, desc):
+        return (
+            f'<label class="switch-row"><span class="switch-text">'
+            f'<span class="switch-title">{esc(title)}</span>'
+            f'<span class="switch-desc">{esc(desc)}</span></span>'
+            f'<span class="switch"><input id="{fid}" type="checkbox">'
+            f'<span class="slider"></span></span></label>'
+        )
+
+    def section(sid, icon, title, desc, body, actions, msg, optional=False, hidden=False):
+        opt = f'<span class="opt">{esc(t["optional"])}</span>' if optional else ""
+        cls = "card hidden" if hidden else "card"
+        return (
+            f'<section id="{sid}" class="{cls}"><div class="sec-head">{_icon(icon)}'
+            f"<div><h2>{esc(title)}{opt}</h2>"
+            f'<p class="desc">{esc(desc)}</p></div></div>{body}'
+            f'<div class="row-actions">{actions}</div>'
+            f'<div id="{msg}" class="msg" role="status"></div></section>'
+        )
+
+    def save(bid):
+        return f'<button id="{bid}" class="btn" type="button">{esc(t["save"])}</button>'
+
+    setup_body = (
+        '<form id="formSetupAdmin">'
+        + field("setupEmail", t["email"], inp("setupEmail", "email", "admin@example.com", extra=" required"))
+        + field("setupName", t["display_name"], inp("setupName", ph="Admin", extra=" required"))
+        + field("setupPassword", t["password"],
+                inp("setupPassword", "password", extra=' required minlength="12"'),
+                hint=t["password_hint"])
+        + "</form>"
+    )
+    login_body = (
+        '<form id="formLogin">'
+        + field("loginEmail", t["email"], inp("loginEmail", "email", extra=" required"))
+        + field("loginPassword", t["password"], inp("loginPassword", "password", extra=" required"))
+        + "</form>"
+    )
+    llm_body = (
+        field("llmBaseUrl", t["base_url"],
+              inp("llmBaseUrl", "url", "https://api.openai.com/v1", mono=True),
+              hint="LLM_BASE_URL", mono_hint=True)
+        + field("llmModel", t["model"], inp("llmModel", ph="gpt-4o-mini", mono=True),
+                hint="LLM_MODEL", mono_hint=True)
+        + field("llmApiKey", t["api_key"], inp("llmApiKey", "password", t["api_key_ph"]),
+                optional=True, badge="keyBadge", hint="LLM_API_KEY", mono_hint=True)
+    )
+    access_body = (
+        switch("allowReg", t["allow_reg"], t["allow_reg_desc"])
+        + field("publicBaseUrl", t["public_url"],
+                inp("publicBaseUrl", "url", "https://wiki.example.com", mono=True), optional=True)
+        + field("emailSenders", t["email_senders"],
+                inp("emailSenders", ph="@example.com", mono=True), hint=t["senders_hint"])
+    )
+    email_body = (
+        field("jmapUrl", t["jmap_url"],
+              inp("jmapUrl", "url", "https://api.fastmail.com/jmap/session", mono=True))
+        + field("jmapUser", t["jmap_user"], inp("jmapUser"))
+        + field("jmapPass", t["jmap_pass"], inp("jmapPass", "password", t["api_key_ph"]),
+                optional=True, badge="jmapPassBadge")
+        + field("jmapFrom", t["jmap_from"], inp("jmapFrom", "email"), optional=True)
+        + field("emailTokenSecret", t["email_token_secret"],
+                inp("emailTokenSecret", "password", t["api_key_ph"]),
+                optional=True, badge="emailSecretBadge",
+                hint="MEMIT_EMAIL_TOKEN_SECRET", mono_hint=True)
+    )
+    security_body = (
+        field("pwMinLen", t["pw_min_len"],
+              inp("pwMinLen", "number", "12", extra=' min="12" max="128"'),
+              optional=True, hint=t["pw_min_hint"])
+        + field("bootstrapAdmins", t["bootstrap_admins"], inp("bootstrapAdmins"),
+                optional=True, hint=t["bootstrap_hint"])
+        + '<div class="field">' + switch("forceHttps", t["force_https"], t["force_https_desc"]) + "</div>"
+    )
+    algs = (
+        '<select id="oidcAlgs">'
+        '<option value="RS256,ES256,PS256">RS256,ES256,PS256</option>'
+        '<option value="RS256">RS256</option><option value="ES256">ES256</option>'
+        '<option value="PS256">PS256</option></select>'
+    )
+    oidc_body = (
+        field("oidcIssuer", t["oidc_issuer"], inp("oidcIssuer", "url", mono=True))
+        + field("oidcAudience", t["oidc_audience"], inp("oidcAudience", mono=True))
+        + field("oidcJwks", t["oidc_jwks"], inp("oidcJwks", "url", mono=True), optional=True)
+        + field("oidcAlgs", t["oidc_algs"], algs, optional=True, hint=t["algs_hint"])
+        + field("oidcActorClaim", t["oidc_actor_claim"],
+                inp("oidcActorClaim", ph="sub", mono=True), optional=True)
+        + field("oidcRolesClaim", t["oidc_roles_claim"],
+                inp("oidcRolesClaim", ph="groups", mono=True), optional=True)
+        + field("oidcProvider", t["oidc_provider"],
+                inp("oidcProvider", ph="oidc", mono=True), optional=True)
+    )
+    connect_body = (
+        f'<div class="endpoint"><span class="ep-label">{esc(t["mcp_url"])}</span>'
+        f'<code id="mcpUrl"></code></div>'
+        f'<div class="endpoint"><span class="ep-label">{esc(t["skill_url"])}</span>'
+        f'<a id="skillLink" class="mono" href="/download/skill.zip">/download/skill.zip</a></div>'
+        + field("tokenName", t["token_name"], inp("tokenName", value="admin-mcp", mono=True))
+        + '<pre id="mcpSnippet" class="hidden"></pre>'
+    )
+
+    sections = [
+        ("section-llm", "cpu", "llm_title", "llm_desc", llm_body,
+         f'<button id="btnTestLlm" class="btn-sec spacer" type="button">{esc(t["test_conn"])}</button>'
+         + save("btnSaveLlm"), "msg-llm", False),
+        ("section-access", "users", "access_title", "access_desc", access_body,
+         save("btnSaveAccess"), "msg-access", False),
+        ("section-email", "mail", "email_title", "email_desc", email_body,
+         save("btnSaveEmail"), "msg-email", False),
+        ("section-security", "shield", "security_title", "security_desc", security_body,
+         save("btnSaveSecurity"), "msg-security", False),
+        ("section-oidc", "key", "oidc_title", "oidc_desc", oidc_body,
+         save("btnSaveOidc"), "msg-oidc", True),
+        ("section-connect", "plug", "connect_title", "connect_desc", connect_body,
+         f'<button id="btnCopyCfg" class="btn-sec hidden" type="button">{esc(t["copy_cfg"])}</button>'
+         f'<button id="btnGenToken" class="btn" type="button">{esc(t["gen_token"])}</button>',
+         "msg-connect", False),
+    ]
+    nav_html = "".join(
+        f'<a href="#{sid}"{" class=\"active\"" if i == 0 else ""}>{esc(t[title])}</a>'
+        for i, (sid, _icon_name, title, *_rest) in enumerate(sections)
+    )
+    settings_html = "".join(
+        section(sid, icon, t[title], t[desc], body, actions, msg, optional=optional)
+        for sid, icon, title, desc, body, actions, msg, optional in sections
+    )
+    setup = section(
+        "section-setup", "user", t["setup_title"], t["setup_desc"], setup_body,
+        f'<button class="btn" type="submit" form="formSetupAdmin">{esc(t["create_admin"])}</button>',
+        "msg-setup", hidden=True,
+    )
+    login = section(
+        "section-login", "lock", t["login_title"], t["login_desc"], login_body,
+        f'<button class="btn" type="submit" form="formLogin">{esc(t["sign_in"])}</button>',
+        "msg-login", hidden=True,
+    )
+
     return f"""<!doctype html>
-<html lang="{html.escape(lang)}">
+<html lang="{esc(lang)}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(t["title"])}</title>
-<style>{_ADMIN_CSS}</style>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{esc(t["title"])}</title>
+<style>{PAGE_STYLE}{_ADMIN_CSS}</style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <div class="head-text">
-      <h1>{html.escape(t["title"])}</h1>
-      <p class="sub">{html.escape(t["subtitle"])}</p>
+  <header class="top">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">m</span>
+      <div>
+        <h1>{esc(t["title"])}</h1>
+        <p class="sub">{esc(t["subtitle"])}</p>
+      </div>
     </div>
     <div class="top-actions">
-      <a class="btn-ghost" href="/">{html.escape(t["back_home"])}</a>
-      <a class="btn-ghost" href="/admin?lang={alt_lang}">{html.escape(t["lang_switch"])}</a>
-      <button id="btnSignOut" class="btn-ghost hidden" type="button">{html.escape(t["sign_out"])}</button>
+      <a class="btn-ghost" href="/">{esc(t["back_home"])}</a>
+      <a class="btn-ghost" href="/admin?lang={alt_lang}">{esc(t["lang_switch"])}</a>
+      <button id="btnSignOut" class="btn-ghost hidden" type="button">{esc(t["sign_out"])}</button>
     </div>
   </header>
-
-  <section id="section-setup" class="card hidden">
-    <h2>{html.escape(t["setup_title"])}</h2>
-    <p class="desc">{html.escape(t["setup_desc"])}</p>
-    <form id="formSetupAdmin">
-      <label>{html.escape(t["email"])}</label>
-      <input id="setupEmail" type="email" required placeholder="admin@example.com">
-      <label>{html.escape(t["display_name"])}</label>
-      <input id="setupName" type="text" required placeholder="Admin">
-      <label>{html.escape(t["password"])}</label>
-      <input id="setupPassword" type="password" required minlength="12">
-      <div class="row-actions">
-        <button class="btn" type="submit">{html.escape(t["create_admin"])}</button>
-      </div>
-    </form>
-    <div id="msg-setup" class="msg"></div>
-  </section>
-
-  <section id="section-login" class="card hidden">
-    <h2>{html.escape(t["login_title"])}</h2>
-    <p class="desc">{html.escape(t["login_desc"])}</p>
-    <form id="formLogin">
-      <label>{html.escape(t["email"])}</label>
-      <input id="loginEmail" type="email" required>
-      <label>{html.escape(t["password"])}</label>
-      <input id="loginPassword" type="password" required>
-      <div class="row-actions">
-        <button class="btn" type="submit">{html.escape(t["sign_in"])}</button>
-      </div>
-    </form>
-    <div id="msg-login" class="msg"></div>
-  </section>
-
-  <div id="settings" class="hidden">
-    <section id="section-llm" class="card">
-      <h2>{html.escape(t["llm_title"])}</h2>
-      <p class="desc">{html.escape(t["llm_desc"])}</p>
-      <label>{html.escape(t["base_url"])}</label>
-      <input id="llmBaseUrl" type="url" placeholder="https://api.openai.com/v1">
-      <label>{html.escape(t["model"])}</label>
-      <input id="llmModel" type="text" placeholder="gpt-4o-mini">
-      <label>{html.escape(t["api_key"])}{opt} <span id="keyBadge" class="badge"></span></label>
-      <input id="llmApiKey" type="password" placeholder="{html.escape(t["api_key_ph"])}">
-      <div class="row-actions">
-        <button id="btnTestLlm" class="btn-sec" type="button">{html.escape(t["test_conn"])}</button>
-        <button id="btnSaveLlm" class="btn" type="button">{html.escape(t["save"])}</button>
-      </div>
-      <div id="msg-llm" class="msg"></div>
-    </section>
-
-    <section id="section-access" class="card">
-      <h2>{html.escape(t["access_title"])}</h2>
-      <p class="desc">{html.escape(t["access_desc"])}</p>
-      <label class="switch-row">
-        <span>{html.escape(t["allow_reg"])}</span>
-        <span class="switch"><input id="allowReg" type="checkbox"><span class="slider"></span></span>
-      </label>
-      <label>{html.escape(t["public_url"])}{opt}</label>
-      <input id="publicBaseUrl" type="url" placeholder="https://wiki.example.com">
-      <label>{html.escape(t["email_senders"])}</label>
-      <input id="emailSenders" type="text" placeholder="@example.com">
-      <div class="row-actions">
-        <button id="btnSaveAccess" class="btn" type="button">{html.escape(t["save"])}</button>
-      </div>
-      <div id="msg-access" class="msg"></div>
-    </section>
-
-    <section id="section-email" class="card">
-      <h2>{html.escape(t["email_title"])}</h2>
-      <p class="desc">{html.escape(t["email_desc"])}</p>
-      <label>{html.escape(t["jmap_url"])}</label>
-      <input id="jmapUrl" type="url" placeholder="https://api.fastmail.com/jmap/session">
-      <label>{html.escape(t["jmap_user"])}</label>
-      <input id="jmapUser" type="text">
-      <label>{html.escape(t["jmap_pass"])}{opt} <span id="jmapPassBadge" class="badge"></span></label>
-      <input id="jmapPass" type="password" placeholder="{html.escape(t["api_key_ph"])}">
-      <label>{html.escape(t["jmap_from"])}{opt}</label>
-      <input id="jmapFrom" type="email">
-      <label>{html.escape(t["email_token_secret"])}{opt} <span id="emailSecretBadge" class="badge"></span></label>
-      <input id="emailTokenSecret" type="password" placeholder="{html.escape(t["api_key_ph"])}">
-      <div class="row-actions">
-        <button id="btnSaveEmail" class="btn" type="button">{html.escape(t["save"])}</button>
-      </div>
-      <div id="msg-email" class="msg"></div>
-    </section>
-
-    <section id="section-security" class="card">
-      <h2>{html.escape(t["security_title"])}</h2>
-      <p class="desc">{html.escape(t["security_desc"])}</p>
-      <label>{html.escape(t["pw_min_len"])}{opt}</label>
-      <input id="pwMinLen" type="number" min="12" max="128" placeholder="12">
-      <label>{html.escape(t["bootstrap_admins"])}{opt}</label>
-      <input id="bootstrapAdmins" type="text">
-      <label class="switch-row">
-        <span>{html.escape(t["force_https"])}</span>
-        <span class="switch"><input id="forceHttps" type="checkbox"><span class="slider"></span></span>
-      </label>
-      <div class="row-actions">
-        <button id="btnSaveSecurity" class="btn" type="button">{html.escape(t["save"])}</button>
-      </div>
-      <div id="msg-security" class="msg"></div>
-    </section>
-
-    <section id="section-oidc" class="card">
-      <h2>{html.escape(t["oidc_title"])} <span class="opt">{html.escape(t["optional"])}</span></h2>
-      <p class="desc">{html.escape(t["oidc_desc"])}</p>
-      <label>{html.escape(t["oidc_issuer"])}</label>
-      <input id="oidcIssuer" type="url">
-      <label>{html.escape(t["oidc_audience"])}</label>
-      <input id="oidcAudience" type="text">
-      <label>{html.escape(t["oidc_jwks"])}{opt}</label>
-      <input id="oidcJwks" type="url">
-      <label>{html.escape(t["oidc_algs"])}{opt}</label>
-      <select id="oidcAlgs">
-        <option value="RS256,ES256,PS256">RS256,ES256,PS256</option>
-        <option value="RS256">RS256</option>
-        <option value="ES256">ES256</option>
-        <option value="PS256">PS256</option>
-      </select>
-      <label>{html.escape(t["oidc_actor_claim"])}{opt}</label>
-      <input id="oidcActorClaim" type="text" placeholder="sub">
-      <label>{html.escape(t["oidc_roles_claim"])}{opt}</label>
-      <input id="oidcRolesClaim" type="text" placeholder="groups">
-      <label>{html.escape(t["oidc_provider"])}{opt}</label>
-      <input id="oidcProvider" type="text" placeholder="oidc">
-      <div class="row-actions">
-        <button id="btnSaveOidc" class="btn" type="button">{html.escape(t["save"])}</button>
-      </div>
-      <div id="msg-oidc" class="msg"></div>
-    </section>
-
-    <section id="section-connect" class="card">
-      <h2>{html.escape(t["connect_title"])}</h2>
-      <p class="desc">{html.escape(t["connect_desc"])}</p>
-      <p><strong>{html.escape(t["mcp_url"])}:</strong> <code id="mcpUrl"></code></p>
-      <p><strong>{html.escape(t["skill_url"])}:</strong> <a id="skillLink" href="/download/skill.zip">/download/skill.zip</a></p>
-      <label>{html.escape(t["token_name"])}</label>
-      <input id="tokenName" type="text" value="admin-mcp">
-      <div class="row-actions">
-        <button id="btnGenToken" class="btn" type="button">{html.escape(t["gen_token"])}</button>
-        <button id="btnCopyCfg" class="btn-sec hidden" type="button">{html.escape(t["copy_cfg"])}</button>
-      </div>
-      <pre id="mcpSnippet" class="hidden"></pre>
-      <div id="msg-connect" class="msg"></div>
-    </section>
+  <div id="layout" class="layout solo">
+    <nav id="sideNav" class="side hidden" aria-label="{esc(t["title"])}">{nav_html}</nav>
+    <main class="content">
+      {setup}
+      {login}
+      <div id="settings" class="hidden" style="display:contents">{settings_html}</div>
+    </main>
   </div>
 </div>
 <script>{js}</script>

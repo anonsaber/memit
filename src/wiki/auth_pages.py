@@ -1,6 +1,6 @@
 """Minimal self-contained HTML pages for email-driven auth flows.
 
-Same style as the landing page: one HTML document with inline CSS and JS,
+Shared visual tokens from wiki.page_style: one HTML document with inline CSS and JS,
 no external requests, no web fonts, no analytics. Both pages show one
 language at a time, using the landing page's language detection
 (localStorage, browser language, timezone) plus a toggle button; English
@@ -12,80 +12,56 @@ from __future__ import annotations
 
 import html
 
-_PAGE_STYLE = """
-:root {
-  --ink-950: #17171a; --ink-500: #71717a;
-  --paper: #fafaf7; --surface: #ffffff; --line: #e7e5e0;
-  --accent-600: #2f4bd7; --accent-700: #2740b8;
-  --color-bg: var(--paper); --color-surface: var(--surface);
-  --color-text: var(--ink-950); --color-muted: var(--ink-500);
-  --color-border: var(--line); --color-accent: var(--accent-600);
-  --color-accent-hover: var(--accent-700); --color-on-accent: #ffffff;
-  --danger: #b3261e;
+from wiki.page_style import PAGE_STYLE
+
+_PAGE_STYLE = PAGE_STYLE + """
+body{
+  min-height:100dvh;display:flex;align-items:center;justify-content:center;
+  padding:24px 16px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #121214; --surface: #1c1c1f; --line: #2c2c31;
-    --ink-950: #f4f4f2; --ink-500: #9a9a94;
-    --accent-600: #8ea2f8; --accent-700: #a9b8fa;
-    --color-on-accent: #14142a; --danger: #ff8a80;
-  }
+.wrap{width:100%;max-width:440px;padding:32px}
+header.top{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding-bottom:20px;border-bottom:1px solid var(--line);
 }
-* { box-sizing: border-box; }
-body {
-  margin: 0; background: var(--color-bg); color: var(--color-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  font-size: 1rem; line-height: 1.6; -webkit-font-smoothing: antialiased;
-  min-height: 100dvh; display: flex; align-items: center; justify-content: center;
-  padding: 1.25rem;
+.wordmark{display:inline-flex;align-items:center;gap:10px;font-size:1.125rem;font-weight:650;letter-spacing:-.01em}
+.lang-toggle{
+  font:inherit;font-size:.875rem;font-weight:550;cursor:pointer;min-height:36px;
+  background:var(--surface);color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:6px 14px;
+  transition:border-color 150ms ease-out,color 150ms ease-out;
 }
-.wrap {
-  width: 100%; max-width: 32rem; background: var(--color-surface);
-  border: 1px solid var(--color-border); border-radius: 1rem;
-  padding: 1.5rem 1.5rem 2rem;
+.lang-toggle:hover{color:var(--text);border-color:var(--line-strong)}
+h1{margin:28px 0 8px;font-size:1.5rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
+p{margin:0 0 16px}
+.muted{color:var(--muted)}
+form{margin-top:24px}
+.field{margin-top:20px}
+.field:first-of-type{margin-top:0}
+button.submit{width:100%;min-height:48px;margin-top:28px;font-size:1rem}
+#result{margin-top:20px}
+#result:not(:empty){
+  padding:12px 14px;border-radius:10px;font-size:.875rem;line-height:1.5;
+  background:var(--ok-bg);color:var(--ok-text);overflow-wrap:anywhere;
 }
-header.top {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 0 0 1rem; border-bottom: 1px solid var(--color-border);
+#result.error{background:var(--err-bg);color:var(--err-text)}
+.note{
+  margin-top:20px;padding:12px 14px;border-radius:10px;
+  background:var(--warn-bg);color:var(--warn-text);font-size:.875rem;line-height:1.5;
 }
-.wordmark { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
-.lang-toggle {
-  font: inherit; font-size: 0.875rem; cursor: pointer;
-  background: var(--color-surface); color: var(--color-text);
-  border: 1px solid var(--color-border); border-radius: 999px;
-  padding: 0.375rem 0.875rem;
-  transition: border-color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+.back{margin:24px 0 0;text-align:center}
+.status-icon{
+  display:flex;align-items:center;justify-content:center;
+  width:56px;height:56px;margin-top:28px;border-radius:50%;
+  font-size:1.625rem;line-height:1;font-weight:650;
 }
-.lang-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-@media (hover: hover) {
-  .lang-toggle:hover { border-color: var(--color-accent); }
-  button.submit:hover { background: var(--color-accent-hover); }
+.status-icon.ok{background:var(--ok-bg);color:var(--ok-text)}
+.status-icon.fail{background:var(--err-bg);color:var(--err-text)}
+.status-icon+h1{margin-top:20px}
+@media(max-width:480px){
+  body{align-items:flex-start;padding:16px 12px 32px}
+  .wrap{padding:24px 20px}
 }
-@media (prefers-reduced-motion: reduce) {
-  .lang-toggle, button.submit { transition: none; }
-}
-h1 { margin: 1.5rem 0 1rem; font-size: 1.5rem; line-height: 1.3; font-weight: 600; text-wrap: balance; }
-p { margin: 0 0 1rem; }
-.muted { color: var(--color-muted); }
-label { display: block; margin: 0 0 0.25rem; font-weight: 600; }
-input {
-  display: block; width: 100%; min-height: 2.75rem; font: inherit; padding: 0.5rem 0.75rem; margin-bottom: 1rem;
-  background: var(--color-surface); color: var(--color-text);
-  border: 1px solid var(--color-border); border-radius: 0.625rem;
-}
-input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-button.submit {
-  width: 100%; min-height: 2.75rem; font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer;
-  background: var(--color-accent); color: var(--color-on-accent);
-  border: 1px solid transparent; border-radius: 0.625rem; padding: 0.5rem 1rem;
-  transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-button.submit:active { transform: scale(0.96); }
-button.submit:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-#result { margin-top: 1rem; }
-#result.error { color: var(--danger); }
-a { color: var(--color-accent); }
 """
 
 # Shared language detection (landing-page logic): localStorage, then
@@ -113,15 +89,15 @@ _RESET_FORM_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Reset your memit password.">
 <title>Reset your memit password</title>
 <style>__STYLE__</style>
 </head>
 <body>
-<main class="wrap">
+<main class="wrap card">
 <header class="top">
-<span class="wordmark">memit</span>
+<span class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit</span>
 <button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language">中文</button>
 </header>
 <h1 data-i18n="heading">Reset your memit password</h1>
@@ -129,14 +105,18 @@ _RESET_FORM_TEMPLATE = """<!DOCTYPE html>
 __NOTE__
 <form id="reset-form">
 <input type="hidden" id="token" value="__TOKEN__">
-<label for="password" data-i18n="pw_label">New password</label>
+<div class="field">
+<div class="label-row"><label for="password" data-i18n="pw_label">New password</label></div>
 <input type="password" id="password" autocomplete="new-password" required minlength="12">
-<label for="confirm" data-i18n="confirm_label">Confirm new password</label>
+</div>
+<div class="field">
+<div class="label-row"><label for="confirm" data-i18n="confirm_label">Confirm new password</label></div>
 <input type="password" id="confirm" autocomplete="new-password" required minlength="12">
-<button class="submit" type="submit" data-i18n="submit">Set new password</button>
+</div>
+<button class="btn submit" type="submit" data-i18n="submit">Set new password</button>
 </form>
 <p id="result" role="status"></p>
-<p class="muted"><a href="/" data-i18n="back_link">Back to memit</a></p>
+<p class="back"><a href="/" data-i18n="back_link">Back to memit</a></p>
 <script>
 (function () {
   var I18N = {
@@ -229,19 +209,20 @@ _VERIFIED_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>__TITLE__</title>
 <style>__STYLE__</style>
 </head>
 <body>
-<main class="wrap">
+<main class="wrap card">
 <header class="top">
-<span class="wordmark">memit</span>
+<span class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit</span>
 <button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language">中文</button>
 </header>
+<div class="status-icon __RESULT__" aria-hidden="true">__MARK__</div>
 <h1 data-result="__RESULT__">__HEADING__</h1>
-<p>__MESSAGE__</p>
-<p><a href="/" data-i18n="back_link">Back to memit</a></p>
+<p class="muted">__MESSAGE__</p>
+<p class="back"><a class="btn-sec" href="/" data-i18n="back_link">Back to memit</a></p>
 <script>
 (function () {
   var I18N = {
@@ -297,7 +278,7 @@ def build_password_reset_form_html(token: str) -> str:
     note = (
         ""
         if token
-        else '<p class="muted" data-i18n="missing_token">This link is incomplete. Request a new reset email.</p>'
+        else '<p class="note" data-i18n="missing_token">This link is incomplete. Request a new reset email.</p>'
     )
     return (
         _RESET_FORM_TEMPLATE.replace("__STYLE__", _PAGE_STYLE)
@@ -316,6 +297,7 @@ def build_email_verified_html(ok: bool, message: str) -> str:
         .replace("__TITLE__", title)
         .replace("__HEADING__", heading)
         .replace("__RESULT__", "ok" if ok else "fail")
+        .replace("__MARK__", "✓" if ok else "✗")
         .replace("__MESSAGE__", html.escape(message))
         .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)
     )

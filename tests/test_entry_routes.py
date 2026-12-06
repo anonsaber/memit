@@ -169,6 +169,10 @@ async def test_health_serves_html_page_to_browsers_and_json_to_api_clients() -> 
             assert "Expected probe errors" in body
             assert str(FIELD_COUNT) in body
             assert "Back to Home" in body
+            # Restyled to the shared visual system, facts unchanged.
+            assert "--accent:#2f4bd7" in body
+            assert "status-card" in body
+            assert "facts-card" in body
 
             zh_resp = await client.get(
                 "/v1/health",
@@ -218,6 +222,12 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert html_resp.headers["x-memit-api-version"] == API_VERSION
             body = html_resp.text
             assert "memit" in body
+            # Landing makeover keeps the two-column shell (image left on
+            # desktop, stacked banner on mobile) and shared tokens.
+            assert "page-shell" in body
+            assert "side-art" in body
+            assert "--accent:#2f4bd7" in body
+            assert ".side-art { display: none; }" not in body
             assert "Every time I dig through old notes, I can't find the one I want." in body
             assert "每次翻旧笔记，都找不到要找的那篇" in body
             assert "Connect memit to your AI" in body
@@ -268,7 +278,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'querySelector("footer.foot")' in body
             assert 'fab.classList.toggle("show", !entries[0].isIntersecting)' not in body
             assert "background-clip: text" not in body
-            assert "font-size: 1.875rem" in body
+            assert "font-size:2.125rem" in body
             assert "/download/skill.zip" in body
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" not in body
@@ -283,7 +293,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "unzip it, and follow SKILL.md" not in body
             assert "The service is at" not in body
             assert "memit-lang" in body
-            assert "memit<span>.</span>" in body
+            assert 'memit<span class="dot">.</span>' in body
             assert "36 fields" not in body
             assert "36 个字段" not in body
             assert "PAIN_POINTS.md" not in body
@@ -303,7 +313,8 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'class="page-shell"' in body
             assert 'class="side-art"' in body
             assert "data:image/webp;base64," in body
-            assert ".side-art { display: none; }" in body
+            # Mobile stacks the art as a banner instead of hiding it.
+            assert "height:min(38dvh,300px)" in body
             assert 'rel="canonical" href="https://memit.motofans.club/"' in body
             assert 'property="og:image" content="https://memit.motofans.club/og-image.webp"' in body
             assert '"@type":"SoftwareApplication"' in body
