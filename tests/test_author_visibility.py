@@ -331,7 +331,18 @@ async def test_owner_sets_readers_and_clears_them() -> None:
                 {"page_id": "page-alice-secret", "reader_emails": ["nobody@example.com"]},
                 token=alice_tok,
             )
-            assert "Unknown reader email" in _tool_error_text(unknown_set)
+            # Non-enumeration: valid-format unregistered emails return saved without leaking existence,
+            # while the page stays restricted to its owner.
+            assert _parse_mcp_json(unknown_set)["status"] == "saved"
+            assert (await _read(client, "page-alice-secret", bob_tok))["ok"] is False
+
+            bad_fmt = await _call_mcp_tool(
+                client,
+                "set_page_readers",
+                {"page_id": "page-alice-secret", "reader_emails": ["not-an-email"]},
+                token=alice_tok,
+            )
+            assert "Invalid reader email format" in _tool_error_text(bad_fmt)
 
 
 @pytest.mark.asyncio

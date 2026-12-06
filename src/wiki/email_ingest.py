@@ -547,7 +547,7 @@ async def submit_from_pending_email(
     owner_actor_id: str | None = None
     if user_store is not None:
         sender_user = await user_store.get_user_by_email(pending.sender)
-        if sender_user is not None:
+        if sender_user is not None and sender_user.status == "active" and sender_user.email_verified:
             owner_actor_id = sender_user.user_id
 
     # 2. Run the exact shared formal submission pipeline (auth, flat v1 checks, LLM review, save).

@@ -95,11 +95,24 @@ logger = logging.getLogger("memit.entry")
 _PROBE_ERROR_COUNT = len(validate_page({}))
 
 
+_LANDING_HTML_HEADERS: dict[str, str] = {
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+def _is_safe_host_header(host: str) -> bool:
+    """Reject malformed Host headers containing whitespace, path separators, or userinfo."""
+    return bool(host) and not any(ch in host for ch in (" ", "\t", "\r", "\n", "/", "\\", "@"))
+
+
 class HttpsRedirectMiddleware:
     """Force HTTP requests to redirect to HTTPS (308 Permanent Redirect) when enabled."""
 
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: Any, public_base_url: str = "") -> None:
         self._app = app
+        self._public_base = public_base_url.strip().rstrip("/")
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
@@ -113,7 +126,7 @@ class HttpsRedirectMiddleware:
         forwarded_proto = headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
         scheme = forwarded_proto or str(scope.get("scheme") or "http").lower()
         host = headers.get("host", "").strip()
-        if scheme == "http" and host:
+        if scheme == "http" and (self._public_base or _is_safe_host_header(host)):
             raw_path = str(scope.get("path") or "/")
             query_bytes = scope.get("query_string") or b""
             query = (
@@ -121,7 +134,8 @@ class HttpsRedirectMiddleware:
                 if isinstance(query_bytes, bytes)
                 else str(query_bytes)
             )
-            location = f"https://{host}{raw_path}"
+            base = self._public_base if self._public_base else f"https://{host}"
+            location = f"{base}{raw_path}"
             if query:
                 location = f"{location}?{query}"
             await send(
@@ -209,6 +223,11 @@ def _read_allowed_email_senders(env: Any) -> tuple[str, ...]:
 def _read_email_token_secret(env: Any) -> str:
     """Read the MEMIT_EMAIL_TOKEN_SECRET Worker secret (signs reset/verify links)."""
     return _read_env_str(env, "MEMIT_EMAIL_TOKEN_SECRET")
+
+
+def _read_public_base_url(env: Any) -> str:
+    """Read optional PUBLIC_BASE_URL so email links/redirects never rely on Host headers."""
+    return _read_env_str(env, "PUBLIC_BASE_URL").rstrip("/")
 
 
 def _build_jmap_mail_sender(env: Any) -> JmapMailSender | None:
@@ -341,6 +360,8 @@ def build_asgi_app(
     breach_checker: PasswordBreachChecker | None = None,
     mailer: JmapMailSender | None = None,
     email_token_secret: str = "",
+    public_base_url: str = "",
+    allowed_email_senders: Sequence[str] = (),
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -364,7 +385,10 @@ def build_asgi_app(
         """
         accept = request.headers.get("accept", "")
         if "text/html" in accept.lower():
-            return HTMLResponse(build_landing_html(BUILD_INFO, FIELD_COUNT))
+            return HTMLResponse(
+                build_landing_html(BUILD_INFO, FIELD_COUNT),
+                headers=_LANDING_HTML_HEADERS,
+            )
         return JSONResponse(
             {
                 "service": BUILD_INFO["service"],
@@ -447,6 +471,8 @@ def build_asgi_app(
         breach_checker=breach_checker,
         mailer=mailer,
         email_token_secret=email_token_secret,
+        public_base_url=public_base_url,
+        allowed_email_senders=allowed_email_senders,
     ):
         app.router.routes.append(route)
 
@@ -459,7 +485,9 @@ def build_asgi_app(
         ),
     )
     if force_https_redirect:
-        app.user_middleware.insert(0, Middleware(HttpsRedirectMiddleware))
+        app.user_middleware.insert(
+            0, Middleware(HttpsRedirectMiddleware, public_base_url=public_base_url)
+        )
     app.user_middleware.insert(0, Middleware(ApiVersionHeaderMiddleware))
     app.middleware_stack = app.build_middleware_stack()
     return app
@@ -572,6 +600,8 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         breach_checker=PasswordBreachChecker(WorkersFetchTextGetter()),
         mailer=_build_jmap_mail_sender(env),
         email_token_secret=_read_email_token_secret(env),
+        public_base_url=_read_public_base_url(env),
+        allowed_email_senders=_read_allowed_email_senders(env),
     )
 
 

@@ -433,16 +433,28 @@ def build_wiki_tools(
         )
         if not decision.allowed:
             raise ToolError(f"Forbidden: {decision.reason}")
-        actor_ids, emails, unknown = await _resolve_reader_emails(reader_emails)
-        if unknown:
-            raise ToolError(f"Unknown reader email(s): {', '.join(unknown)}.")
+        actor_ids, _emails, unknown = await _resolve_reader_emails(reader_emails)
+        # Validate syntax only (do not reveal whether valid-format emails are registered).
+        normalized_requested: list[str] = []
+        invalid_format: list[str] = []
+        for raw_email in reader_emails:
+            try:
+                normalized_requested.append(normalize_email(raw_email))
+            except ValueError:
+                invalid_format.append(raw_email)
+        if invalid_format:
+            raise ToolError(f"Invalid reader email format: {', '.join(invalid_format)}.")
         now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if not actor_ids:
+        if not normalized_requested:
             deleted = await storage.delete_access_rule(page_readers_rule_id(page_id))
             return {"status": "cleared", "page_id": page_id, "deleted": deleted, "readers": []}
-        rule = build_page_readers_rule(page_id, frozenset(sorted(set(actor_ids))))
+        # Always include owner(s) so an empty resolved set never creates a match-all allow rule
+        # and never reveals whether unknown addresses exist in user_store.
+        _ = unknown
+        effective_actors = frozenset(sorted(set(actor_ids) | set(owners) | {sec.principal.actor_id}))
+        rule = build_page_readers_rule(page_id, effective_actors)
         await storage.upsert_access_rule(rule, now_iso)
-        return {"status": "saved", "page_id": page_id, "readers": sorted(set(emails))}
+        return {"status": "saved", "page_id": page_id, "readers": sorted(set(normalized_requested))}
 
     async def set_page_owner_handler(page_id: str, owner_email: str) -> dict[str, Any]:
         """Transfer page ownership to another user by email (requires manage_permissions).
@@ -709,10 +721,12 @@ def build_wiki_tools(
         return result.to_dict()
 
     async def list_maintenance_runs_handler(limit: int = 10) -> dict[str, Any]:
-        """List recent persisted unattended maintenance health-scan records (authenticated callers)."""
+        """List recent persisted unattended maintenance health-scan records (admin only)."""
         sec = get_current_security_state()
         if not sec.principal.authenticated:
             raise ToolError("unauthenticated: Authentication required.")
+        if not is_admin_principal(sec.principal):
+            raise ToolError("forbidden: Admin privileges required.")
         runs = await query_store.list_maintenance_runs(limit)
         return {
             "count": len(runs),

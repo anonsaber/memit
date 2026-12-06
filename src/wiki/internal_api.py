@@ -22,11 +22,14 @@ from wiki.auth import (
     evaluate_access,
     get_current_security_state,
     is_admin_principal,
+    is_email_verified_principal,
     normalize_email,
+    unverified_email_message,
 )
 from wiki.auth_pages import build_email_verified_html, build_password_reset_form_html
 from wiki.blobs import BlobStore
 from wiki.email_ingest import (
+    MAX_RAW_EMAIL_BYTES,
     PENDING_QUEUE_RESOURCE,
     ingest_raw_email,
     retrieve_original_asset_authorized,
@@ -71,6 +74,18 @@ from wiki.user_service import (
 )
 from wiki.vector_index import VectorIndex
 
+_MAX_JSON_BODY_BYTES = 2 * 1024 * 1024
+_AUTH_HTML_HEADERS: dict[str, str] = {
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; "
+        "script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+    ),
+}
+
 
 def build_internal_api_routes(
     storage: WikiStorage,
@@ -86,19 +101,48 @@ def build_internal_api_routes(
     breach_checker: PasswordBreachChecker | None = None,
     mailer: JmapMailSender | None = None,
     email_token_secret: str = "",
+    public_base_url: str = "",
+    allowed_email_senders: Sequence[str] = (),
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
+    clean_public_base = public_base_url.strip().rstrip("/")
+
     def _request_base_url(request: Request) -> str:
-        """Public base URL of this deployment as seen by the incoming request (for email links)."""
+        """Public base URL of this deployment (prefers configured PUBLIC_BASE_URL)."""
+        if clean_public_base:
+            return clean_public_base
         url = request.url
         return f"{url.scheme}://{url.netloc}"
 
+    async def _read_bounded_body(request: Request, max_bytes: int) -> bytes | JSONResponse:
+        """Read request body up to max_bytes, rejecting oversized payloads with 413."""
+        raw_cl = request.headers.get("content-length", "").strip()
+        if raw_cl:
+            try:
+                if int(raw_cl) > max_bytes:
+                    return JSONResponse(
+                        {"ok": False, "status": "payload_too_large", "message": "Request body too large."},
+                        status_code=413,
+                    )
+            except ValueError:
+                pass
+        raw = await request.body()
+        if len(raw) > max_bytes:
+            return JSONResponse(
+                {"ok": False, "status": "payload_too_large", "message": "Request body too large."},
+                status_code=413,
+            )
+        return raw
+
     async def submit_handler(request: Request) -> JSONResponse:
         """Accept a formal flat v1 submission from a background agent over internal HTTP API."""
+        raw = await _read_bounded_body(request, _MAX_JSON_BODY_BYTES)
+        if isinstance(raw, JSONResponse):
+            return raw
         try:
-            body: Any = await request.json()
-        except json.JSONDecodeError as exc:
+            body: Any = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             return JSONResponse(
                 {"ok": False, "status": "validation_failed", "message": f"Invalid JSON: {exc}"},
                 status_code=400,
@@ -251,6 +295,15 @@ def build_internal_api_routes(
                 {"ok": False, "status": "unauthenticated", "message": "Authentication required."},
                 status_code=401,
             )
+        if not is_email_verified_principal(sec.principal):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "forbidden",
+                    "message": unverified_email_message(sec.principal, "writing"),
+                },
+                status_code=403,
+            )
         rules = await storage.list_access_rules()
         decision = evaluate_access(
             rules, sec.principal, Action.WRITE, PENDING_QUEUE_RESOURCE, sec.source_ip
@@ -261,7 +314,9 @@ def build_internal_api_routes(
                 status_code=403,
             )
 
-        raw_eml = await request.body()
+        raw_eml = await _read_bounded_body(request, MAX_RAW_EMAIL_BYTES)
+        if isinstance(raw_eml, JSONResponse):
+            return raw_eml
         if not raw_eml:
             return JSONResponse(
                 {"ok": False, "status": "validation_failed", "message": "Empty raw email payload."},
@@ -269,7 +324,20 @@ def build_internal_api_routes(
             )
         envelope_from = request.headers.get("x-envelope-from", "")
         envelope_to = request.headers.get("x-envelope-to", "")
-        record = await ingest_raw_email(email_store, blobs, raw_eml, envelope_from, envelope_to)
+        try:
+            record = await ingest_raw_email(
+                email_store,
+                blobs,
+                raw_eml,
+                envelope_from,
+                envelope_to,
+                allowed_senders=allowed_email_senders,
+            )
+        except ValueError as exc:
+            return JSONResponse(
+                {"ok": False, "status": "forbidden", "message": str(exc)},
+                status_code=403,
+            )
         return JSONResponse(
             {
                 "ok": True,
@@ -489,12 +557,17 @@ def build_internal_api_routes(
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
     async def maintenance_runs_handler(request: Request) -> JSONResponse:
-        """List persisted unattended maintenance health-scan runs (authenticated callers)."""
+        """List persisted unattended maintenance health-scan runs (admin only)."""
         sec = get_current_security_state()
         if not sec.principal.authenticated:
             return JSONResponse(
                 {"ok": False, "status": "unauthenticated", "message": "Authentication required."},
                 status_code=401,
+            )
+        if not is_admin_principal(sec.principal):
+            return JSONResponse(
+                {"ok": False, "status": "forbidden", "message": "Admin privileges required."},
+                status_code=403,
             )
         try:
             limit = int(request.query_params.get("limit", "10"))
@@ -522,9 +595,12 @@ def build_internal_api_routes(
         )
 
     async def _read_json_dict(request: Request) -> dict[str, Any] | JSONResponse:
+        raw = await _read_bounded_body(request, _MAX_JSON_BODY_BYTES)
+        if isinstance(raw, JSONResponse):
+            return raw
         try:
-            body: Any = await request.json()
-        except json.JSONDecodeError as exc:
+            body: Any = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             return JSONResponse(
                 {"ok": False, "status": "validation_failed", "message": f"Invalid JSON: {exc}"},
                 status_code=400,
@@ -605,7 +681,7 @@ def build_internal_api_routes(
     async def auth_password_reset_form_handler(request: Request) -> HTMLResponse:
         """Serve the minimal self-contained password-reset form for a signed token."""
         token = request.query_params.get("token", "")
-        return HTMLResponse(build_password_reset_form_html(token))
+        return HTMLResponse(build_password_reset_form_html(token), headers=_AUTH_HTML_HEADERS)
 
     async def auth_verify_email_handler(request: Request) -> HTMLResponse:
         """Verify an email address from a signed link and report the outcome as a page."""
@@ -616,6 +692,7 @@ def build_internal_api_routes(
                     False, "User store is not configured on this instance."
                 ),
                 status_code=503,
+                headers=_AUTH_HTML_HEADERS,
             )
         result = await verify_email_address(
             user_store=user_store,
@@ -625,6 +702,7 @@ def build_internal_api_routes(
         return HTMLResponse(
             build_email_verified_html(result.ok, result.message),
             status_code=result.http_status,
+            headers=_AUTH_HTML_HEADERS,
         )
 
     async def admin_test_email_handler(request: Request) -> JSONResponse:

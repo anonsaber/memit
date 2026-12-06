@@ -289,6 +289,11 @@ async def test_submit_inclusion_target_and_read_permission_checks_plus_claim_own
             )
             unauth_runs = await client.get("/api/v1/maintenance/runs")
             assert unauth_runs.status_code == 401
+            writer_runs = await client.get(
+                "/api/v1/maintenance/runs",
+                headers={"Authorization": "Bearer tok-writer"},
+            )
+            assert writer_runs.status_code == 403
             runs_resp = await client.get(
                 "/api/v1/maintenance/runs",
                 headers={"Authorization": "Bearer tok-admin"},

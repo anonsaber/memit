@@ -430,10 +430,17 @@ async def test_unverified_user_cannot_reset_or_change_password() -> None:
             await _register(client, "bob@example.com")
             assert len(mailer.sent) == 1
             assert "/api/v1/auth/verify-email?token=" in mailer.sent[0][2]
+            resent_verify_token = _token_from_body(mailer.sent[0][2])
 
-            # Verifying email unlocks password change.
-            verified = await client.get(f"/api/v1/auth/verify-email?token={verify_token}")
+            # The re-sent verification link also works (carries pwd marker) and sets security headers.
+            verified = await client.get(f"/api/v1/auth/verify-email?token={resent_verify_token}")
             assert verified.status_code == 200
+            assert verified.headers["x-frame-options"] == "DENY"
+            assert verified.headers["referrer-policy"] == "no-referrer"
+            assert verified.headers["cache-control"] == "no-store"
+            assert verified.headers["x-content-type-options"] == "nosniff"
+            _ = verify_token
+
             chg_ok = await client.post(
                 "/api/v1/users/me/password",
                 headers={"Authorization": f"Bearer {sess}"},

@@ -46,6 +46,12 @@ from wiki.submission import OperationResult
 
 logger = logging.getLogger("memit.user_service")
 
+# Valid PBKDF2-SHA256 digest used for constant-time verification when an account does not exist.
+_DUMMY_PBKDF2_HASH = (
+    "pbkdf2_sha256$100000$AAAAAAAAAAAAAAAAAAAAAA==$"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+)
+
 
 def _serialize_user(user: UserRecord) -> dict[str, Any]:
     return {
@@ -187,7 +193,9 @@ async def _send_already_registered_email(
         )
         return
     if not user.email_verified:
-        token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_VERIFY)
+        token = issue_email_token(
+            token_secret, user.email, TOKEN_PURPOSE_VERIFY, user.password_hash
+        )
         subject, body = _verification_email_body(base_url, token)
     else:
         token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_RESET, user.password_hash)
@@ -437,7 +445,13 @@ async def login_local_user(
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
     user = await user_store.get_user_by_email(clean_email)
-    if user is None or not await verify_password_async(password, user.password_hash):
+    candidate_hash = (
+        user.password_hash
+        if user is not None and user.password_hash is not None
+        else _DUMMY_PBKDF2_HASH
+    )
+    pw_ok = await verify_password_async(password, candidate_hash)
+    if user is None or user.password_hash is None or not pw_ok:
         return OperationResult(
             False,
             "unauthenticated",
