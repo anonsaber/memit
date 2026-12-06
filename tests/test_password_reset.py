@@ -111,15 +111,24 @@ async def _register(client: httpx.AsyncClient, email: str) -> None:
     assert resp.status_code == 200, resp.text
 
 
+async def _register_and_verify(
+    client: httpx.AsyncClient, user_store: Any, email: str
+) -> None:
+    await _register(client, email)
+    rec = await user_store.get_user_by_email(email)
+    assert rec is not None
+    await user_store.mark_email_verified(rec.user_id)
+
+
 @pytest.mark.asyncio
 async def test_reset_request_returns_identical_response_for_known_and_unknown_email() -> None:
     """Reset requests never reveal whether the email is registered."""
     mailer = FakeMailer()
-    app, _storage, _user_store, _ = _make_app(mailer=mailer)
+    app, _storage, user_store, _ = _make_app(mailer=mailer)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            await _register(client, "alice@example.com")
+            await _register_and_verify(client, user_store, "alice@example.com")
             mailer.sent.clear()
 
             known = await client.post(
@@ -163,22 +172,34 @@ async def test_register_returns_identical_response_for_new_and_existing_email() 
             assert first.json() == second.json()
             assert first.json()["message"] == _VERIFY_MESSAGE
 
-            # The account exists exactly once; both attempts sent mail.
-            assert await user_store.get_user_by_email("bob@example.com") is not None
+            # The account exists exactly once; unverified duplicate registration
+            # re-sends a verification link, whereas a verified account gets a reset link.
+            rec = await user_store.get_user_by_email("bob@example.com")
+            assert rec is not None
             assert len(mailer.sent) == 2
             assert "verify-email?token=" in mailer.sent[0][2]
-            assert "password-reset/form?token=" in mailer.sent[1][2]
+            assert "verify-email?token=" in mailer.sent[1][2]
+
+            await user_store.mark_email_verified(rec.user_id)
+            third = await client.post(
+                "/api/v1/auth/register",
+                json={"email": "bob@example.com", "password": "Password123!"},
+            )
+            assert third.status_code == 200
+            assert third.json() == first.json()
+            assert len(mailer.sent) == 3
+            assert "password-reset/form?token=" in mailer.sent[2][2]
 
 
 @pytest.mark.asyncio
 async def test_reset_confirm_updates_password_and_kills_old_token() -> None:
     """A reset token works once; changing the password kills it via the hash marker."""
     mailer = FakeMailer()
-    app, _storage, _user_store, _ = _make_app(mailer=mailer)
+    app, _storage, user_store, _ = _make_app(mailer=mailer)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            await _register(client, "alice@example.com")
+            await _register_and_verify(client, user_store, "alice@example.com")
             mailer.sent.clear()
             await client.post(
                 "/api/v1/auth/password-reset/request",
@@ -253,11 +274,11 @@ async def test_reset_confirm_rejects_weak_and_breached_passwords() -> None:
     """Reset applies the same length + breach checks as registration."""
     mailer = FakeMailer()
     checker = PasswordBreachChecker(_FailingGetter())
-    app, _storage, _user_store, _ = _make_app(mailer=mailer, breach_checker=checker)
+    app, _storage, user_store, _ = _make_app(mailer=mailer, breach_checker=checker)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            await _register(client, "alice@example.com")
+            await _register_and_verify(client, user_store, "alice@example.com")
             mailer.sent.clear()
             await client.post(
                 "/api/v1/auth/password-reset/request",
@@ -353,3 +374,69 @@ async def test_reset_request_stays_generic_without_mailer() -> None:
             assert known.status_code == 200
             assert known.json() == unknown.json()
             assert known.json()["message"] == _RESET_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_unverified_user_cannot_reset_or_change_password() -> None:
+    """Unverified users cannot request/confirm password resets or change password."""
+    mailer = FakeMailer()
+    app, _storage, user_store, _ = _make_app(mailer=mailer)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await _register(client, "bob@example.com")
+            assert len(mailer.sent) == 1
+            verify_token = _token_from_body(mailer.sent[0][2])
+            mailer.sent.clear()
+
+            # Reset request returns generic 200 but sends no reset email.
+            reset_req = await client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "bob@example.com"},
+            )
+            assert reset_req.status_code == 200
+            assert reset_req.json()["message"] == _RESET_MESSAGE
+            assert mailer.sent == []
+
+            # Even with a valid signed reset token, confirm is rejected (403).
+            rec = await user_store.get_user_by_email("bob@example.com")
+            assert rec is not None and rec.email_verified is False
+            reset_tok = issue_email_token(
+                _TOKEN_SECRET, rec.email, TOKEN_PURPOSE_RESET, rec.password_hash
+            )
+            confirm = await client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": reset_tok, "new_password": "NewPassword123!"},
+            )
+            assert confirm.status_code == 403
+            assert "Email verification is required" in confirm.json()["message"]
+
+            # Logged-in unverified user cannot change password.
+            login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "bob@example.com", "password": "Password123!"},
+            )
+            assert login.status_code == 200
+            sess = login.json()["access_token"]
+            chg = await client.post(
+                "/api/v1/users/me/password",
+                headers={"Authorization": f"Bearer {sess}"},
+                json={"current_password": "Password123!", "new_password": "NewPassword123!"},
+            )
+            assert chg.status_code == 403
+            assert "Email verification is required" in chg.json()["message"]
+
+            # Duplicate registration for unverified user sends verification link, not reset.
+            await _register(client, "bob@example.com")
+            assert len(mailer.sent) == 1
+            assert "/api/v1/auth/verify-email?token=" in mailer.sent[0][2]
+
+            # Verifying email unlocks password change.
+            verified = await client.get(f"/api/v1/auth/verify-email?token={verify_token}")
+            assert verified.status_code == 200
+            chg_ok = await client.post(
+                "/api/v1/users/me/password",
+                headers={"Authorization": f"Bearer {sess}"},
+                json={"current_password": "Password123!", "new_password": "NewPassword123!"},
+            )
+            assert chg_ok.status_code == 200

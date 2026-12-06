@@ -199,8 +199,8 @@ class SqliteUserStore:
                     """
                     INSERT INTO users (
                         user_id, email, display_name, password_hash,
-                        roles_json, status, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        roles_json, status, email_verified, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user.user_id,
@@ -209,6 +209,7 @@ class SqliteUserStore:
                         user.password_hash,
                         roles_json,
                         user.status,
+                        1 if user.email_verified else 0,
                         user.created_at,
                         user.updated_at,
                     ),
@@ -306,6 +307,7 @@ class SqliteUserStore:
                 u.password_hash AS u_password_hash,
                 u.roles_json AS u_roles_json,
                 u.status AS u_status,
+                u.email_verified AS u_email_verified,
                 u.created_at AS u_created_at,
                 u.updated_at AS u_updated_at
             FROM user_tokens t
@@ -433,8 +435,8 @@ class D1UserStore:
                 """
                 INSERT INTO users (
                     user_id, email, display_name, password_hash,
-                    roles_json, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    roles_json, status, email_verified, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
             ).bind(
                 user.user_id,
@@ -443,6 +445,7 @@ class D1UserStore:
                 user.password_hash,
                 roles_json,
                 user.status,
+                1 if user.email_verified else 0,
                 user.created_at,
                 user.updated_at,
             ).run()
@@ -537,6 +540,7 @@ class D1UserStore:
                     u.password_hash AS u_password_hash,
                     u.roles_json AS u_roles_json,
                     u.status AS u_status,
+                    u.email_verified AS u_email_verified,
                     u.created_at AS u_created_at,
                     u.updated_at AS u_updated_at
                 FROM user_tokens t

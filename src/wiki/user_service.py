@@ -186,8 +186,12 @@ async def _send_already_registered_email(
             user.email,
         )
         return
-    token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_RESET, user.password_hash)
-    subject, body = _already_registered_email_body(base_url, token)
+    if not user.email_verified:
+        token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_VERIFY)
+        subject, body = _verification_email_body(base_url, token)
+    else:
+        token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_RESET, user.password_hash)
+        subject, body = _already_registered_email_body(base_url, token)
     await _send_mail_best_effort(mailer, user.email, subject, body)
 
 
@@ -293,7 +297,7 @@ async def request_password_reset(
         return OperationResult(False, "validation_failed", 422, str(exc), {})
 
     user = await user_store.get_user_by_email(clean_email)
-    if user is not None:
+    if user is not None and user.email_verified:
         if mailer is not None and base_url and token_secret:
             token = issue_email_token(token_secret, user.email, TOKEN_PURPOSE_RESET, user.password_hash)
             subject, body = _password_reset_email_body(base_url, token)
@@ -333,6 +337,14 @@ async def confirm_password_reset(
         return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
     if user.status != "active":
         return OperationResult(False, "forbidden", 403, "User account is disabled.", {})
+    if not user.email_verified:
+        return OperationResult(
+            False,
+            "forbidden",
+            403,
+            "Email verification is required before resetting your password.",
+            {},
+        )
     if payload.get("pwd") != password_hash_marker(user.password_hash):
         return OperationResult(False, "unauthenticated", 401, "This link is invalid.", {})
     try:
@@ -523,6 +535,14 @@ async def set_my_password(
     if user is None:
         return OperationResult(
             False, "not_found", 404, "No unified user profile associated with this token.", {}
+        )
+    if not user.email_verified:
+        return OperationResult(
+            False,
+            "forbidden",
+            403,
+            "Email verification is required before changing your password.",
+            {},
         )
     if user.password_hash is not None and not await verify_password_async(
         current_password or "", user.password_hash

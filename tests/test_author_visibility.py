@@ -117,6 +117,15 @@ async def _register_and_token(client: httpx.AsyncClient, email: str) -> tuple[st
     return user_id, tok.json()["token"]
 
 
+async def _register_verified_and_token(
+    client: httpx.AsyncClient, user_store: Any, email: str
+) -> tuple[str, str]:
+    """Register a local user, mark their email verified, and mint a personal MCP token."""
+    user_id, token = await _register_and_token(client, email)
+    await user_store.mark_email_verified(user_id)
+    return user_id, token
+
+
 def _page_for(actor_id: str, page_id: str, revision: int = 1) -> dict[str, Any]:
     """Build a valid v1 page owned by actor_id at the given revision."""
     page = make_valid_pdf_install_page()
@@ -164,13 +173,19 @@ def _tool_error_text(result: dict[str, Any]) -> str:
 @pytest.mark.asyncio
 async def test_ordinary_user_creates_restricted_page_and_keeps_access() -> None:
     """An ordinary user may create and restrict their own page; others cannot read it."""
-    app, _storage, _user_store = _make_app_with_reviewer()
+    app, _storage, user_store = _make_app_with_reviewer()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            _admin_id, admin_tok = await _register_and_token(client, "admin@example.com")
-            alice_id, alice_tok = await _register_and_token(client, "alice@example.com")
-            _bob_id, bob_tok = await _register_and_token(client, "bob@example.com")
+            _admin_id, admin_tok = await _register_verified_and_token(
+                client, user_store, "admin@example.com"
+            )
+            alice_id, alice_tok = await _register_verified_and_token(
+                client, user_store, "alice@example.com"
+            )
+            _bob_id, bob_tok = await _register_verified_and_token(
+                client, user_store, "bob@example.com"
+            )
 
             saved = await _submit(
                 client,
@@ -195,13 +210,19 @@ async def test_ordinary_user_creates_restricted_page_and_keeps_access() -> None:
 @pytest.mark.asyncio
 async def test_non_owner_cannot_modify_or_restrict_others_page() -> None:
     """Only the creator (or admin) may edit a page or change its visibility."""
-    app, _storage, _user_store = _make_app_with_reviewer()
+    app, _storage, user_store = _make_app_with_reviewer()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            _admin_id, _admin_tok = await _register_and_token(client, "admin@example.com")
-            alice_id, alice_tok = await _register_and_token(client, "alice@example.com")
-            bob_id, bob_tok = await _register_and_token(client, "bob@example.com")
+            _admin_id, _admin_tok = await _register_verified_and_token(
+                client, user_store, "admin@example.com"
+            )
+            alice_id, alice_tok = await _register_verified_and_token(
+                client, user_store, "alice@example.com"
+            )
+            bob_id, bob_tok = await _register_verified_and_token(
+                client, user_store, "bob@example.com"
+            )
 
             saved = await _submit(client, _page_for(alice_id, "page-alice-note"), alice_tok)
             assert saved["ok"] is True, saved
@@ -243,14 +264,22 @@ async def test_non_owner_cannot_modify_or_restrict_others_page() -> None:
 @pytest.mark.asyncio
 async def test_owner_sets_readers_and_clears_them() -> None:
     """The owner names readers by email; an empty list clears access again."""
-    app, _storage, _user_store = _make_app_with_reviewer()
+    app, _storage, user_store = _make_app_with_reviewer()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            _admin_id, _admin_tok = await _register_and_token(client, "admin@example.com")
-            alice_id, alice_tok = await _register_and_token(client, "alice@example.com")
-            _bob_id, bob_tok = await _register_and_token(client, "bob@example.com")
-            _carol_id, carol_tok = await _register_and_token(client, "carol@example.com")
+            _admin_id, _admin_tok = await _register_verified_and_token(
+                client, user_store, "admin@example.com"
+            )
+            alice_id, alice_tok = await _register_verified_and_token(
+                client, user_store, "alice@example.com"
+            )
+            _bob_id, bob_tok = await _register_verified_and_token(
+                client, user_store, "bob@example.com"
+            )
+            _carol_id, carol_tok = await _register_verified_and_token(
+                client, user_store, "carol@example.com"
+            )
 
             saved = await _submit(
                 client,
@@ -308,13 +337,19 @@ async def test_owner_sets_readers_and_clears_them() -> None:
 @pytest.mark.asyncio
 async def test_admin_transfers_ownership() -> None:
     """Admin transfers a page to another user; edit rights move with it."""
-    app, _storage, _user_store = _make_app_with_reviewer()
+    app, _storage, user_store = _make_app_with_reviewer()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            _admin_id, admin_tok = await _register_and_token(client, "admin@example.com")
-            alice_id, alice_tok = await _register_and_token(client, "alice@example.com")
-            bob_id, bob_tok = await _register_and_token(client, "bob@example.com")
+            _admin_id, admin_tok = await _register_verified_and_token(
+                client, user_store, "admin@example.com"
+            )
+            alice_id, alice_tok = await _register_verified_and_token(
+                client, user_store, "alice@example.com"
+            )
+            bob_id, bob_tok = await _register_verified_and_token(
+                client, user_store, "bob@example.com"
+            )
 
             saved = await _submit(client, _page_for(alice_id, "page-alice-note"), alice_tok)
             assert saved["ok"] is True, saved
@@ -454,3 +489,53 @@ async def test_registration_toggle_blocks_local_register_and_oidc_provisioning()
     assert known is not None
     assert known.actor_id == known_rec.user_id
     assert "user" in known.roles
+
+
+@pytest.mark.asyncio
+async def test_unverified_user_cannot_write_via_mcp_until_verified() -> None:
+    """Unverified local users cannot submit pages or mutate visibility via MCP."""
+    app, _storage, user_store = _make_app_with_reviewer()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            uid, tok = await _register_and_token(client, "unverified@example.com")
+
+            who_before = _parse_mcp_json(await _call_mcp_tool(client, "whoami", {}, token=tok))
+            assert who_before["email_verified"] is False
+            assert "verify your email address (unverified@example.com)" in who_before["verification_notice"]
+
+            blocked_submit = await _submit(client, _page_for(uid, "page-unverified"), tok)
+            assert blocked_submit["ok"] is False
+            assert blocked_submit["status"] == "forbidden"
+            assert "Email verification is required" in blocked_submit["message"]
+            assert "verify your email address (unverified@example.com)" in blocked_submit["message"]
+
+            blocked_readers = await _call_mcp_tool(
+                client,
+                "set_page_readers",
+                {"page_id": "page-unverified", "reader_emails": []},
+                token=tok,
+            )
+            readers_err = _tool_error_text(blocked_readers)
+            assert "Email verification is required" in readers_err
+            assert "verify your email address (unverified@example.com)" in readers_err
+
+            await user_store.mark_email_verified(uid)
+
+            who_after = _parse_mcp_json(await _call_mcp_tool(client, "whoami", {}, token=tok))
+            assert who_after["email_verified"] is True
+            assert who_after["verification_notice"] is None
+
+            saved = await _submit(client, _page_for(uid, "page-unverified"), tok)
+            assert saved["ok"] is True, saved
+            assert saved["status"] == "saved"
+
+            cleared = _parse_mcp_json(
+                await _call_mcp_tool(
+                    client,
+                    "set_page_readers",
+                    {"page_id": "page-unverified", "reader_emails": []},
+                    token=tok,
+                )
+            )
+            assert cleared["status"] == "cleared"

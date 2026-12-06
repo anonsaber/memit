@@ -371,6 +371,7 @@ async def test_password_change_revokes_sessions_and_last_used_is_throttled() -> 
             assert (await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {mcp_tok}"})).status_code == 200
             u_rec = await user_store.get_user_by_email("u@example.com")
             assert u_rec is not None
+            await user_store.mark_email_verified(u_rec.user_id)
             first_used = (await user_store.list_tokens_for_user(u_rec.user_id, False))[0].last_used_at
             assert first_used is not None
 

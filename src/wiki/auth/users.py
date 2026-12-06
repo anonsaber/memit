@@ -209,6 +209,27 @@ def is_admin_principal(principal: Principal) -> bool:
     return principal.authenticated and "admin" in principal.roles
 
 
+def is_email_verified_principal(principal: Principal) -> bool:
+    """Return True unless the principal explicitly carries email_verified=False.
+
+    Static Bearer tokens and legacy synthetic principals omit email_verified in
+    claims and continue to be treated as verified; database-backed user
+    principals carry the exact boolean from users.email_verified.
+    """
+    return principal.claims.get("email_verified") is not False
+
+
+def unverified_email_message(principal: Principal, action: str) -> str:
+    """Return an actionable message prompting the user to verify their email."""
+    raw_email = principal.claims.get("email")
+    target = f" ({raw_email})" if isinstance(raw_email, str) and raw_email else ""
+    return (
+        f"Email verification is required before {action}. "
+        f"Please verify your email address{target} by opening the verification link sent to your inbox "
+        "(or request a new verification email via /api/v1/auth/register)."
+    )
+
+
 def principal_from_user(
     user: UserRecord,
     provider: str,
@@ -220,6 +241,7 @@ def principal_from_user(
         "email": user.email,
         "display_name": user.display_name,
         "is_admin": "admin" in user.roles,
+        "email_verified": user.email_verified,
     }
     return Principal(
         actor_id=user.user_id,

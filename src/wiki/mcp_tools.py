@@ -21,6 +21,7 @@ from mcp.server.mcpserver.tools.base import Tool
 from wiki.auth import (
     Action,
     PageAccessContext,
+    Principal,
     build_author_access_rule,
     build_page_readers_rule,
     deserialize_rule,
@@ -29,9 +30,11 @@ from wiki.auth import (
     find_page_owner_actor_ids,
     get_current_security_state,
     is_admin_principal,
+    is_email_verified_principal,
     normalize_email,
     page_readers_rule_id,
     serialize_rule,
+    unverified_email_message,
 )
 from wiki.blobs import BlobStore
 from wiki.contract import (
@@ -165,16 +168,25 @@ def get_wiki_contract_handler() -> dict[str, Any]:
 def whoami_handler() -> dict[str, Any]:
     """Return the caller's authenticated identity, admin status, and trusted source IP."""
     sec = get_current_security_state()
+    verified = is_email_verified_principal(sec.principal)
     return {
         "actor_id": sec.principal.actor_id,
         "authenticated": sec.principal.authenticated,
         "roles": sorted(sec.principal.roles),
         "is_admin": is_admin_principal(sec.principal),
         "email": sec.principal.claims.get("email"),
+        "email_verified": verified,
+        "verification_notice": None if verified else unverified_email_message(sec.principal, "writing"),
         "display_name": sec.principal.claims.get("display_name"),
         "provider": sec.principal.provider,
         "source_ip": sec.source_ip,
     }
+
+
+def _require_verified_email(principal: Principal) -> None:
+    """Reject authenticated but unverified callers before any write or policy mutation."""
+    if not is_email_verified_principal(principal):
+        raise ToolError(f"forbidden: {unverified_email_message(principal, 'writing')}")
 
 
 async def _require_permission_management(storage: WikiStorage) -> None:
@@ -360,6 +372,7 @@ def build_wiki_tools(
 
     async def upsert_access_rule_handler(rule: dict[str, Any]) -> dict[str, Any]:
         """Create or update an authorization rule via MCP (requires manage_permissions)."""
+        _require_verified_email(get_current_security_state().principal)
         await _require_permission_management(storage)
         try:
             parsed = deserialize_rule(rule)
@@ -371,6 +384,7 @@ def build_wiki_tools(
 
     async def delete_access_rule_handler(rule_id: str) -> dict[str, Any]:
         """Delete an authorization rule by rule_id (requires manage_permissions)."""
+        _require_verified_email(get_current_security_state().principal)
         await _require_permission_management(storage)
         deleted = await storage.delete_access_rule(rule_id)
         return {"deleted": deleted, "rule_id": rule_id}
@@ -408,6 +422,7 @@ def build_wiki_tools(
         sec = get_current_security_state()
         if not sec.principal.authenticated or not sec.principal.actor_id:
             raise ToolError("Unauthenticated callers cannot manage page readers.")
+        _require_verified_email(sec.principal)
         state = await storage.get_page_state(page_id)
         if state is None or state.deleted_at is not None:
             raise ToolError(f"Unknown page: {page_id!r}.")
@@ -437,6 +452,7 @@ def build_wiki_tools(
         named as a reader; the readers rule is left untouched.
         # [ACCEPTANCE]: 3. The identity adapter and permission system are replaceable. Read, write, modify, delete, create, lock and unlock are independently enforceable. Rules can combine page, identity, source IP or CIDR and permitted actions. Unrestricted new pages are publicly readable by default. Existing restrictions remain effective.
         """
+        _require_verified_email(get_current_security_state().principal)
         await _require_permission_management(storage)
         state = await storage.get_page_state(page_id)
         if state is None or state.deleted_at is not None:
@@ -473,6 +489,7 @@ def build_wiki_tools(
     async def claim_pending_email_handler(email_id: str) -> dict[str, Any]:
         """Idempotently claim a pending email for processing."""
         sec = get_current_security_state()
+        _require_verified_email(sec.principal)
         result = await claim_pending_email_authorized(
             storage, email_store, sec.principal, sec.source_ip, email_id
         )
@@ -489,6 +506,7 @@ def build_wiki_tools(
     ) -> dict[str, Any]:
         """Submit a formal version from a claimed pending email with idempotent retries."""
         sec = get_current_security_state()
+        _require_verified_email(sec.principal)
         result = await submit_from_pending_email(
             storage=storage,
             email_store=email_store,
@@ -517,6 +535,7 @@ def build_wiki_tools(
     async def clear_pending_email_handler(email_id: str) -> dict[str, Any]:
         """Clear a submitted pending email only after confirming cited originals remain retrievable."""
         sec = get_current_security_state()
+        _require_verified_email(sec.principal)
         result = await clear_pending_email_authorized(
             storage, email_store, blobs, sec.principal, sec.source_ip, email_id
         )
@@ -658,6 +677,7 @@ def build_wiki_tools(
     async def backfill_vector_index_handler(limit: int = 100) -> dict[str, Any]:
         """(Re-)embed active pages into the vector index (initial load, model change)."""
         sec = get_current_security_state()
+        _require_verified_email(sec.principal)
         if vector_index is None:
             return {
                 "ok": False,
@@ -675,6 +695,7 @@ def build_wiki_tools(
     ) -> dict[str, Any]:
         """Run an unattended maintenance update enforcing evidence and visibility guards."""
         sec = get_current_security_state()
+        _require_verified_email(sec.principal)
         result = await run_maintenance_update(
             storage=storage,
             reviewer=reviewer,

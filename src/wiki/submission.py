@@ -24,7 +24,9 @@ from wiki.auth import (
     evaluate_access,
     evaluate_visibility_management,
     find_page_owner_actor_ids,
+    is_email_verified_principal,
     resolve_page_policy_state,
+    unverified_email_message,
     visibility_changed_by_metadata,
 )
 from wiki.contract import (
@@ -273,6 +275,16 @@ async def submit_wiki_version(
             "Authentication is required to submit a formal Wiki version.",
             raw_page_id,
             [{"path": "$", "reason": "Caller is not authenticated."}],
+            None,
+        )
+    if not is_email_verified_principal(principal):
+        msg = unverified_email_message(principal, "writing")
+        return _reject_submission(
+            "forbidden",
+            403,
+            msg,
+            raw_page_id,
+            [{"path": "$", "reason": msg}],
             None,
         )
 
@@ -794,6 +806,10 @@ async def lock_wiki_page(
     """Lock a page against modifications (requires independent Action.LOCK)."""
     if not principal.authenticated or not principal.actor_id:
         return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    if not is_email_verified_principal(principal):
+        return OperationResult(
+            False, "forbidden", 403, unverified_email_message(principal, "writing"), {}
+        )
 
     state = await storage.get_page_state(page_id)
     if state is None or state.deleted_at is not None:
@@ -833,6 +849,10 @@ async def unlock_wiki_page(
     """Unlock a page (requires independent Action.UNLOCK)."""
     if not principal.authenticated or not principal.actor_id:
         return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    if not is_email_verified_principal(principal):
+        return OperationResult(
+            False, "forbidden", 403, unverified_email_message(principal, "writing"), {}
+        )
 
     state = await storage.get_page_state(page_id)
     if state is None or state.deleted_at is not None:
@@ -867,6 +887,10 @@ async def delete_wiki_page(
     """Soft-delete a page while retaining historical evidence (requires Action.DELETE)."""
     if not principal.authenticated or not principal.actor_id:
         return OperationResult(False, "unauthenticated", 401, "Authentication required.", {})
+    if not is_email_verified_principal(principal):
+        return OperationResult(
+            False, "forbidden", 403, unverified_email_message(principal, "writing"), {}
+        )
 
     state = await storage.get_page_state(page_id)
     if state is None or state.deleted_at is not None:
