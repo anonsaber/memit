@@ -19,7 +19,7 @@ Lang = Literal["en", "zh"]
 _STRINGS: dict[Lang, dict[str, str]] = {
     "en": {
         "title": "Memit Admin & Setup",
-        "subtitle": "Configure your Memit instance without editing wrangler.jsonc or GitHub Variables.",
+        "subtitle": "Set up this Memit instance in the browser, no config files to edit.",
         "lang_switch": "中文",
         "step1": "1. Admin Account",
         "step2": "2. LLM Reviewer",
@@ -27,7 +27,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "step4": "4. Connect AI",
         "login_title": "Admin Sign In",
         "login_desc": "This instance is already initialized. Sign in with an admin account to manage settings.",
-        "setup_desc": "Create the first administrator account. Once created, public setup locks automatically.",
+        "setup_desc": "Create the first administrator account. No email verification needed; it works right away. Once created, public setup locks automatically, so no one else can take over this instance.",
         "email": "Email",
         "display_name": "Display Name",
         "password": "Password (min 12 chars)",
@@ -67,7 +67,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "oidc_roles_claim": "OIDC Roles Claim",
         "oidc_provider": "OIDC Provider Name",
         "done_title": "Ready to Connect AI",
-        "done_desc": "Your Memit instance is configured. Generate an MCP token and paste it into your AI client.",
+        "done_desc": "Generate a personal MCP token and paste the config into your AI client.",
         "mcp_url": "MCP Endpoint",
         "skill_url": "Agent Skill Package",
         "token_name": "Token Name",
@@ -79,7 +79,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
     "zh": {
         "title": "Memit 管理与初始化向导",
-        "subtitle": "无需修改 wrangler.jsonc 或 GitHub 环境变量，直接在网页完成全套配置。",
+        "subtitle": "在浏览器里完成 memit 的初始化，不用改配置文件。",
         "lang_switch": "English",
         "step1": "1. 管理员账号",
         "step2": "2. 审核模型 (LLM)",
@@ -87,7 +87,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "step4": "4. 接入 AI",
         "login_title": "管理员登录",
         "login_desc": "当前实例已完成初始化，请使用管理员账号登录后修改配置。",
-        "setup_desc": "创建首个管理员账号。创建完成后，公开安装向导会自动锁定以防止被抢注。",
+        "setup_desc": "创建首个管理员账号。不用验证邮箱，建好就能用；创建完成后公开安装向导自动锁定，防止别人抢注。",
         "email": "邮箱",
         "display_name": "显示名称",
         "password": "密码（至少 12 位）",
@@ -127,7 +127,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "oidc_roles_claim": "OIDC Roles Claim",
         "oidc_provider": "OIDC Provider 名称",
         "done_title": "配置完成，可以接入 AI 了",
-        "done_desc": "点击下方按钮生成一个个人 MCP Token，将配置粘贴到 Claude / Cursor / Codex 即可开始使用。",
+        "done_desc": "生成一个个人 MCP Token，把配置粘贴到 Claude / Cursor / Codex 就能用。",
         "mcp_url": "MCP 接入地址",
         "skill_url": "Agent Skill 下载",
         "token_name": "Token 名称",
@@ -140,27 +140,41 @@ _STRINGS: dict[Lang, dict[str, str]] = {
 }
 
 _ADMIN_CSS = """
-:root{--bg:#f7f5f0;--card:#ffffff;--ink:#1b1d1e;--muted:#64696e;--line:#e2ddd3;--accent:#0f766e;--accent-2:#115e59;--ok:#15803d;--err:#b91c1c;--warn:#b45309;}
+:root {
+  --paper: #fafaf7; --surface: #ffffff; --line: #e7e5e0;
+  --ink: #17171a; --muted: #71717a;
+  --accent: #2f4bd7; --accent-hover: #2740b8; --accent-soft: #e9edfd;
+  --ok: #15803d; --err: #b91c1c; --warn: #b45309;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #121214; --surface: #1c1c1f; --line: #2c2c31;
+    --ink: #f4f4f2; --muted: #9a9a94;
+    --accent: #8ea2f8; --accent-hover: #a9b8fa; --accent-soft: #232946;
+    --ok: #4ade80; --err: #f87171; --warn: #fbbf24;
+  }
+}
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
-.wrap{max-width:780px;margin:32px auto;padding:0 18px 48px}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;background:var(--paper);color:var(--ink);line-height:1.6;font-size:1rem}
+.wrap{max-width:780px;margin:32px auto;padding:0 16px 48px}
 header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:20px}
-h1{margin:0;font-size:1.55rem;letter-spacing:-.02em}
-.sub{margin:4px 0 0;color:var(--muted);font-size:.92rem}
+h1{margin:0;font-size:1.5rem;line-height:1.33;letter-spacing:-.02em}
+.sub{margin:4px 0 0;color:var(--muted);font-size:.875rem;line-height:1.43}
 .top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
-.btn-ghost{background:transparent;border:1px solid var(--line);color:var(--ink);padding:6px 12px;border-radius:8px;cursor:pointer;text-decoration:none;font-size:.85rem}
+.btn-ghost{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:8px;cursor:pointer;text-decoration:none;font-size:.875rem;line-height:1.43}
 .btn-ghost:hover{border-color:var(--ink)}
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:18px}
-.step{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.84rem;color:var(--muted);cursor:pointer;text-align:center;font-weight:500}
-.step.active{border-color:var(--accent);color:var(--accent);background:#f0fdfa;font-weight:600}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.875rem;line-height:1.43;color:var(--muted);cursor:pointer;text-align:center;font-weight:500}
+.step.active{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
 .step.done{border-color:#bbf7d0;color:var(--ok)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:0 2px 10px rgba(0,0,0,.03)}
-.card h2{margin:0 0 6px;font-size:1.2rem}
-.card p.desc{margin:0 0 18px;color:var(--muted);font-size:.9rem}
-label{display:block;font-size:.85rem;font-weight:600;margin:12px 0 5px}
-input[type=text],input[type=email],input[type=password],input[type=url],input[type=number],select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:.94rem;background:#fff}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:0 2px 10px rgba(0,0,0,.03)}
+.card h2{margin:0 0 6px;font-size:1.125rem;line-height:1.56}
+.card p.desc{margin:0 0 18px;color:var(--muted);font-size:.875rem;line-height:1.43}
+label{display:block;font-size:.875rem;line-height:1.43;font-weight:600;margin:12px 0 5px}
+input[type=text],input[type=email],input[type=password],input[type=url],input[type=number],select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:1rem;line-height:1.5;background:var(--surface);color:var(--ink)}
 input:focus,select:focus{outline:none;border-color:var(--accent)}
-.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;font-size:.92rem;font-weight:500;cursor:pointer}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;font-size:1rem;line-height:1.5;font-weight:500;cursor:pointer}
 .switch{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0}
 .switch input{opacity:0;width:0;height:0}
 .slider{position:absolute;inset:0;background:#d1d5db;border-radius:999px;transition:.2s}
@@ -168,22 +182,25 @@ input:focus,select:focus{outline:none;border-color:var(--accent)}
 .switch input:checked+.slider{background:var(--accent)}
 .switch input:checked+.slider:before{transform:translateX(20px)}
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-.pill{background:#f3f4f6;border:1px solid var(--line);border-radius:999px;padding:4px 11px;font-size:.8rem;cursor:pointer}
+.pill{background:#f3f4f6;border:1px solid var(--line);border-radius:999px;padding:4px 11px;font-size:.75rem;line-height:1.33;cursor:pointer}
 .pill:hover{border-color:var(--accent);color:var(--accent)}
 .row-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;align-items:center}
-.btn{background:var(--accent);color:#fff;border:none;padding:10px 18px;border-radius:8px;font-size:.92rem;font-weight:600;cursor:pointer}
-.btn:hover{background:var(--accent-2)}
-.btn-sec{background:#fff;color:var(--ink);border:1px solid var(--line);padding:10px 16px;border-radius:8px;font-size:.9rem;cursor:pointer}
+.btn{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:1rem;line-height:1.5;font-weight:600;cursor:pointer}
+.btn:hover{background:var(--accent-hover)}
+.btn-sec{background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:8px 12px;border-radius:8px;font-size:.875rem;line-height:1.43;cursor:pointer}
 .btn-sec:hover{border-color:var(--ink)}
-.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:.78rem;margin-left:6px;background:#f3f4f6;color:var(--muted)}
+.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:.75rem;line-height:1.33;margin-left:6px;background:#f3f4f6;color:var(--muted)}
 .badge.ok{background:#dcfce7;color:var(--ok)}
 .badge.warn{background:#fef3c7;color:var(--warn)}
-.msg{margin-top:14px;padding:10px 12px;border-radius:8px;font-size:.88rem;display:none}
+.msg{margin-top:14px;padding:10px 12px;border-radius:8px;font-size:.875rem;line-height:1.43;display:none}
 .msg.ok{display:block;background:#dcfce7;color:var(--ok)}
 .msg.err{display:block;background:#fee2e2;color:var(--err)}
-pre{background:#18181b;color:#f4f4f5;padding:14px;border-radius:10px;overflow-x:auto;font-size:.82rem;line-height:1.45}
+pre{background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:14px;border-radius:10px;overflow-x:auto;font-size:.875rem;line-height:1.43}
 .hidden{display:none}
 @media(max-width:640px){.steps{grid-template-columns:repeat(2,1fr)}}
+@media (prefers-reduced-motion: reduce) {
+  .slider,.slider:before{transition:none}
+}
 """
 
 

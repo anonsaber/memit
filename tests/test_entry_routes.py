@@ -140,6 +140,60 @@ async def test_health_and_mcp_discovery() -> None:
 
 
 @pytest.mark.asyncio
+async def test_health_serves_html_page_to_browsers_and_json_to_api_clients() -> None:
+    """GET /v1/health with a browser Accept header returns a readable health page.
+
+    The page shows the same facts as the JSON diagnostics, plus one
+    plain-language line stating what the probe numbers mean, so a bare
+    probe_error_count is never mistaken for an outage. Status is text
+    plus a mark, never colour alone. API clients (Accept: application/json
+    or the default */*) keep receiving the flat JSON, unchanged.
+    """
+    app = create_asgi_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            html_resp = await client.get(
+                "/v1/health",
+                headers={"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+            )
+            assert html_resp.status_code == 200
+            assert "text/html" in html_resp.headers["content-type"]
+            assert html_resp.headers["x-memit-api-version"] == API_VERSION
+            body = html_resp.text
+            assert "Healthy" in body
+            assert "Self-check passed" in body
+            assert "Contract self-check" in body
+            assert "pass" in body
+            assert "Probe errors" in body
+            assert "Expected probe errors" in body
+            assert str(FIELD_COUNT) in body
+            assert "Back to Home" in body
+
+            zh_resp = await client.get(
+                "/v1/health",
+                headers={
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "zh-CN,zh;q=0.9",
+                },
+            )
+            assert zh_resp.status_code == 200
+            assert "text/html" in zh_resp.headers["content-type"]
+            zh_body = zh_resp.text
+            assert "正常" in zh_body
+            assert "自检通过" in zh_body
+            assert "合约自检" in zh_body
+            assert "探针错误数" in zh_body
+            assert "返回首页" in zh_body
+
+            json_resp = await client.get("/v1/health", headers={"Accept": "application/json"})
+            assert json_resp.status_code == 200
+            assert "application/json" in json_resp.headers["content-type"]
+            assert json_resp.json()["probe_error_count"] == 0
+            assert json_resp.json()["contract_self_check"] == "pass"
+
+
+@pytest.mark.asyncio
 async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() -> None:
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 

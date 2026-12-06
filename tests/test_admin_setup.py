@@ -161,10 +161,16 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         page_en = await client.get("/admin?lang=en")
         assert page_en.status_code == 200
         assert "Memit Admin" in page_en.text
+        # First-user guidance: no email verification needed, and the lock
+        # warning states why (so nobody else can take over the instance).
+        assert "No email verification needed" in page_en.text
+        assert "take over this instance" in page_en.text
 
         page_zh = await client.get("/admin", headers={"Accept-Language": "zh-CN,zh;q=0.9"})
         assert page_zh.status_code == 200
         assert "Memit 管理与初始化向导" in page_zh.text
+        assert "不用验证邮箱" in page_zh.text
+        assert "防止别人抢注" in page_zh.text
 
         boot = await client.get("/api/v1/admin/bootstrap-status")
         assert boot.status_code == 200

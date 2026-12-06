@@ -50,6 +50,7 @@ from wiki.email_ingest import (
     ingest_raw_email,
     is_sender_allowed,
 )
+from wiki.health_page import build_health_html
 from wiki.internal_api import build_internal_api_routes
 from wiki.jmap_mail import (
     JmapMailSender,
@@ -444,27 +445,57 @@ def build_asgi_app(
         )
 
     @mcp_server.custom_route(f"/{API_VERSION}/health", methods=["GET"])
-    async def health_handler(request: Request) -> JSONResponse:
-        """Report versioned runtime diagnostics and declarative flat v1 contract readiness."""
+    async def health_handler(request: Request) -> Response:
+        """Report versioned runtime diagnostics and declarative flat v1 contract readiness.
+
+        Browsers (Accept: text/html) get a human-readable health page; API
+        clients keep receiving the flat JSON diagnostics, unchanged.
+        """
         started = time.perf_counter()
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        return JSONResponse(
-            {
-                "status": "ok",
-                "service": BUILD_INFO["service"],
-                "api_version": API_VERSION,
-                "schema_version": SCHEMA_VERSION,
-                "commit_short": BUILD_INFO["commit_short"],
-                "runtime": "cloudflare-python-worker",
-                "field_count": FIELD_COUNT,
-                "probe_error_count": _PROBE_ERROR_COUNT - _PROBE_EXPECTED_ERROR_COUNT,
-                "probe_expected_error_count": _PROBE_EXPECTED_ERROR_COUNT,
-                "contract_self_check": "pass"
-                if _PROBE_ERROR_COUNT == _PROBE_EXPECTED_ERROR_COUNT
-                else "fail",
-                "probe_ms": round(elapsed_ms, 3),
-            }
+        probe_error_count = _PROBE_ERROR_COUNT - _PROBE_EXPECTED_ERROR_COUNT
+        contract_self_check = (
+            "pass"
+            if _PROBE_ERROR_COUNT == _PROBE_EXPECTED_ERROR_COUNT
+            else "fail"
         )
+        probe_ms = round(elapsed_ms, 3)
+        payload = {
+            "status": "ok",
+            "service": BUILD_INFO["service"],
+            "api_version": API_VERSION,
+            "schema_version": SCHEMA_VERSION,
+            "commit_short": BUILD_INFO["commit_short"],
+            "runtime": "cloudflare-python-worker",
+            "field_count": FIELD_COUNT,
+            "probe_error_count": probe_error_count,
+            "probe_expected_error_count": _PROBE_EXPECTED_ERROR_COUNT,
+            "contract_self_check": contract_self_check,
+            "probe_ms": probe_ms,
+        }
+        accept = request.headers.get("accept", "")
+        if "text/html" in accept.lower():
+            lang = server_lang_from_accept_language(
+                request.headers.get("accept-language", "")
+            )
+            return HTMLResponse(
+                build_health_html(
+                    status="ok",
+                    service=BUILD_INFO["service"],
+                    api_version=API_VERSION,
+                    schema_version=SCHEMA_VERSION,
+                    commit_short=BUILD_INFO["commit_short"],
+                    runtime="cloudflare-python-worker",
+                    field_count=FIELD_COUNT,
+                    probe_error_count=probe_error_count,
+                    probe_expected_error_count=_PROBE_EXPECTED_ERROR_COUNT,
+                    contract_self_check=contract_self_check,
+                    probe_ms=probe_ms,
+                    lang=lang,  # type: ignore[arg-type]
+                ),
+                headers=_LANDING_HTML_HEADERS,
+            )
+        return JSONResponse(payload)
 
     @mcp_server.custom_route("/admin", methods=["GET"])
     async def admin_page_handler(request: Request) -> Response:
