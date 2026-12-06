@@ -35,6 +35,18 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Paste something in and memit keeps it. Three months later, it's still there.">
+<link rel="canonical" href="https://memit.motofans.club/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Memit">
+<meta property="og:title" content="Memit">
+<meta property="og:description" content="Evidence-backed, AI-native structured wiki built for AI agents first — and auditable by humans.">
+<meta property="og:url" content="https://memit.motofans.club/">
+<meta property="og:image" content="https://memit.motofans.club/og-image.webp">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Memit">
+<meta name="twitter:description" content="Evidence-backed, AI-native structured wiki built for AI agents first — and auditable by humans.">
+<meta name="twitter:image" content="https://memit.motofans.club/og-image.webp">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Memit","url":"https://memit.motofans.club/","applicationCategory":"DeveloperApplication","operatingSystem":"Cloudflare Workers","license":"https://opensource.org/licenses/MIT","description":"Evidence-backed, AI-native structured wiki built for AI agents first and auditable by humans."}</script>
 <title>Memit</title>
 <style>
 :root {

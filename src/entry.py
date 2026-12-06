@@ -60,6 +60,14 @@ from wiki.review import (
     OpenAiContentReviewer,
     WorkersFetchJsonPoster,
 )
+from wiki.seo_geo import (
+    build_llms_full_txt,
+    build_llms_txt,
+    build_robots_txt,
+    build_sitemap_xml,
+    get_og_image_bytes,
+    resolve_public_origin,
+)
 from wiki.skill_zip import build_skill_zip_bytes
 from wiki.storage import (
     D1EmailAssetStore,
@@ -449,6 +457,53 @@ def build_asgi_app(
                 "Content-Disposition": 'attachment; filename="skill.zip"',
                 "Cache-Control": "public, max-age=300",
             },
+        )
+
+    seo_origin = resolve_public_origin(public_base_url)
+
+    @mcp_server.custom_route("/llms.txt", methods=["GET"])
+    async def llms_txt_handler(request: Request) -> Response:
+        """Serve the llms.txt AI-discovery summary."""
+        return Response(
+            content=build_llms_txt(seo_origin),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @mcp_server.custom_route("/llms-full.txt", methods=["GET"])
+    async def llms_full_txt_handler(request: Request) -> Response:
+        """Serve the expanded llms-full.txt AI-discovery reference."""
+        return Response(
+            content=build_llms_full_txt(seo_origin, FIELD_COUNT, API_VERSION, SCHEMA_VERSION),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @mcp_server.custom_route("/robots.txt", methods=["GET"])
+    async def robots_txt_handler(request: Request) -> Response:
+        """Serve robots.txt pointing crawlers to landing/llms docs and away from API/MCP."""
+        return Response(
+            content=build_robots_txt(seo_origin),
+            media_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @mcp_server.custom_route("/sitemap.xml", methods=["GET"])
+    async def sitemap_xml_handler(request: Request) -> Response:
+        """Serve sitemap.xml for indexable public endpoints."""
+        return Response(
+            content=build_sitemap_xml(seo_origin),
+            media_type="application/xml; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @mcp_server.custom_route("/og-image.webp", methods=["GET"])
+    async def og_image_handler(request: Request) -> Response:
+        """Serve the embedded editorial WebP illustration for Open Graph previews."""
+        return Response(
+            content=get_og_image_bytes(),
+            media_type="image/webp",
+            headers={"Cache-Control": "public, max-age=86400"},
         )
 
     app = mcp_server.streamable_http_app(

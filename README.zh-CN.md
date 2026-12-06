@@ -28,9 +28,9 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 
 最快上手方式是先安装 **Agent Skill**，再直接连接线上只读 MCP 查阅两篇公开文档（只读无需 Token）：
 
-1. **安装 Agent Skill**：下载 `https://memit.motofans.workers.dev/download/skill.zip`（或让 AI 客户端读取 [skill/SKILL.md](skill/SKILL.md)），Claude、Cursor、Codex 等客户端即可开箱掌握检索、引用出处与提交规范。
+1. **安装 Agent Skill**：下载 `https://memit.motofans.club/download/skill.zip`（或让 AI 客户端读取 [skill/SKILL.md](skill/SKILL.md)），Claude、Cursor、Codex 等客户端即可开箱掌握检索、引用出处与提交规范。
 2. **连接并阅读线上只读 Wiki（无需登录）**：
-   - MCP 地址：`https://memit.motofans.workers.dev/mcp`（Streamable HTTP）
+   - MCP 地址：`https://memit.motofans.club/mcp`（Streamable HTTP）
    - 让你的 AI 客户端调用 `read_wiki_page`（或 `search_wiki`）查阅以下两篇入门页面：
      - `memit-how-to-use` — 如何使用 Memit（MCP、HTTP API 与邮件入口指南）
      - `memit-development-philosophy` — Memit 开发理念与第一性原理（连横合纵架构说明）

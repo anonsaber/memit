@@ -245,6 +245,34 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'class="side-art"' in body
             assert "data:image/webp;base64," in body
             assert ".side-art { display: none; }" in body
+            assert 'rel="canonical" href="https://memit.motofans.club/"' in body
+            assert 'property="og:image" content="https://memit.motofans.club/og-image.webp"' in body
+            assert '"@type":"SoftwareApplication"' in body
+
+            llms = await client.get("/llms.txt")
+            assert llms.status_code == 200
+            assert "https://memit.motofans.club/mcp" in llms.text
+            assert "Notion" in llms.text and "Mem0" in llms.text
+
+            llms_full = await client.get("/llms-full.txt")
+            assert llms_full.status_code == 200
+            assert "36" in llms_full.text
+
+            robots = await client.get("/robots.txt")
+            assert robots.status_code == 200
+            assert "Disallow: /api/" in robots.text
+            assert "Disallow: /mcp" in robots.text
+            assert "Sitemap: https://memit.motofans.club/sitemap.xml" in robots.text
+
+            sitemap = await client.get("/sitemap.xml")
+            assert sitemap.status_code == 200
+            assert "<loc>https://memit.motofans.club/</loc>" in sitemap.text
+            assert "<loc>https://memit.motofans.club/llms.txt</loc>" in sitemap.text
+
+            og_img = await client.get("/og-image.webp")
+            assert og_img.status_code == 200
+            assert og_img.headers["content-type"] == "image/webp"
+            assert og_img.content.startswith(b"RIFF")
             assert 'href="/mcp"' not in body
             assert 'id="copyMcpBtn"' not in body
             assert 'data-i18n="foot_mcp"' not in body
