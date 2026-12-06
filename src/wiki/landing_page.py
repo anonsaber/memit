@@ -25,6 +25,9 @@ English.
 
 from __future__ import annotations
 
+import html
+import json
+import re
 from collections.abc import Mapping
 
 from wiki.landing_art import LANDING_ART_DATA_URI
@@ -46,7 +49,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <meta name="twitter:title" content="Memit">
 <meta name="twitter:description" content="Evidence-backed, AI-native structured wiki built for AI agents first — and auditable by humans.">
 <meta name="twitter:image" content="https://memit.motofans.club/og-image.webp">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Memit","url":"https://memit.motofans.club/","applicationCategory":"DeveloperApplication","operatingSystem":"Cloudflare Workers","license":"https://opensource.org/licenses/MIT","description":"Evidence-backed, AI-native structured wiki built for AI agents first and auditable by humans."}</script>
+<script type="application/ld+json">__JSON_LD__</script>
 <title>Memit</title>
 <style>
 :root {
@@ -454,10 +457,108 @@ footer.foot a:hover { color: var(--color-accent); }
 """
 
 
-def build_landing_html(build_info: Mapping[str, str], field_count: int) -> str:
+# Server-side mirror of the client-side I18N `zh` dictionary in the template
+# below. It renders the initial HTML in Chinese for crawlers that do not run
+# JavaScript; the client-side language toggle keeps working. A regression
+# test compares every value here against the JavaScript dictionary, so the
+# two copies cannot drift silently.
+_LANDING_ZH: dict[str, str] = {
+    "hero_headline": "每次翻旧笔记，都找不到要找的那篇",
+    "hero_sub": "东西粘进来，memit 记好。三个月后还找得到。",
+    "cta_connect": "把 memit 接进你的 AI",
+    "positioning": "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的，不管从哪儿想起，都能找到。",
+    "prob_h2": "翻出来了，也想不起来为什么",
+    "prob_scene": "复制了一段有用的东西，贴进笔记里。三个月后翻出来，想不起来它是什么、为什么留它。",
+    "prob_turn": "这就是 memit 要解决的事。",
+    "ben_h2": "为什么用 memit",
+    "b1_title": "按问题搜",
+    "b1_body": "标题想不起来也没关系，按当时遇到的问题搜就行。",
+    "b2_title": "为什么留它，写在上面",
+    "b2_body": "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
+    "closing_line": "不用学什么，粘进来就行。",
+    "foot_skill": "技能包",
+    "foot_health": "健康检查",
+    "modal_title": "把 memit 接进你的 AI",
+    "modal_body": "把下面这段话复制给你的 AI，它就知道怎么连上这个 memit。",
+    "modal_copy": "复制",
+    "modal_download": "下载 skill.zip",
+    "modal_close": "关闭",
+    "toggle_label": "EN",
+}
+
+_JSON_LD_EN_DESCRIPTION = (
+    "Evidence-backed, AI-native structured wiki built for AI agents first "
+    "and auditable by humans."
+)
+
+
+def _json_ld(lang: str) -> str:
+    """Render the JSON-LD SoftwareApplication block for the requested language."""
+    description = _LANDING_ZH["positioning"] if lang == "zh" else _JSON_LD_EN_DESCRIPTION
+    payload = {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Memit",
+        "url": "https://memit.motofans.club/",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Cloudflare Workers",
+        "license": "https://opensource.org/licenses/MIT",
+        "description": description,
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def server_lang_from_accept_language(accept_language: str) -> str:
+    """Return "zh" when the request's primary language is Chinese, else "en".
+
+    Only the first language tag is considered; the client-side detector
+    (stored preference, browser language, timezone) still decides the
+    language for real browsers.
+    """
+    first = accept_language.split(",")[0].strip().lower()
+    return "zh" if first.startswith("zh") else "en"
+
+
+_I18N_TEXT_RE = re.compile(r'(<[^>]*data-i18n="([^"]+)"[^>]*>)([^<]*)(<)')
+_TOGGLE_RE = re.compile(r'(<button[^>]*id="langToggle"[^>]*>)([^<]*)(</button>)')
+
+
+def _apply_server_lang(rendered: str, lang: str) -> str:
+    """Set the landing page's initial HTML language for crawlers.
+
+    Only the Chinese render changes anything: it swaps the document
+    language, the `data-i18n` element texts, and the language toggle label
+    for the Chinese strings. English is the template's own language, so it
+    passes through unchanged.
+    """
+    if lang != "zh":
+        return rendered
+    out = rendered.replace('<html lang="en">', '<html lang="zh-CN">', 1)
+
+    def _replace_i18n(match: re.Match[str]) -> str:
+        text = _LANDING_ZH.get(match.group(2))
+        if text is None:
+            return match.group(0)
+        return match.group(1) + html.escape(text) + match.group(4)
+
+    out = _I18N_TEXT_RE.sub(_replace_i18n, out)
+    out = _TOGGLE_RE.sub(
+        lambda m: m.group(1) + html.escape(_LANDING_ZH["toggle_label"]) + m.group(3),
+        out,
+        count=1,
+    )
+    return out
+
+
+def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: str) -> str:
     """Render the landing page.
 
     `build_info` and `field_count` are accepted for call-site compatibility;
     the promo page renders neither build metadata nor the field count.
+    `lang` is "en" or "zh": it sets the initial HTML language (and the
+    JSON-LD description) for crawlers; the client-side language toggle
+    keeps working.
     """
-    return _LANDING_TEMPLATE.replace("__LANDING_ART__", LANDING_ART_DATA_URI)
+    rendered = _LANDING_TEMPLATE.replace("__LANDING_ART__", LANDING_ART_DATA_URI)
+    rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)
+    return _apply_server_lang(rendered, lang)

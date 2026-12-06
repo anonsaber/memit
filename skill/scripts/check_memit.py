@@ -64,7 +64,9 @@ def main(argv: list[str]) -> int:
             health = json.loads(body.decode("utf-8"))
             print(
                 f"[OK] GET /v1/health -> status={health.get('status')} "
+                f"self_check={health.get('contract_self_check')} "
                 f"probe_errors={health.get('probe_error_count')} "
+                f"(expected {health.get('probe_expected_error_count')}) "
                 f"probe_ms={health.get('probe_ms')}"
             )
         except json.JSONDecodeError:

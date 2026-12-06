@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import types
 from typing import Any
@@ -39,6 +40,7 @@ _install_workers_stub()
 from entry import create_asgi_app, create_worker_asgi_app  # noqa: E402
 from wiki.build_info import BUILD_INFO  # noqa: E402
 from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION  # noqa: E402
+from wiki.landing_page import _LANDING_ZH  # noqa: E402
 
 
 @pytest.mark.asyncio
@@ -89,6 +91,9 @@ async def test_health_and_mcp_discovery() -> None:
             assert health.json()["api_version"] == API_VERSION
             assert health.json()["schema_version"] == SCHEMA_VERSION
             assert health.json()["field_count"] == FIELD_COUNT
+            assert health.json()["probe_error_count"] == 0
+            assert health.json()["probe_expected_error_count"] == FIELD_COUNT
+            assert health.json()["contract_self_check"] == "pass"
 
             init_resp = await client.post(
                 "/mcp",
@@ -263,6 +268,9 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "Disallow: /api/" in robots.text
             assert "Disallow: /mcp" in robots.text
             assert "Sitemap: https://memit.motofans.club/sitemap.xml" in robots.text
+            assert "search: yes" in robots.text
+            assert "ai-input: yes" in robots.text
+            assert "ai-train:" not in robots.text
 
             sitemap = await client.get("/sitemap.xml")
             assert sitemap.status_code == 200
@@ -285,6 +293,94 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert json_resp.status_code == 200
             assert json_resp.json()["service"] == "memit"
             assert json_resp.json()["field_count"] == FIELD_COUNT
+
+
+def _js_zh_block(body: str) -> str:
+    """Return the client-side I18N `zh` block from the landing page script."""
+    start = body.index("zh: {")
+    open_brace = body.index("{", start)
+    depth = 0
+    for pos in range(open_brace, len(body)):
+        char = body[pos]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return body[open_brace : pos + 1]
+    raise AssertionError("unbalanced zh block")
+
+
+def _js_zh_value(zh_block: str, key: str) -> str:
+    """Return the client-side I18N `zh` value for `key`."""
+    match = re.search(rf'{re.escape(key)}: "([^"]*)"', zh_block)
+    assert match is not None, key
+    return match.group(1)
+
+
+@pytest.mark.asyncio
+async def test_root_serves_chinese_landing_html_for_chinese_accept_language() -> None:
+    """GET / with a Chinese Accept-Language returns Chinese initial HTML.
+
+    The page is bilingual with client-side switching, so the server only
+    sets the initial HTML: <html lang="zh-CN">, the Chinese strings in the
+    data-i18n elements, the toggle showing EN, and a Chinese JSON-LD
+    description. Crawlers that do not run JavaScript see the Chinese copy;
+    English requests keep the English initial HTML. The server-side Chinese
+    strings must match the client-side I18N dictionary, or the two copies
+    would drift.
+    """
+    app = create_asgi_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            zh_resp = await client.get(
+                "/",
+                headers={
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                },
+            )
+            assert zh_resp.status_code == 200
+            zh_body = zh_resp.text
+            assert '<html lang="zh-CN">' in zh_body
+            assert 'data-i18n="hero_headline">每次翻旧笔记，都找不到要找的那篇<' in zh_body
+            assert 'data-i18n="hero_headline">Every time I dig' not in zh_body
+            assert 'data-i18n="cta_connect">把 memit 接进你的 AI<' in zh_body
+            assert ">EN</button>" in zh_body
+            zh_ld_match = re.search(
+                r'<script type="application/ld\+json">(.*?)</script>', zh_body, re.DOTALL
+            )
+            assert zh_ld_match is not None
+            zh_ld = json.loads(zh_ld_match.group(1))
+            assert zh_ld["@type"] == "SoftwareApplication"
+            assert zh_ld["description"] == _LANDING_ZH["positioning"]
+
+            en_resp = await client.get(
+                "/",
+                headers={
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+            )
+            assert en_resp.status_code == 200
+            en_body = en_resp.text
+            assert '<html lang="en">' in en_body
+            assert 'data-i18n="hero_headline">Every time I dig through old notes' in en_body
+            assert ">中文</button>" in en_body
+            en_ld_match = re.search(
+                r'<script type="application/ld\+json">(.*?)</script>', en_body, re.DOTALL
+            )
+            assert en_ld_match is not None
+            en_ld = json.loads(en_ld_match.group(1))
+            assert en_ld["description"] == (
+                "Evidence-backed, AI-native structured wiki built for AI agents "
+                "first and auditable by humans."
+            )
+
+    zh_block = _js_zh_block(en_body)
+    for key, value in _LANDING_ZH.items():
+        assert _js_zh_value(zh_block, key) == value
 
 
 @pytest.mark.asyncio

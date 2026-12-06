@@ -50,7 +50,7 @@ from wiki.email_ingest import (
 )
 from wiki.internal_api import build_internal_api_routes
 from wiki.jmap_mail import JmapMailSender, WorkersFetchJmapTransport, build_jmap_mail_sender
-from wiki.landing_page import build_landing_html
+from wiki.landing_page import build_landing_html, server_lang_from_accept_language
 from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
 from wiki.password_breach import PasswordBreachChecker, WorkersFetchTextGetter
@@ -101,6 +101,12 @@ _SKILL_ZIP_BYTES: bytes | None = None
 _JWKS_ADAPTER_CACHE: dict[tuple[Any, ...], OidcJwksIdentityAdapter] = {}
 logger = logging.getLogger("memit.entry")
 _PROBE_ERROR_COUNT = len(validate_page({}))
+# The probe validates an empty page, so a healthy contract yields one error
+# per required field (FIELD_COUNT). The health endpoint reports the deviation
+# from that expectation, so 0 means healthy. `contract_self_check` is "pass"
+# when the deviation is 0, "fail" otherwise. This keeps `probe_error_count`
+# reading as an error count to anyone outside the project.
+_PROBE_EXPECTED_ERROR_COUNT = FIELD_COUNT
 
 
 _LANDING_HTML_HEADERS: dict[str, str] = {
@@ -393,8 +399,9 @@ def build_asgi_app(
         """
         accept = request.headers.get("accept", "")
         if "text/html" in accept.lower():
+            lang = server_lang_from_accept_language(request.headers.get("accept-language", ""))
             return HTMLResponse(
-                build_landing_html(BUILD_INFO, FIELD_COUNT),
+                build_landing_html(BUILD_INFO, FIELD_COUNT, lang),
                 headers=_LANDING_HTML_HEADERS,
             )
         return JSONResponse(
@@ -432,7 +439,11 @@ def build_asgi_app(
                 "commit_short": BUILD_INFO["commit_short"],
                 "runtime": "cloudflare-python-worker",
                 "field_count": FIELD_COUNT,
-                "probe_error_count": _PROBE_ERROR_COUNT,
+                "probe_error_count": _PROBE_ERROR_COUNT - _PROBE_EXPECTED_ERROR_COUNT,
+                "probe_expected_error_count": _PROBE_EXPECTED_ERROR_COUNT,
+                "contract_self_check": "pass"
+                if _PROBE_ERROR_COUNT == _PROBE_EXPECTED_ERROR_COUNT
+                else "fail",
                 "probe_ms": round(elapsed_ms, 3),
             }
         )

@@ -145,6 +145,10 @@ def build_robots_txt(base_url: str) -> str:
         "Disallow: /mcp\n"
         "\n"
         f"Sitemap: {origin}/sitemap.xml\n"
+        "\n"
+        "# Content signals: search and ai-input are allowed; ai-train is not granted.\n"
+        "search: yes\n"
+        "ai-input: yes\n"
     )
 
 

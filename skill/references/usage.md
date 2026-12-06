@@ -11,8 +11,11 @@
    `field_count`, `build` (commit), and the endpoint map. A browser (Accept
    `text/html`) instead receives the bilingual landing page. If this fails,
    the deployment is down or the URL is wrong; stop and fix that first.
-2. `GET /v1/health` — `status: ok`, plus a contract self-check
-   (`probe_error_count`, `probe_ms`).
+2. `GET /v1/health` — `status: ok`, plus a contract self-check:
+   `probe_error_count` is 0 when healthy (it is the deviation from the
+   expected error count for an empty page), `probe_expected_error_count`
+   is that expected count (equal to the field count), `contract_self_check`
+   is `pass`/`fail`, and `probe_ms` is the handler time.
 3. MCP `initialize`, then `tools/list`. The service description publishes
    the active contract version and field count.
 4. `get_wiki_contract` — read the full live contract before any write.
