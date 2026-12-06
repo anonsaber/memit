@@ -343,6 +343,9 @@ async def test_reset_form_page_is_bilingual_single_language() -> None:
             body = page.text
             assert 'class="icon-btn" id="langToggle"' in body
             assert 'aria-label="Switch language" title="Switch language"' in body
+            # Language toggle uses the IconMCP globe icon (16-unit grid).
+            assert 'viewBox="0 0 16 16"' in body
+            assert '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>' in body
             assert ">中文</button>" not in body
             assert 'localStorage.getItem("memit-lang")' in body
             assert "Asia/Singapore" in body

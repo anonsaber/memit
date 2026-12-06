@@ -172,25 +172,9 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
 }
 
-# Small stroke icons (20px, currentColor) for section headers.
-_ICON_PATHS = {
-    "user": '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/>',
-    "lock": '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
-    "cpu": '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
-    "users": '<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.9-3.4 3.1-5 6-5s5.1 1.6 6 5M16 5.6a3.5 3.5 0 0 1 0 5.8M18.5 15.4c1.2.8 2.1 2.3 2.5 4.6"/>',
-    "mail": '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m4 7 8 6 8-6"/>',
-    "shield": '<path d="M12 3.5 5 6v5c0 4.6 3 7.8 7 9.5 4-1.7 7-4.9 7-9.5V6Z"/><path d="m9 11.8 2.2 2.2L15.5 9.7"/>',
-    "key": '<circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 8.3-8.3M17 6.5l2.5 2.5M14 9.5l2 2"/>',
-    "plug": '<path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0Z"/><path d="M12 16.5V21"/>',
-}
-
-
 def _icon(name: str) -> str:
-    return (
-        '<span class="sec-icon" aria-hidden="true"><svg width="20" height="20" '
-        'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" '
-        f'stroke-linecap="round" stroke-linejoin="round">{_ICON_PATHS[name]}</svg></span>'
-    )
+    """Section header icon chip, using the shared IconMCP icons."""
+    return f'<span class="sec-icon" aria-hidden="true">{svg_icon(name)}</span>'
 
 
 _ADMIN_CSS = """

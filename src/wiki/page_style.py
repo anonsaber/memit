@@ -121,21 +121,88 @@ input:focus,select:focus{
 }
 """
 
+# IconMCP outline icons (https://iconmcp.com/mcp), 16-unit grid,
+# currentColor stroke. Inner markup only; svg_icon adds the wrapper.
 _ICON_PATHS = {
-    "home": '<path d="m4 11 8-7 8 7"/><path d="M6.5 9.5V20h11V9.5"/><path d="M10 20v-5h4v5"/>',
-    "globe": (
-        '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/>'
-        '<path d="M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5'
-        'c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5Z"/>'
+    "home": (
+        '<path d="M3.234 6.15 L6.734 3.286 C7.47 2.683 8.53 2.683 9.266 3.286 '
+        'L12.766 6.15 C13.231 6.53 13.5 7.098 13.5 7.698 L13.5 11.5 '
+        'C13.5 12.605 12.605 13.5 11.5 13.5 L4.5 13.5 C3.395 13.5 2.5 12.605 '
+        '2.5 11.5 L2.5 7.698 C2.5 7.098 2.769 6.53 3.234 6.15 Z"/>'
+        '<path d="M6.25 13.5 L6.25 11.2 C6.25 10.537 6.787 10 7.45 10 '
+        'L8.55 10 C9.213 10 9.75 10.537 9.75 11.2 L9.75 13.5"/>'
     ),
-    "logout": '<path d="M14 4h-7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7"/><path d="M10 12h10"/><path d="m17 8 4 4-4 4"/>',
+    "globe": (
+        '<circle cx="8" cy="8" r="6"/><line x1="2" y1="8" x2="14" y2="8"/>'
+        '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>'
+    ),
+    "logout": (
+        '<path d="M6.25 2.25 L4.75 2.25 C3.922 2.25 3.25 2.922 3.25 3.75 '
+        'L3.25 12.25 C3.25 13.078 3.922 13.75 4.75 13.75 L6.25 13.75"/>'
+        '<line x1="6.75" y1="8" x2="13.5" y2="8"/>'
+        '<path d="M10.5 5 L13.5 8 L10.5 11"/>'
+    ),
+    "user": (
+        '<circle cx="8" cy="5" r="2.75"/>'
+        '<path d="M2.75 13.75 C3.3 11.15 5.4 9.5 8 9.5 '
+        'C10.6 9.5 12.7 11.15 13.25 13.75"/>'
+    ),
+    "lock": (
+        '<path d="M5.25 7 V5 A2.75 2.75 0 0 1 10.75 5 V7"/>'
+        '<rect x="3" y="7" width="10" height="7" rx="2"/>'
+        '<line x1="8" y1="9.75" x2="8" y2="11.25"/>'
+    ),
+    "cpu": (
+        '<rect x="4" y="4" width="8" height="8" rx="2"/>'
+        '<rect x="6.25" y="6.25" width="3.5" height="3.5" rx="0.6"/>'
+        '<line x1="6.5" y1="1.75" x2="6.5" y2="4"/>'
+        '<line x1="9.5" y1="1.75" x2="9.5" y2="4"/>'
+        '<line x1="6.5" y1="12" x2="6.5" y2="14.25"/>'
+        '<line x1="9.5" y1="12" x2="9.5" y2="14.25"/>'
+        '<line x1="1.75" y1="6.5" x2="4" y2="6.5"/>'
+        '<line x1="1.75" y1="9.5" x2="4" y2="9.5"/>'
+        '<line x1="12" y1="6.5" x2="14.25" y2="6.5"/>'
+        '<line x1="12" y1="9.5" x2="14.25" y2="9.5"/>'
+    ),
+    "users": (
+        '<circle cx="6" cy="5.25" r="2.5"/>'
+        '<path d="M1.75 13.5 C2.25 11.25 3.9 9.75 6 9.75 '
+        'C8.1 9.75 9.75 11.25 10.25 13.5"/>'
+        '<path d="M10.25 2.85 A2.5 2.5 0 0 1 10.25 7.65"/>'
+        '<path d="M11.75 10 C12.9 10.5 13.7 11.8 14 13.5"/>'
+    ),
+    "mail": (
+        '<rect x="2" y="3.25" width="12" height="9.5" rx="2"/>'
+        '<path d="M2.064 4.76 L8 9 L13.936 4.76"/>'
+    ),
+    "shield": (
+        '<path d="M5 2.5 L11 2.5 A2 2 0 0 1 13 4.5 L13 6.525 '
+        'C13 8.02 13 9.805 8 14 C3 9.805 3 8.02 3 6.525 '
+        'L3 4.5 A2 2 0 0 1 5 2.5 Z"/>'
+    ),
+    "key": (
+        '<circle cx="5" cy="11" r="3"/>'
+        '<line x1="7.12" y1="8.88" x2="13.5" y2="2.5"/>'
+        '<line x1="11.5" y1="4.5" x2="13.25" y2="6.25"/>'
+        '<line x1="9.25" y1="6.75" x2="10.75" y2="8.25"/>'
+    ),
+    "plug": (
+        '<path d="M4 5.5 H12 V8 A4 4 0 0 1 4 8 Z"/>'
+        '<line x1="6" y1="2" x2="6" y2="5.5"/>'
+        '<line x1="10" y1="2" x2="10" y2="5.5"/>'
+        '<line x1="8" y1="12" x2="8" y2="14.25"/>'
+    ),
 }
 
 
 def svg_icon(name: str) -> str:
-    """Return a 20px stroke icon (home, globe, or logout) in currentColor."""
+    """Return a 20px IconMCP outline icon in currentColor.
+
+    IconMCP draws on a 16-unit grid with stroke-width 0.833 at 24px;
+    rendered at 20px, stroke-width 1 keeps the same visual weight.
+    """
     return (
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" '
-        'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+        '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1" stroke-linecap="round" '
         f'stroke-linejoin="round" aria-hidden="true">{_ICON_PATHS[name]}</svg>'
     )

@@ -271,6 +271,14 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert ">返回首页</a>" not in page_zh.text
         assert ">退出登录</button>" not in page_zh.text
         assert page_zh.text.count('class="icon-btn') >= 3
+        # Header and section icons are IconMCP outline icons (16-unit
+        # grid), not the old hand-drawn 24-unit set.
+        assert 'viewBox="0 0 16 16"' in page_zh.text
+        assert 'viewBox="0 0 24 24"' not in page_zh.text
+        assert "M3.234 6.15" in page_zh.text  # home
+        assert '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>' in page_zh.text  # globe
+        assert '<line x1="6.75" y1="8" x2="13.5" y2="8"/>' in page_zh.text  # log-out
+        assert '<rect x="2" y="3.25" width="12" height="9.5" rx="2"/>' in page_zh.text  # mail
 
         boot = await client.get("/api/v1/admin/bootstrap-status")
         assert boot.status_code == 200

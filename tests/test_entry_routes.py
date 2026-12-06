@@ -224,12 +224,14 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert html_resp.headers["x-memit-api-version"] == API_VERSION
             body = html_resp.text
             assert "memit" in body
-            # Landing makeover keeps the two-column shell (image left on
-            # desktop, stacked banner on mobile) and shared tokens.
+            # Landing keeps the two-column shell with the image on the
+            # left on PC / large displays; on mobile the image is hidden
+            # entirely (copy-first, no banner).
             assert "page-shell" in body
             assert "side-art" in body
             assert "--accent:#2f4bd7" in body
-            assert ".side-art { display: none; }" not in body
+            assert "grid-template-columns:minmax(0,46%) minmax(0,54%)" in body
+            assert ".side-art{display:none}" in body
             assert "Every time I dig through old notes, I can't find the one I want." in body
             assert "每次翻旧笔记，都找不到要找的那篇" in body
             assert "Connect memit to your AI" in body
@@ -329,8 +331,9 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'class="page-shell"' in body
             assert 'class="side-art"' in body
             assert "data:image/webp;base64," in body
-            # Mobile stacks the art as a banner instead of hiding it.
-            assert "height:min(38dvh,300px)" in body
+            # Mobile hides the art entirely; no banner treatment remains.
+            assert ".side-art{display:none}" in body
+            assert "38dvh" not in body
             assert 'rel="canonical" href="https://memit.motofans.club/"' in body
             assert 'property="og:image" content="https://memit.motofans.club/og-image.webp"' in body
             assert '"@type":"SoftwareApplication"' in body
@@ -452,6 +455,9 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
             assert ">中文</button>" not in en_body
             assert 'class="icon-btn" id="langToggle"' in en_body
             assert 'aria-label="Switch language" title="Switch language"' in en_body
+            # Language toggle uses the IconMCP globe icon (16-unit grid).
+            assert 'viewBox="0 0 16 16"' in en_body
+            assert '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>' in en_body
             en_ld_match = re.search(
                 r'<script type="application/ld\+json">(.*?)</script>', en_body, re.DOTALL
             )

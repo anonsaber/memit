@@ -148,10 +148,9 @@ footer.foot a:hover{color:var(--accent)}
 .toast.show{opacity:1}
 @media (max-width:59.99rem){
   .page-shell{display:block}
-  .side-art{
-    position:static;height:min(38dvh,300px);
-    border-right:none;border-bottom:1px solid var(--line);
-  }
+  /* The illustration is for PC / large displays only; on mobile the
+     page is copy-first with no image block. */
+  .side-art{display:none}
   .wrap{max-width:56rem;padding:0 1.25rem 4rem}
   .hero{padding-top:2rem}
   .fab{right:1rem}
