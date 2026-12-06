@@ -104,8 +104,38 @@ input:focus,select:focus{
 }
 .msg.ok{display:block;background:var(--ok-bg);color:var(--ok-text)}
 .msg.err{display:block;background:var(--err-bg);color:var(--err-text)}
+.icon-btn{
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+  width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--muted);cursor:pointer;
+  transition:background-color 150ms ease-out,border-color 150ms ease-out,color 150ms ease-out;
+}
+.icon-btn svg{display:block}
+.icon-btn:active{transform:scale(.98)}
+@media (hover:hover){
+  .icon-btn:hover{color:var(--text);border-color:var(--line-strong);background:var(--surface-2);text-decoration:none}
+}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important}
 }
 """
+
+_ICON_PATHS = {
+    "home": '<path d="m4 11 8-7 8 7"/><path d="M6.5 9.5V20h11V9.5"/><path d="M10 20v-5h4v5"/>',
+    "globe": (
+        '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/>'
+        '<path d="M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5'
+        'c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5Z"/>'
+    ),
+    "logout": '<path d="M14 4h-7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7"/><path d="M10 12h10"/><path d="m17 8 4 4-4 4"/>',
+}
+
+
+def svg_icon(name: str) -> str:
+    """Return a 20px stroke icon (home, globe, or logout) in currentColor."""
+    return (
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+        f'stroke-linejoin="round" aria-hidden="true">{_ICON_PATHS[name]}</svg>'
+    )

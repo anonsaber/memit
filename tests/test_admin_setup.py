@@ -177,7 +177,6 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
             "当前实例已完成初始化，请使用管理员账号登录后修改配置。",
             "谁能注册，哪些发件人能把内容发进来。",
             "密码规则和传输安全。",
-            "用 http 访问时自动跳到 https。",
         ):
             assert filler not in page_zh.text
         for filler in (
@@ -185,7 +184,6 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
             "This instance is already initialized.",
             "Who can register, and which senders can mail content in.",
             "Password rules and transport.",
-            "Send http visits to https.",
         ):
             assert filler not in page_en.text
 
@@ -210,12 +208,21 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         # Optional fields are marked on the label, not only in the placeholder.
         assert page_zh.text.count("可选") >= 10
         assert page_en.text.count("Optional") >= 10
+        # Required-for-function secrets are not optional: blank only keeps
+        # the current value, which the placeholder/status already say.
+        for label in ("JMAP 密码", "API Key", "邮件链接签名密钥"):
+            assert f"{label}</label><span class=\"opt\">" not in page_zh.text
+        for label in ("JMAP Password", "API Key", "Email Token Signing Secret"):
+            assert f"{label}</label><span class=\"opt\">" not in page_en.text
         # The whole OIDC block is optional as a feature and says so.
         assert "整个留空" in page_zh.text
         assert "leave this whole section alone" in page_en.text
         # Visual redesign: section rail, short labels.
         assert 'id="sideNav"' in page_zh.text
         assert 'href="#section-oidc"' in page_zh.text
+        # Desktop sidebar stays; the mobile sliding nav bar is gone.
+        assert "nav.side{display:none}" in page_zh.text
+        assert "overflow-x:auto" not in page_zh.text.split("nav.side{",1)[-1].split("}",1)[0]
         # Secret status is a plain sentence, not a cryptic badge pill.
         assert "当前使用 Cloudflare Secret 中配置的，可填写覆盖" in page_zh.text
         assert "当前使用这里保存的，可填写新的覆盖。" in page_zh.text
@@ -231,6 +238,39 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert "邮件链接签名密钥" in page_zh.text
         assert "Email Token Signing Secret" in page_en.text
         assert "--accent:#2f4bd7" in page_zh.text
+        # Force HTTPS: description restored; turning it off needs typed confirmation.
+        assert "用 http 访问时自动跳到 https。" in page_zh.text
+        assert "Send http visits to https." in page_en.text
+        assert 'id="confirmModal"' in page_zh.text
+        assert "关闭强制 HTTPS 重定向？" in page_zh.text
+        assert "关闭后，用 http 访问时不会再自动跳到 https。" in page_zh.text
+        assert "打开自助注册？" in page_zh.text
+        assert "打开后，任何人都能在这个实例上注册账号。个人私有实例一般应该关着。" in page_zh.text
+        assert "输入“确认”后继续。" in page_zh.text
+        assert '"confirm_word": "确认"' in page_zh.text
+        assert 'guardToggle("forceHttps", false' in page_zh.text
+        assert 'guardToggle("allowReg", true' in page_zh.text
+        assert 'placeholder="确认"' in page_zh.text
+        assert "Turn off Force HTTPS Redirect?" in page_en.text
+        assert "HTTP visits will no longer be redirected to HTTPS." in page_en.text
+        assert "Turn on self-registration?" in page_en.text
+        assert "Anyone will be able to register an account on this instance." in page_en.text
+        assert "Type yes to confirm." in page_en.text
+        assert '"confirm_word": "yes"' in page_en.text
+        assert 'placeholder="yes"' in page_en.text
+        assert 'id="btnConfirmAction" class="btn" type="submit" disabled' in page_en.text
+        assert "confirmInput.value !== T.confirm_word" in page_en.text
+        assert "toggle.checked = !guardedValue" in page_en.text
+        # Header actions are icon buttons with accessible names, not text buttons.
+        assert 'aria-label="返回首页" title="返回首页"' in page_zh.text
+        assert 'aria-label="切换语言" title="切换语言"' in page_zh.text
+        assert 'aria-label="退出登录" title="退出登录"' in page_zh.text
+        assert 'aria-label="Back to Home" title="Back to Home"' in page_en.text
+        assert 'aria-label="Switch language" title="Switch language"' in page_en.text
+        assert 'aria-label="Sign Out" title="Sign Out"' in page_en.text
+        assert ">返回首页</a>" not in page_zh.text
+        assert ">退出登录</button>" not in page_zh.text
+        assert page_zh.text.count('class="icon-btn') >= 3
 
         boot = await client.get("/api/v1/admin/bootstrap-status")
         assert boot.status_code == 200

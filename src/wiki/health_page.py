@@ -17,7 +17,7 @@ from __future__ import annotations
 import html
 from typing import Literal
 
-from wiki.page_style import PAGE_STYLE
+from wiki.page_style import PAGE_STYLE, svg_icon
 
 Lang = Literal["en", "zh"]
 
@@ -155,7 +155,7 @@ def build_health_html(
 <div class="wrap">
   <header class="top">
     <span class="brand"><span class="brand-mark" aria-hidden="true">m</span>{html.escape(t["title"])}</span>
-    <a class="btn-ghost" href="/">{html.escape(t["back_home"])}</a>
+    <a class="icon-btn" href="/" aria-label="{html.escape(t["back_home"])}" title="{html.escape(t["back_home"])}">{svg_icon("home")}</a>
   </header>
   <section class="card status-card">
     <div class="status {state}">

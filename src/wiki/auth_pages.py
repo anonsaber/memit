@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import html
 
-from wiki.page_style import PAGE_STYLE
+from wiki.page_style import PAGE_STYLE, svg_icon
 
 _PAGE_STYLE = PAGE_STYLE + """
 body{
@@ -25,13 +25,6 @@ header.top{
   padding-bottom:20px;border-bottom:1px solid var(--line);
 }
 .wordmark{display:inline-flex;align-items:center;gap:10px;font-size:1.125rem;font-weight:650;letter-spacing:-.01em}
-.lang-toggle{
-  font:inherit;font-size:.875rem;font-weight:550;cursor:pointer;min-height:36px;
-  background:var(--surface);color:var(--muted);
-  border:1px solid var(--line);border-radius:999px;padding:6px 14px;
-  transition:border-color 150ms ease-out,color 150ms ease-out;
-}
-.lang-toggle:hover{color:var(--text);border-color:var(--line-strong)}
 h1{margin:28px 0 8px;font-size:1.5rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
 p{margin:0 0 16px}
 .muted{color:var(--muted)}
@@ -98,7 +91,7 @@ _RESET_FORM_TEMPLATE = """<!DOCTYPE html>
 <main class="wrap card">
 <header class="top">
 <span class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit</span>
-<button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language">中文</button>
+<button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
 </header>
 <h1 data-i18n="heading">Reset your memit password</h1>
 <p class="muted" data-i18n="hint">At least 12 characters.</p>
@@ -132,7 +125,7 @@ __NOTE__
       setting: "Setting your new password…",
       network_error: "Network error. Please try again.",
       back_link: "Back to memit",
-      toggle_label: "中文"
+      toggle_label: "Switch language"
     },
     zh: {
       title: "重置 memit 密码",
@@ -146,7 +139,7 @@ __NOTE__
       setting: "正在设置新密码…",
       network_error: "网络出错，请重试。",
       back_link: "回到 memit",
-      toggle_label: "EN"
+      toggle_label: "切换语言"
     }
   };
 __LANG_SCRIPT__
@@ -161,7 +154,9 @@ __LANG_SCRIPT__
       var key = nodes[i].getAttribute("data-i18n");
       if (dict[key] !== undefined) nodes[i].textContent = dict[key];
     }
-    document.getElementById("langToggle").textContent = dict.toggle_label;
+    var toggle = document.getElementById("langToggle");
+    toggle.setAttribute("aria-label", dict.toggle_label);
+    toggle.title = dict.toggle_label;
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
   }
 
@@ -217,7 +212,7 @@ _VERIFIED_TEMPLATE = """<!DOCTYPE html>
 <main class="wrap card">
 <header class="top">
 <span class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit</span>
-<button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language">中文</button>
+<button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
 </header>
 <div class="status-icon __RESULT__" aria-hidden="true">__MARK__</div>
 <h1 data-result="__RESULT__">__HEADING__</h1>
@@ -232,7 +227,7 @@ _VERIFIED_TEMPLATE = """<!DOCTYPE html>
       heading_ok: "Your email is verified.",
       heading_fail: "This link did not work.",
       back_link: "Back to memit",
-      toggle_label: "中文"
+      toggle_label: "Switch language"
     },
     zh: {
       title_ok: "邮箱已验证",
@@ -240,7 +235,7 @@ _VERIFIED_TEMPLATE = """<!DOCTYPE html>
       heading_ok: "邮箱验证好了。",
       heading_fail: "这个链接已经不能用了。",
       back_link: "回到 memit",
-      toggle_label: "EN"
+      toggle_label: "切换语言"
     }
   };
 __LANG_SCRIPT__
@@ -257,7 +252,9 @@ __LANG_SCRIPT__
       var key = nodes[i].getAttribute("data-i18n");
       if (dict[key] !== undefined) nodes[i].textContent = dict[key];
     }
-    document.getElementById("langToggle").textContent = dict.toggle_label;
+    var toggle = document.getElementById("langToggle");
+    toggle.setAttribute("aria-label", dict.toggle_label);
+    toggle.title = dict.toggle_label;
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
   }
 
@@ -284,6 +281,7 @@ def build_password_reset_form_html(token: str) -> str:
         _RESET_FORM_TEMPLATE.replace("__STYLE__", _PAGE_STYLE)
         .replace("__NOTE__", note)
         .replace("__TOKEN__", html.escape(token, quote=True))
+        .replace("__GLOBE_ICON__", svg_icon("globe"))
         .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)
     )
 
@@ -299,5 +297,6 @@ def build_email_verified_html(ok: bool, message: str) -> str:
         .replace("__RESULT__", "ok" if ok else "fail")
         .replace("__MARK__", "✓" if ok else "✗")
         .replace("__MESSAGE__", html.escape(message))
+        .replace("__GLOBE_ICON__", svg_icon("globe"))
         .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)
     )

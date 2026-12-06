@@ -341,7 +341,9 @@ async def test_reset_form_page_is_bilingual_single_language() -> None:
             page = await client.get("/api/v1/auth/password-reset/form?token=test-token")
             assert page.status_code == 200
             body = page.text
-            assert 'id="langToggle"' in body
+            assert 'class="icon-btn" id="langToggle"' in body
+            assert 'aria-label="Switch language" title="Switch language"' in body
+            assert ">中文</button>" not in body
             assert 'localStorage.getItem("memit-lang")' in body
             assert "Asia/Singapore" in body
             assert "Reset your memit password" in body

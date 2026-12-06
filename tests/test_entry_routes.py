@@ -168,7 +168,8 @@ async def test_health_serves_html_page_to_browsers_and_json_to_api_clients() -> 
             assert "Probe errors" in body
             assert "Expected probe errors" in body
             assert str(FIELD_COUNT) in body
-            assert "Back to Home" in body
+            assert 'aria-label="Back to Home" title="Back to Home"' in body
+            assert ">Back to Home</a>" not in body
             # Restyled to the shared visual system, facts unchanged.
             assert "--accent:#2f4bd7" in body
             assert "status-card" in body
@@ -188,7 +189,8 @@ async def test_health_serves_html_page_to_browsers_and_json_to_api_clients() -> 
             assert "空页面探针找到的 36 个错误都在预期内。" in zh_body
             assert "合约自检" in zh_body
             assert "探针错误数" in zh_body
-            assert "返回首页" in zh_body
+            assert 'aria-label="返回首页" title="返回首页"' in zh_body
+            assert ">返回首页</a>" not in zh_body
 
             json_resp = await client.get("/v1/health", headers={"Accept": "application/json"})
             assert json_resp.status_code == 200
@@ -412,7 +414,8 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
             assert 'data-i18n="hero_headline">每次翻旧笔记，都找不到要找的那篇<' in zh_body
             assert 'data-i18n="hero_headline">Every time I dig' not in zh_body
             assert 'data-i18n="cta_connect">把 memit 接进你的 AI<' in zh_body
-            assert ">EN</button>" in zh_body
+            assert ">EN</button>" not in zh_body
+            assert 'aria-label="切换语言" title="切换语言"' in zh_body
             zh_ld_match = re.search(
                 r'<script type="application/ld\+json">(.*?)</script>', zh_body, re.DOTALL
             )
@@ -432,7 +435,9 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
             en_body = en_resp.text
             assert '<html lang="en">' in en_body
             assert 'data-i18n="hero_headline">Every time I dig through old notes' in en_body
-            assert ">中文</button>" in en_body
+            assert ">中文</button>" not in en_body
+            assert 'class="icon-btn" id="langToggle"' in en_body
+            assert 'aria-label="Switch language" title="Switch language"' in en_body
             en_ld_match = re.search(
                 r'<script type="application/ld\+json">(.*?)</script>', en_body, re.DOTALL
             )

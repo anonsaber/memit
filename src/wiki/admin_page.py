@@ -17,14 +17,14 @@ import html
 import json
 from typing import Literal
 
-from wiki.page_style import PAGE_STYLE
+from wiki.page_style import PAGE_STYLE, svg_icon
 
 Lang = Literal["en", "zh"]
 
 _STRINGS: dict[Lang, dict[str, str]] = {
     "en": {
         "title": "Memit Admin",
-        "lang_switch": "中文",
+        "lang_switch": "Switch language",
         "optional": "Optional",
         "saved": "Saved.",
         "login_title": "Admin Sign In",
@@ -67,6 +67,16 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "bootstrap_admins": "Bootstrap Admin Emails",
         "bootstrap_hint": "Comma-separated",
         "force_https": "Force HTTPS Redirect",
+        "force_https_desc": "Send http visits to https.",
+        "https_off_title": "Turn off Force HTTPS Redirect?",
+        "https_off_desc": "HTTP visits will no longer be redirected to HTTPS.",
+        "reg_on_title": "Turn on self-registration?",
+        "reg_on_desc": "Anyone will be able to register an account on this instance. A private instance should normally keep this off.",
+        "reg_on_confirm": "Turn on",
+        "confirm_prompt": "Type yes to confirm.",
+        "confirm_word": "yes",
+        "https_off_confirm": "Turn off",
+        "cancel": "Cancel",
         "oidc_title": "Sign-in (OIDC)",
         "oidc_desc": "Only needed if you sign in with an identity provider. Otherwise leave this whole section alone.",
         "oidc_issuer": "OIDC Issuer URL",
@@ -88,7 +98,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
     "zh": {
         "title": "Memit 管理",
-        "lang_switch": "English",
+        "lang_switch": "切换语言",
         "optional": "可选",
         "saved": "已保存。",
         "login_title": "管理员登录",
@@ -131,6 +141,16 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "bootstrap_admins": "预设管理员邮箱",
         "bootstrap_hint": "英文逗号分隔",
         "force_https": "强制 HTTPS 重定向",
+        "force_https_desc": "用 http 访问时自动跳到 https。",
+        "https_off_title": "关闭强制 HTTPS 重定向？",
+        "https_off_desc": "关闭后，用 http 访问时不会再自动跳到 https。",
+        "reg_on_title": "打开自助注册？",
+        "reg_on_desc": "打开后，任何人都能在这个实例上注册账号。个人私有实例一般应该关着。",
+        "reg_on_confirm": "打开",
+        "confirm_prompt": "输入“确认”后继续。",
+        "confirm_word": "确认",
+        "https_off_confirm": "关闭",
+        "cancel": "取消",
         "oidc_title": "登录（OIDC）",
         "oidc_desc": "只有用身份提供方登录时才需要，不用就可以整个留空。",
         "oidc_issuer": "OIDC Issuer 地址",
@@ -178,7 +198,7 @@ _ADMIN_CSS = """
 header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}
 .brand{display:flex;align-items:center;gap:14px;min-width:0}
 h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
-.top-actions{display:flex;gap:4px;align-items:center;flex-shrink:0}
+.top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
 .layout{display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;align-items:start}
 .layout.solo{grid-template-columns:minmax(0,540px);justify-content:center}
 nav.side{position:sticky;top:24px;display:flex;flex-direction:column;gap:2px}
@@ -244,23 +264,25 @@ pre{
   overflow-x:auto;font-size:.8125rem;line-height:1.55;
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
+.modal-backdrop{
+  position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
+  padding:20px 16px calc(20px + env(safe-area-inset-bottom));background:rgba(0,0,0,.45);
+}
+.modal{width:100%;max-width:440px;padding:28px}
+.modal h2{margin:0;font-size:1.125rem;line-height:1.4;font-weight:650;text-wrap:balance}
+.modal p{margin:10px 0 0;color:var(--muted);line-height:1.55;text-wrap:pretty}
+.modal .field{margin-top:20px}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
+.modal-actions .btn,.modal-actions .btn-sec{min-height:44px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:820px){
   .wrap{padding:20px 16px 48px}
   header.top{flex-direction:column;align-items:stretch;gap:14px;margin-bottom:20px}
-  .top-actions{flex-wrap:wrap;margin-left:-12px}
+  .top-actions{flex-wrap:wrap}
   .layout{grid-template-columns:minmax(0,1fr);gap:16px}
-  nav.side{
-    position:sticky;top:0;z-index:5;flex-direction:row;gap:8px;
-    overflow-x:auto;padding:10px 2px;margin:-6px -2px 2px;
-    background:var(--bg);scrollbar-width:none;-webkit-overflow-scrolling:touch;
-  }
-  nav.side::-webkit-scrollbar{display:none}
-  nav.side a{
-    flex-shrink:0;padding:8px 14px;border:1px solid var(--line);
-    border-radius:999px;background:var(--surface);font-size:.875rem;
-  }
-  nav.side a.active{border-color:transparent}
-  section.card{padding:20px;scroll-margin-block-start:72px}
+  /* No section nav on mobile: cards simply stack and the page scrolls. */
+  nav.side{display:none}
+  section.card{padding:20px;scroll-margin-block-start:20px}
   .sec-head{margin-bottom:20px}
   .row-actions .btn,.row-actions .btn-sec{flex:1}
   .row-actions .spacer{margin-right:0}
@@ -345,6 +367,59 @@ async function saveSection(msgId, body, clearIds) {
     showMsg(msgId, true, T.saved);
   } catch (err) { showMsg(msgId, false, err.message); }
 }
+const confirmModal = document.getElementById("confirmModal");
+const confirmInput = document.getElementById("confirmInput");
+const confirmBtn = document.getElementById("btnConfirmAction");
+let pendingToggle = null;
+let pendingValue = false;
+function closeConfirmModal() {
+  confirmModal.classList.add("hidden");
+  confirmInput.value = "";
+  confirmBtn.disabled = true;
+  if (pendingToggle) pendingToggle.focus();
+  pendingToggle = null;
+}
+// Guard one direction of a toggle: moving it to guardedValue needs the
+// typed confirmation word; moving it the other way applies at once.
+function guardToggle(id, guardedValue, title, desc, confirmLabel) {
+  const toggle = document.getElementById(id);
+  toggle.addEventListener("change", () => {
+    if (toggle.checked !== guardedValue) return;
+    toggle.checked = !guardedValue;
+    pendingToggle = toggle;
+    pendingValue = guardedValue;
+    document.getElementById("confirmTitle").textContent = title;
+    document.getElementById("confirmDesc").textContent = desc;
+    confirmBtn.textContent = confirmLabel;
+    confirmInput.value = "";
+    confirmBtn.disabled = true;
+    confirmModal.classList.remove("hidden");
+    confirmInput.focus();
+  });
+}
+guardToggle("forceHttps", false, T.https_off_title, T.https_off_desc, T.https_off_confirm);
+guardToggle("allowReg", true, T.reg_on_title, T.reg_on_desc, T.reg_on_confirm);
+confirmInput.addEventListener("input", () => {
+  confirmBtn.disabled = confirmInput.value !== T.confirm_word;
+});
+document.getElementById("formConfirm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (confirmInput.value !== T.confirm_word || !pendingToggle) return;
+  pendingToggle.checked = pendingValue;
+  closeConfirmModal();
+});
+document.getElementById("btnCancelConfirm").addEventListener("click", closeConfirmModal);
+confirmModal.addEventListener("click", e => { if (e.target === confirmModal) closeConfirmModal(); });
+document.addEventListener("keydown", e => {
+  if (confirmModal.classList.contains("hidden")) return;
+  if (e.key === "Escape") closeConfirmModal();
+  if (e.key === "Tab") {
+    const focusable = Array.from(confirmModal.querySelectorAll("input,button:not(:disabled)"));
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
 const navLinks = Array.from(document.querySelectorAll("nav.side a"));
 function setActiveNav(id) {
   navLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + id));
@@ -510,7 +585,7 @@ def build_admin_html(lang: Lang) -> str:
               inp("llmBaseUrl", "url", "https://api.openai.com/v1", mono=True))
         + field("llmModel", t["model"], inp("llmModel", ph="gpt-4o-mini", mono=True))
         + field("llmApiKey", t["api_key"], inp("llmApiKey", "password", t["api_key_ph"]),
-                optional=True, status="keyStatus")
+                status="keyStatus")
     )
     access_body = (
         switch("allowReg", t["allow_reg"], t["allow_reg_desc"])
@@ -524,11 +599,11 @@ def build_admin_html(lang: Lang) -> str:
               inp("jmapUrl", "url", "https://api.fastmail.com/jmap/session", mono=True))
         + field("jmapUser", t["jmap_user"], inp("jmapUser"))
         + field("jmapPass", t["jmap_pass"], inp("jmapPass", "password", t["api_key_ph"]),
-                optional=True, status="jmapPassStatus")
+                status="jmapPassStatus")
         + field("jmapFrom", t["jmap_from"], inp("jmapFrom", "email"), optional=True)
         + field("emailTokenSecret", t["email_token_secret"],
                 inp("emailTokenSecret", "password", t["api_key_ph"]),
-                optional=True, status="emailSecretStatus")
+                status="emailSecretStatus")
     )
     security_body = (
         field("pwMinLen", t["pw_min_len"],
@@ -536,7 +611,7 @@ def build_admin_html(lang: Lang) -> str:
               optional=True, hint=t["pw_min_hint"])
         + field("bootstrapAdmins", t["bootstrap_admins"], inp("bootstrapAdmins"),
                 optional=True, hint=t["bootstrap_hint"])
-        + '<div class="field">' + switch("forceHttps", t["force_https"]) + "</div>"
+        + '<div class="field">' + switch("forceHttps", t["force_https"], t["force_https_desc"]) + "</div>"
     )
     algs = (
         '<select id="oidcAlgs">'
@@ -619,9 +694,9 @@ def build_admin_html(lang: Lang) -> str:
       </div>
     </div>
     <div class="top-actions">
-      <a class="btn-ghost" href="/">{esc(t["back_home"])}</a>
-      <a class="btn-ghost" href="/admin?lang={alt_lang}">{esc(t["lang_switch"])}</a>
-      <button id="btnSignOut" class="btn-ghost hidden" type="button">{esc(t["sign_out"])}</button>
+      <a class="icon-btn" href="/" aria-label="{esc(t["back_home"])}" title="{esc(t["back_home"])}">{svg_icon("home")}</a>
+      <a class="icon-btn" href="/admin?lang={alt_lang}" aria-label="{esc(t["lang_switch"])}" title="{esc(t["lang_switch"])}">{svg_icon("globe")}</a>
+      <button id="btnSignOut" class="icon-btn hidden" type="button" aria-label="{esc(t["sign_out"])}" title="{esc(t["sign_out"])}">{svg_icon("logout")}</button>
     </div>
   </header>
   <div id="layout" class="layout solo">
@@ -631,6 +706,22 @@ def build_admin_html(lang: Lang) -> str:
       {login}
       <div id="settings" class="hidden" style="display:contents">{settings_html}</div>
     </main>
+  </div>
+</div>
+<div id="confirmModal" class="modal-backdrop hidden">
+  <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmDesc"></p>
+    <form id="formConfirm">
+      <div class="field">
+        <div class="label-row"><label for="confirmInput">{esc(t["confirm_prompt"])}</label></div>
+        <input id="confirmInput" type="text" placeholder="{esc(t["confirm_word"])}" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelConfirm" class="btn-sec" type="button">{esc(t["cancel"])}</button>
+        <button id="btnConfirmAction" class="btn" type="submit" disabled></button>
+      </div>
+    </form>
   </div>
 </div>
 <script>{js}</script>

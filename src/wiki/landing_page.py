@@ -31,7 +31,7 @@ import re
 from collections.abc import Mapping
 
 from wiki.landing_art import LANDING_ART_DATA_URI
-from wiki.page_style import PAGE_STYLE
+from wiki.page_style import PAGE_STYLE, svg_icon
 
 _LANDING_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
@@ -76,13 +76,6 @@ header.top{
 }
 .wordmark{display:inline-flex;align-items:center;gap:10px;font-size:1.25rem;font-weight:650;letter-spacing:-.01em}
 .wordmark .dot{color:var(--accent)}
-.lang-toggle{
-  font:inherit;font-size:.875rem;font-weight:550;cursor:pointer;min-height:36px;
-  background:var(--surface);color:var(--muted);
-  border:1px solid var(--line);border-radius:999px;padding:6px 14px;
-  transition:border-color 150ms ease-out,color 150ms ease-out;
-}
-.lang-toggle:hover{color:var(--text);border-color:var(--line-strong)}
 .hero{padding-top:3rem}
 .hero h1{
   margin:0;max-width:42.5rem;font-size:2.125rem;line-height:1.22;
@@ -188,7 +181,7 @@ footer.foot a:hover{color:var(--accent)}
 <div class="wrap">
   <header class="top">
     <div class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit<span class="dot">.</span></div>
-    <button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language / 切换语言">中文</button>
+    <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
   </header>
 
   <main>
@@ -271,7 +264,7 @@ footer.foot a:hover{color:var(--accent)}
       modal_download: "Download skill.zip",
       modal_close: "Close",
       copied: "Copied",
-      toggle_label: "中文",
+      toggle_label: "Switch language",
       prompt: "Install the memit skill so you can use my memit wiki. The package is here: __ORIGIN__/download/skill.zip — the details are inside."
     },
     zh: {
@@ -297,7 +290,7 @@ footer.foot a:hover{color:var(--accent)}
       modal_download: "下载 skill.zip",
       modal_close: "关闭",
       copied: "已复制",
-      toggle_label: "EN",
+      toggle_label: "切换语言",
       prompt: "帮我装上 memit 技能，这样你就能用我的 memit wiki 了。技能包在这里：__ORIGIN__/download/skill.zip，细节都在里面。"
     }
   };
@@ -329,7 +322,9 @@ footer.foot a:hover{color:var(--accent)}
       var key = nodes[i].getAttribute("data-i18n");
       if (dict[key] !== undefined) nodes[i].textContent = dict[key];
     }
-    document.getElementById("langToggle").textContent = dict.toggle_label;
+    var toggle = document.getElementById("langToggle");
+    toggle.setAttribute("aria-label", dict.toggle_label);
+    toggle.title = dict.toggle_label;
     document.getElementById("installPrompt").value = dict.prompt.replace(/__ORIGIN__/g, origin);
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
   }
@@ -455,7 +450,7 @@ _LANDING_ZH: dict[str, str] = {
     "modal_copy": "复制",
     "modal_download": "下载 skill.zip",
     "modal_close": "关闭",
-    "toggle_label": "EN",
+    "toggle_label": "切换语言",
 }
 
 _JSON_LD_EN_DESCRIPTION = (
@@ -492,7 +487,6 @@ def server_lang_from_accept_language(accept_language: str) -> str:
 
 
 _I18N_TEXT_RE = re.compile(r'(<[^>]*data-i18n="([^"]+)"[^>]*>)([^<]*)(<)')
-_TOGGLE_RE = re.compile(r'(<button[^>]*id="langToggle"[^>]*>)([^<]*)(</button>)')
 
 
 def _apply_server_lang(rendered: str, lang: str) -> str:
@@ -514,10 +508,11 @@ def _apply_server_lang(rendered: str, lang: str) -> str:
         return match.group(1) + html.escape(text) + match.group(4)
 
     out = _I18N_TEXT_RE.sub(_replace_i18n, out)
-    out = _TOGGLE_RE.sub(
-        lambda m: m.group(1) + html.escape(_LANDING_ZH["toggle_label"]) + m.group(3),
-        out,
-        count=1,
+    out = out.replace(
+        'aria-label="Switch language" title="Switch language"',
+        f'aria-label="{html.escape(_LANDING_ZH["toggle_label"])}" '
+        f'title="{html.escape(_LANDING_ZH["toggle_label"])}"',
+        1,
     )
     return out
 
@@ -532,6 +527,7 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     keeps working.
     """
     rendered = _LANDING_TEMPLATE.replace("__PAGE_STYLE__", PAGE_STYLE)
+    rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
     rendered = rendered.replace("__LANDING_ART__", LANDING_ART_DATA_URI)
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)
     return _apply_server_lang(rendered, lang)
