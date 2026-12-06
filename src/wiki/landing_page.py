@@ -33,7 +33,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Paste something in and memit keeps it. Three months later, it's still there.">
-<title>memit · personal wiki on Cloudflare</title>
+<title>Memit</title>
 <style>
 :root {
   --ink-950: #17171a; --ink-700: #3f3f46; --ink-500: #71717a;
@@ -64,7 +64,52 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--color-accent); }
-.wrap { max-width: 56rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+.wrap { width: 100%; max-width: 44rem; margin: 0 auto; padding: 0 2.5rem 4rem; }
+.page-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 46%) minmax(0, 54%);
+}
+.side-art {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+  border-right: 1px solid var(--color-border);
+  background: #d7ebf2;
+}
+.side-art svg { display: block; width: 100%; height: 100%; }
+.art-sky { fill: #d7ebf2; }
+.art-cloud { fill: #eef7fa; }
+.art-city { fill: #c6e0ea; }
+.art-hill-back { fill: #8dc63f; }
+.art-hill-front { fill: #a9d549; }
+.art-hill-shade { fill: #95c53c; }
+.art-trunk { stroke: #30472a; stroke-width: 4; stroke-linecap: round; }
+.art-canopy-l { fill: #69b437; }
+.art-canopy-r { fill: #559c2a; }
+.art-weave { stroke: #2f4bd7; stroke-width: 2.5; stroke-opacity: 0.45; fill: none; }
+.art-card { fill: #ffffff; stroke: #b8d3df; stroke-width: 2; }
+.art-card-line { fill: #cfdbe6; }
+.art-card-accent { fill: #2f4bd7; }
+.art-node { fill: #2f4bd7; }
+@media (prefers-color-scheme: dark) {
+  .side-art { background: #16222f; }
+  .art-sky { fill: #16222f; }
+  .art-cloud { fill: #213244; }
+  .art-city { fill: #1c2b3a; }
+  .art-hill-back { fill: #2b4c28; }
+  .art-hill-front { fill: #355e2e; }
+  .art-hill-shade { fill: #2b4e25; }
+  .art-trunk { stroke: #172415; }
+  .art-canopy-l { fill: #417a34; }
+  .art-canopy-r { fill: #346329; }
+  .art-weave { stroke: #8ea2f8; stroke-opacity: 0.5; }
+  .art-card { fill: #1c2430; stroke: #314357; }
+  .art-card-line { fill: #3a4f66; }
+  .art-card-accent { fill: #8ea2f8; }
+  .art-node { fill: #8ea2f8; }
+}
 header.top {
   display: flex; align-items: center; justify-content: space-between;
   padding: 1rem 0; border-bottom: 1px solid var(--color-border);
@@ -157,6 +202,11 @@ footer.foot a:hover { color: var(--color-accent); }
   opacity: 0; pointer-events: none; transition: opacity 0.2s var(--ease-out);
 }
 .toast.show { opacity: 1; }
+@media (max-width: 59.99rem) {
+  .page-shell { display: block; }
+  .side-art { display: none; }
+  .wrap { max-width: 56rem; padding: 0 1.25rem 4rem; }
+}
 @media (max-width: 40rem) {
   .hero h1 { font-size: 1.5rem; }
   section.block h2 { font-size: 1.25rem; line-height: 1.3; }
@@ -169,6 +219,80 @@ footer.foot a:hover { color: var(--color-accent); }
 </style>
 </head>
 <body>
+<div class="page-shell">
+  <aside class="side-art" aria-hidden="true">
+    <svg viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <rect class="art-sky" width="800" height="1000"/>
+      <!-- Soft geometric clouds -->
+      <g class="art-cloud">
+        <rect x="70" y="130" width="160" height="16" rx="8"/>
+        <rect x="115" y="158" width="190" height="14" rx="7"/>
+        <rect x="50" y="184" width="110" height="14" rx="7"/>
+        <circle cx="255" cy="138" r="7"/>
+        <circle cx="330" cy="165" r="6"/>
+        <rect x="520" y="170" width="180" height="16" rx="8"/>
+        <rect x="470" y="198" width="210" height="14" rx="7"/>
+        <rect x="560" y="224" width="130" height="14" rx="7"/>
+        <circle cx="445" cy="205" r="6"/>
+        <rect x="120" y="340" width="150" height="14" rx="7"/>
+        <rect x="85" y="366" width="130" height="12" rx="6"/>
+        <circle cx="292" cy="347" r="5"/>
+      </g>
+      <!-- Subtle distant skyline -->
+      <path class="art-city" d="M0 780 L0 650 L55 650 L55 610 L110 610 L110 660 L150 660 L150 585 L215 585 L215 645 L270 645 L270 605 L335 605 L335 655 L395 655 L395 575 L465 575 L465 645 L520 645 L520 615 L585 615 L585 660 L645 660 L645 595 L715 595 L715 650 L800 650 L800 780 Z"/>
+      <!-- Horizontal-Vertical Weaving cards & connections -->
+      <path class="art-weave" d="M250 320 H540 M395 230 V480 M250 320 L395 450 L540 320"/>
+      <g>
+        <rect class="art-card" x="155" y="260" width="150" height="104" rx="12"/>
+        <rect class="art-card-accent" x="175" y="282" width="54" height="8" rx="4"/>
+        <rect class="art-card-line" x="175" y="302" width="108" height="7" rx="3.5"/>
+        <rect class="art-card-line" x="175" y="318" width="88" height="7" rx="3.5"/>
+        <rect class="art-card-line" x="175" y="334" width="96" height="7" rx="3.5"/>
+      </g>
+      <g>
+        <rect class="art-card" x="485" y="255" width="160" height="108" rx="12"/>
+        <rect class="art-card-accent" x="505" y="278" width="64" height="8" rx="4"/>
+        <rect class="art-card-line" x="505" y="298" width="118" height="7" rx="3.5"/>
+        <rect class="art-card-line" x="505" y="314" width="94" height="7" rx="3.5"/>
+        <rect class="art-card-line" x="505" y="330" width="108" height="7" rx="3.5"/>
+      </g>
+      <g>
+        <rect class="art-card" x="315" y="408" width="165" height="110" rx="12"/>
+        <rect class="art-card-accent" x="335" y="430" width="68" height="8" rx="4"/>
+        <rect class="art-card-line" x="335" y="450" width="124" height="7" rx="3.5"/>
+        <rect class="art-card-line" x="335" y="466" width="104" height="7" rx="3.5"/>
+        <rect class="art-card-line" x="335" y="482" width="114" height="7" rx="3.5"/>
+      </g>
+      <circle class="art-node" cx="305" cy="312" r="6"/>
+      <circle class="art-node" cx="485" cy="312" r="6"/>
+      <circle class="art-node" cx="395" cy="408" r="6"/>
+      <circle class="art-node" cx="395" cy="230" r="5"/>
+      <!-- Rolling foreground hills & minimalist trees -->
+      <path class="art-hill-back" d="M360 1000 C480 840, 640 815, 800 845 L800 1000 Z"/>
+      <path class="art-hill-front" d="M0 855 C190 790, 460 805, 760 1000 L0 1000 Z"/>
+      <rect class="art-hill-shade" x="165" y="885" width="110" height="12" rx="6"/>
+      <rect class="art-hill-shade" x="210" y="910" width="130" height="12" rx="6"/>
+      <rect class="art-hill-shade" x="180" y="936" width="90" height="12" rx="6"/>
+      <!-- Left main tree -->
+      <path class="art-canopy-l" d="M180 650 A58 58 0 0 0 180 766 Z"/>
+      <path class="art-canopy-r" d="M180 650 A58 58 0 0 1 180 766 Z"/>
+      <line class="art-trunk" x1="180" y1="716" x2="180" y2="832"/>
+      <line class="art-trunk" x1="180" y1="736" x2="158" y2="714"/>
+      <line class="art-trunk" x1="180" y1="726" x2="202" y2="706"/>
+      <!-- Mid small tree -->
+      <path class="art-canopy-l" d="M355 735 A34 34 0 0 0 355 803 Z"/>
+      <path class="art-canopy-r" d="M355 735 A34 34 0 0 1 355 803 Z"/>
+      <line class="art-trunk" x1="355" y1="774" x2="355" y2="844"/>
+      <line class="art-trunk" x1="355" y1="786" x2="342" y2="773"/>
+      <!-- Right trees -->
+      <path class="art-canopy-l" d="M625 735 A22 32 0 0 0 625 799 Z"/>
+      <path class="art-canopy-r" d="M625 735 A22 32 0 0 1 625 799 Z"/>
+      <line class="art-trunk" x1="625" y1="774" x2="625" y2="844"/>
+      <path class="art-canopy-l" d="M685 758 A18 26 0 0 0 685 810 Z"/>
+      <path class="art-canopy-r" d="M685 758 A18 26 0 0 1 685 810 Z"/>
+      <line class="art-trunk" x1="685" y1="790" x2="685" y2="846"/>
+    </svg>
+  </aside>
 <div class="wrap">
   <header class="top">
     <div class="wordmark">memit<span>.</span></div>
@@ -211,6 +335,7 @@ footer.foot a:hover { color: var(--color-accent); }
     <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>
   </footer>
 </div>
+</div>
 
 <button class="btn btn-primary fab" id="fabBtn" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
 
@@ -232,7 +357,7 @@ footer.foot a:hover { color: var(--color-accent); }
 (function () {
   var I18N = {
     en: {
-      title: "memit · personal wiki on Cloudflare",
+      title: "Memit",
       hero_headline: "Every time I dig through old notes, I can't find the one I want.",
       hero_sub: "Paste something in and memit keeps it. Three months later, it's still there.",
       cta_connect: "Connect memit to your AI",
@@ -258,7 +383,7 @@ footer.foot a:hover { color: var(--color-accent); }
       prompt: "Install the memit skill so you can use my memit wiki. The package is here: __ORIGIN__/download/skill.zip — the details are inside."
     },
     zh: {
-      title: "memit · 跑在 Cloudflare 上的个人 wiki",
+      title: "Memit",
       hero_headline: "每次翻旧笔记，都找不到要找的那篇",
       hero_sub: "东西粘进来，memit 记好。三个月后还找得到。",
       cta_connect: "把 memit 接进你的 AI",

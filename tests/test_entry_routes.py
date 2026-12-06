@@ -238,6 +238,12 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert BUILD_INFO["commit_short"] not in body
             assert "Copy MCP URL" not in body
             assert "复制 MCP 地址" not in body
+            assert "<title>Memit</title>" in body
+            assert "跑在 Cloudflare" not in body
+            assert "personal wiki on Cloudflare" not in body
+            assert 'class="page-shell"' in body
+            assert 'class="side-art"' in body
+            assert ".side-art { display: none; }" in body
             assert 'href="/mcp"' not in body
             assert 'id="copyMcpBtn"' not in body
             assert 'data-i18n="foot_mcp"' not in body
