@@ -8,13 +8,16 @@ AI assistants solve problems well, but forget what worked last month. **Memit** 
 
 ## What Makes Memit Different?
 
-- **Evidence Over Guesswork**: Every claim cites a real, locatable source (email, PDF page, or execution log) and carries a shelf-life date. Placeholders and fabricated citations are rejected.
-- **Server-Side Quality Gate**: Submissions pass structural checks and server-side LLM review before becoming official versions.
-- **Exact + Semantic Hybrid Search**: Combines exact keyword matching (CVEs, versions, commands) with semantic search, warning agents about similar pages before duplicates are created.
-- **Connected Knowledge ("Horizontal-Vertical Weaving")**: Canonical tags, cross-page citations, and dependency tracking link pages into a living graph with full version history.
-- **Three Ways In**: **MCP** (`POST /mcp`), **Email** (ingest raw threads/PDFs with original retention), and **HTTP API** (`/api/v1/*`).
-- **Unified Accounts & Fine-Grained Access**: Email/password login + OIDC (matched automatically by verified email), personal MCP tokens per user, and per-page/topic/user/IP rules (public read by default).
-- **Zero-Maintenance Serverless**: Runs on Cloudflare's free tier (Workers, D1, R2, Vectorize) — no Redis or container cluster needed.
+The interface is not the difference. Notion, Obsidian, and most note tools now offer MCP access too — an agent can read and write anywhere. What differs is what happens before a write lands: the constraint sits before the write, not after.
+
+- **Constrained before the write, not cleaned up after.** A submission must satisfy a flat 30+ field contract — title, summary, why it was kept, what problem it solved, tags, keywords — enforced by the tool, not by asking the agent nicely in a prompt. Before it becomes a version, it passes structural checks and server-side review, and the agent is warned about similar pages before a duplicate can be created.
+- **Compiled, not appended.** New content is merged into the existing page it belongs to instead of creating another near-duplicate page. One subject, one page — not a pile of overlapping notes.
+- **Evidence with an expiry date.** Every claim cites a real, locatable source, and every page carries a shelf-life date — the knowledge shows when it expires instead of pretending to be timeless.
+- **Exact + semantic hybrid search.** Exact keyword matching (CVEs, versions, commands) together with semantic search, so both precise lookups and near-matches come back.
+- **Connected knowledge ("Horizontal-Vertical Weaving").** Canonical tags, cross-page citations, and dependency tracking link pages into a living graph with full version history.
+- **Three ways in.** MCP (`POST /mcp`), email (ingest raw threads/PDFs with original retention), and HTTP API (`/api/v1/*`).
+- **Unified accounts & fine-grained access.** Email/password login + OIDC (matched automatically by verified email), personal MCP tokens per user, and per-page/topic/user/IP rules (public read by default).
+- **Zero-maintenance serverless.** Runs on Cloudflare's free tier (Workers, D1, R2, Vectorize) — no Redis or container cluster needed.
 
 ## Start Here: Agent Skill & Live Read-Only Wikis
 
@@ -43,11 +46,11 @@ npx wrangler secret put LLM_API_KEY        # set LLM_BASE_URL & LLM_MODEL in wra
 uv run pywrangler sync && npx wrangler deploy
 ```
 
-*(Optional)* Set `BOOTSTRAP_ADMIN_EMAILS` to restrict initial admin accounts, `OIDC_ISSUER` / `OIDC_AUDIENCE` for OIDC login, `JMAP_SESSION_URL` / `JMAP_USERNAME` / `JMAP_PASSWORD` + `MEMIT_EMAIL_TOKEN_SECRET` for verification & password-reset emails, or `EMAIL_ALLOWED_SENDERS` to restrict email ingestion.
+*(Optional)* Set `OIDC_ISSUER` and `OIDC_AUDIENCE` for OIDC login, or `EMAIL_ALLOWED_SENDERS` to restrict email ingestion.
 
 ## Writing & Managing Your Own Instance
 
-1. **Account, Email Verification & Personal MCP Token**: Register (`POST /api/v1/auth/register`; the first user becomes admin when `BOOTSTRAP_ADMIN_EMAILS` is unset), open the verification link sent to your inbox (`GET /api/v1/auth/verify-email?token=...` when outbound JMAP is configured), log in (`POST /api/v1/auth/login`), and mint a personal MCP token (`POST /api/v1/users/me/tokens`). Unverified accounts can log in and read, while MCP writes, password changes, and password resets require a verified email. OIDC users with verified emails bind automatically.
+1. **Account & Personal MCP Token**: Register (`POST /api/v1/auth/register`, first user becomes admin), log in (`POST /api/v1/auth/login`), and mint a personal MCP token (`POST /api/v1/users/me/tokens`). OIDC users with verified emails bind automatically.
 2. **Write via MCP**: Add `Authorization: Bearer <your-mcp-token>` to your MCP client, then let your AI **search before writing** (`search_wiki` / `find_similar_pages`) and submit verified notes (`submit_wiki_page`).
 
 ## Documentation

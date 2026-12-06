@@ -8,9 +8,12 @@ AI 助手很擅长解决眼前的问题，却常常记不住上个月究竟是�
 
 ## Memit 有什么特色？
 
-- **有据可查，拒绝幻觉**：每条结论必须对应可定位的真实来源（邮件、PDF 页码或实测记录）并标注保质期；占位敷衍与编造出处会被直接拒收。
-- **服务端自动把关**：提交前先经过结构校验与服务端 LLM 内容审核，不通过不生成正式版本。
-- **精确 + 语义双通道检索**：同时支持精确查找（CVE、版本号、命令行）与语义理解，写入前主动提示相似页面，避免重复建设。
+差别不在接口。Notion、Obsidian 这些现在也都有 MCP 接入，Agent 在哪都能读写。差别在写入之前发生了什么：约束卡在写入前，而不是事后整理。
+
+- **先过关，再成页**：提交要按规矩填——标题、摘要、为什么留、解决了什么问题、标签、关键词，一共 30 多个字段，缺了不行，由工具卡着，不是在提示词里商量。成页之前还要过结构校验和服务端审核，撞上相似页面会先收到警告，重复建不出来。
+- **合进已有页面，不另起一页**：新内容会合并进它本该属于的已有页面，而不是再建一个差不多的新页面。一个主题只有一页，不是一堆重叠的笔记。
+- **证据带保质期**：每条结论都要对应可定位的真实来源，每页都标保质期，过期了看得出来，不会悄悄放着变质。
+- **精确查和语义查一起用**：CVE、版本号、命令行能精确命中，意思相近的也能找回来。
 - **“连横合纵”的知识网络**：以规范化标签、跨页引用与依赖追踪串联页面，并保留不可变版本历史。
 - **三入口协同**：**MCP**（`POST /mcp`）、**邮件接入**（投递原始邮件/PDF 并永久保留原件）与 **HTTP API**（`/api/v1/*`）。
 - **统一账号与细粒度权限**：本地邮箱注册登录 + OIDC（已验证邮箱自动绑定）、每用户独立个人 MCP Token，以及按页面/分类/标签/用户/IP 的权限规则（默认公开可读）。
@@ -43,11 +46,11 @@ npx wrangler secret put LLM_API_KEY        # 在 wrangler.jsonc 中配置 LLM_BA
 uv run pywrangler sync && npx wrangler deploy
 ```
 
-*（可选）* 配置 `BOOTSTRAP_ADMIN_EMAILS` 指定初始管理员邮箱、`OIDC_ISSUER` / `OIDC_AUDIENCE` 开启 OIDC 登录、`JMAP_SESSION_URL` / `JMAP_USERNAME` / `JMAP_PASSWORD` + `MEMIT_EMAIL_TOKEN_SECRET` 启用验证与重置密码邮件，或配置 `EMAIL_ALLOWED_SENDERS` 限制邮件发件人白名单。
+*（可选）* 配置 `OIDC_ISSUER` / `OIDC_AUDIENCE` 开启 OIDC 登录，或配置 `EMAIL_ALLOWED_SENDERS` 限制邮件发件人白名单。
 
 ## 写入与管理自己的实例
 
-1. **账号、邮箱验证与个人 MCP Token**：注册（`POST /api/v1/auth/register`；未配置 `BOOTSTRAP_ADMIN_EMAILS` 时首位用户自动成为管理员）、点击收件箱中的验证链接完成邮箱验证（`GET /api/v1/auth/verify-email?token=...`，启用 JMAP 发信时）、登录（`POST /api/v1/auth/login`）并生成个人 MCP Token（`POST /api/v1/users/me/tokens`）。未验证邮箱前仅允许登录与读取，MCP 写入、修改密码与重置密码均需先完成邮箱验证；启用 OIDC 时已验证邮箱会自动绑定。
+1. **账号与个人 MCP Token**：注册（`POST /api/v1/auth/register`，首位用户自动成为管理员）、登录（`POST /api/v1/auth/login`）并生成个人 MCP Token（`POST /api/v1/users/me/tokens`）；启用 OIDC 时已验证邮箱会自动绑定。
 2. **通过 MCP 写入**：在 MCP 客户端配置 `Authorization: Bearer <你的 MCP Token>`，遵循“先查后写”（`search_wiki` / `find_similar_pages` -> `submit_wiki_page`）即可沉淀已验证知识。
 
 ## 相关文档
