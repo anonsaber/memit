@@ -54,4 +54,4 @@ PY
 
 python3 scripts/write_build_info.py
 ./scripts/dev-container.sh exec bash -c \
-  "uv run --no-sync pywrangler sync && wrangler deploy"
+  "rm -rf .venv-workers && uv run --no-sync pywrangler sync && wrangler deploy"
