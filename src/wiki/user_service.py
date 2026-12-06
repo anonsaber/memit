@@ -326,9 +326,8 @@ async def setup_initial_admin(
         created_at=now_iso,
         updated_at=now_iso,
     )
-    try:
-        await user_store.create_user(record)
-    except DuplicateEmailError:
+    created = await user_store.create_initial_admin_user(record)
+    if created is None:
         return OperationResult(
             False,
             "forbidden",

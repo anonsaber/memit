@@ -251,3 +251,40 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
             "deepseek-chat",
             "sk-deepseek-test-123456",
         )
+
+        # First admin user has email_verified=True without outbound mail and can issue MCP tokens.
+        tok_resp = await client.post(
+            "/api/v1/users/me/tokens",
+            headers=admin_headers,
+            json={"name": "bootstrap-mcp"},
+        )
+        assert tok_resp.status_code == 201
+
+        # Re-enable self-registration and confirm the 2nd user is unverified, non-admin, and blocked from /admin.
+        await client.put(
+            "/api/v1/admin/settings",
+            headers=admin_headers,
+            json={"allow_self_registration": True},
+        )
+        reg2 = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "second@example.com",
+                "password": "CorrectHorseBatteryStaple99!",
+            },
+        )
+        assert reg2.status_code == 200
+        login2 = await client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "second@example.com",
+                "password": "CorrectHorseBatteryStaple99!",
+            },
+        )
+        assert login2.status_code == 200
+        login2_json = login2.json()
+        assert login2_json["is_admin"] is False
+        assert login2_json["email_verified"] is False
+        second_headers = {"Authorization": f"Bearer {login2_json['access_token']}"}
+        assert (await client.get("/api/v1/admin/settings", headers=second_headers)).status_code == 403
+        assert (await client.put("/api/v1/admin/settings", headers=second_headers, json={})).status_code == 403

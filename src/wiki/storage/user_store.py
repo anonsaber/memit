@@ -105,6 +105,10 @@ class UserStore(Protocol):
         """Persist a new user; raises DuplicateEmailError if email already exists."""
         ...
 
+    async def create_initial_admin_user(self, user: UserRecord) -> UserRecord | None:
+        """Atomically insert `user` only if `users` is empty; returns None if already non-empty."""
+        ...
+
     async def update_user(
         self,
         user_id: str,
@@ -217,6 +221,32 @@ class SqliteUserStore:
         except sqlite3.IntegrityError as exc:
             raise DuplicateEmailError(f"Email {user.email!r} is already registered.") from exc
         return user
+
+    async def create_initial_admin_user(self, user: UserRecord) -> UserRecord | None:
+        roles_json = json.dumps(sorted(user.roles), ensure_ascii=False)
+        with self._conn:
+            cur = self._conn.execute(
+                """
+                INSERT INTO users (
+                    user_id, email, display_name, password_hash,
+                    roles_json, status, email_verified, created_at, updated_at
+                )
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (SELECT 1 FROM users)
+                """,
+                (
+                    user.user_id,
+                    user.email.strip().lower(),
+                    user.display_name,
+                    user.password_hash,
+                    roles_json,
+                    user.status,
+                    1 if user.email_verified else 0,
+                    user.created_at,
+                    user.updated_at,
+                ),
+            )
+        return user if cur.rowcount == 1 else None
 
     async def update_user(
         self,
@@ -454,6 +484,36 @@ class D1UserStore:
                 raise DuplicateEmailError(f"Email {user.email!r} is already registered.") from exc
             raise
         return user
+
+    async def create_initial_admin_user(self, user: UserRecord) -> UserRecord | None:
+        roles_json = json.dumps(sorted(user.roles), ensure_ascii=False)
+        result = (
+            await self._db.prepare(
+                """
+                INSERT INTO users (
+                    user_id, email, display_name, password_hash,
+                    roles_json, status, email_verified, created_at, updated_at
+                )
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (SELECT 1 FROM users)
+                """
+            )
+            .bind(
+                user.user_id,
+                user.email.strip().lower(),
+                user.display_name,
+                user.password_hash,
+                roles_json,
+                user.status,
+                1 if user.email_verified else 0,
+                user.created_at,
+                user.updated_at,
+            )
+            .run()
+        )
+        meta = _to_py(getattr(result, "meta", None))
+        changes = int(meta.get("changes", 0)) if isinstance(meta, dict) else 0
+        return user if changes == 1 else None
 
     async def update_user(
         self,
