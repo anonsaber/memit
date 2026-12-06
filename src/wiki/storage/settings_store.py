@@ -13,6 +13,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from wiki.auth import resolve_min_password_length
 from wiki.storage.bootstrap import ensure_d1_schema, ensure_sqlite_schema
 
 SETTING_KEYS: frozenset[str] = frozenset(
@@ -23,13 +24,28 @@ SETTING_KEYS: frozenset[str] = frozenset(
         "allow_self_registration",
         "email_allowed_senders",
         "public_base_url",
+        "memit_email_token_secret",
+        "jmap_session_url",
+        "jmap_username",
+        "jmap_password",
+        "jmap_from_email",
+        "password_min_length",
+        "bootstrap_admin_emails",
+        "force_https_redirect",
+        "oidc_issuer",
+        "oidc_audience",
+        "oidc_jwks_url",
+        "oidc_algorithms",
+        "oidc_actor_claim",
+        "oidc_roles_claim",
+        "oidc_provider_name",
     }
 )
 
 
 @dataclass(frozen=True, slots=True)
 class EnvConfigDefaults:
-    """Snapshot of Worker environment/secret values used as fallback or secret override."""
+    """Snapshot of Worker environment/secret values used as fallback when D1 is unset."""
 
     llm_base_url: str
     llm_model: str
@@ -37,6 +53,21 @@ class EnvConfigDefaults:
     allow_self_registration: bool
     email_allowed_senders: tuple[str, ...]
     public_base_url: str
+    memit_email_token_secret: str = ""
+    jmap_session_url: str = ""
+    jmap_username: str = ""
+    jmap_password: str = ""
+    jmap_from_email: str = ""
+    password_min_length: int = 12
+    bootstrap_admin_emails: tuple[str, ...] = ()
+    force_https_redirect: bool = True
+    oidc_issuer: str = ""
+    oidc_audience: str = ""
+    oidc_jwks_url: str = ""
+    oidc_algorithms: tuple[str, ...] = ("RS256", "ES256", "PS256")
+    oidc_actor_claim: str = "sub"
+    oidc_roles_claim: str = "groups"
+    oidc_provider_name: str = "oidc"
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +81,23 @@ class RuntimeSiteConfig:
     allow_self_registration: bool
     email_allowed_senders: tuple[str, ...]
     public_base_url: str
+    memit_email_token_secret: str
+    memit_email_token_secret_source: str
+    jmap_session_url: str
+    jmap_username: str
+    jmap_password: str
+    jmap_password_source: str
+    jmap_from_email: str
+    password_min_length: int
+    bootstrap_admin_emails: tuple[str, ...]
+    force_https_redirect: bool
+    oidc_issuer: str
+    oidc_audience: str
+    oidc_jwks_url: str
+    oidc_algorithms: tuple[str, ...]
+    oidc_actor_claim: str
+    oidc_roles_claim: str
+    oidc_provider_name: str
 
 
 class SiteSettingsStore(Protocol):
@@ -170,57 +218,88 @@ def parse_csv_setting(raw: str) -> tuple[str, ...]:
     return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
 
+def _resolve_secret(db_val: str, env_val: str) -> tuple[str, str]:
+    db_clean = db_val.strip()
+    env_clean = env_val.strip()
+    if db_clean:
+        return db_clean, "database"
+    if env_clean:
+        return env_clean, "secret"
+    return "", "none"
+
+
+def _resolve_str(
+    db_settings: dict[str, str],
+    key: str,
+    env_val: str,
+    *,
+    strip_slash: bool = False,
+) -> str:
+    val = db_settings[key].strip() if key in db_settings else env_val.strip()
+    return val.rstrip("/") if strip_slash else val
+
+
 def resolve_runtime_config(
     env_defaults: EnvConfigDefaults,
     db_settings: dict[str, str],
 ) -> RuntimeSiteConfig:
-    """Resolve effective runtime config.
+    """Resolve effective runtime config (D1 `site_settings` beats Cloudflare env/secrets)."""
+    effective_key, key_source = _resolve_secret(
+        db_settings.get("llm_api_key", ""), env_defaults.llm_api_key
+    )
+    email_secret, email_secret_source = _resolve_secret(
+        db_settings.get("memit_email_token_secret", ""), env_defaults.memit_email_token_secret
+    )
+    jmap_password, jmap_password_source = _resolve_secret(
+        db_settings.get("jmap_password", ""), env_defaults.jmap_password
+    )
 
-    Precedence:
-    - llm_api_key: Worker Secret (`env_defaults.llm_api_key`) wins when set;
-      otherwise D1 `site_settings["llm_api_key"]`.
-    - Other SPA-managed settings: D1 `site_settings` wins when present,
-      falling back to `env_defaults`.
-    """
-    secret_key = env_defaults.llm_api_key.strip()
-    db_key = db_settings.get("llm_api_key", "").strip()
-    if secret_key:
-        effective_key = secret_key
-        key_source = "secret"
-    elif db_key:
-        effective_key = db_key
-        key_source = "database"
-    else:
-        effective_key = ""
-        key_source = "none"
-
-    if "llm_base_url" in db_settings and db_settings["llm_base_url"].strip():
-        base_url = db_settings["llm_base_url"].strip().rstrip("/")
-    else:
-        base_url = env_defaults.llm_base_url.strip().rstrip("/")
-
-    if "llm_model" in db_settings and db_settings["llm_model"].strip():
-        model = db_settings["llm_model"].strip()
-    else:
-        model = env_defaults.llm_model.strip()
-
-    if "allow_self_registration" in db_settings:
-        allow_reg = parse_bool_setting(
-            db_settings["allow_self_registration"],
-            env_defaults.allow_self_registration,
-        )
-    else:
-        allow_reg = env_defaults.allow_self_registration
-
-    if "email_allowed_senders" in db_settings:
-        allowed_senders = parse_csv_setting(db_settings["email_allowed_senders"])
-    else:
-        allowed_senders = env_defaults.email_allowed_senders
-
-    if "public_base_url" in db_settings:
-        public_base = db_settings["public_base_url"].strip().rstrip("/")
-    else:
-        public_base = env_defaults.public_base_url.strip().rstrip("/")
+    base_url = (
+        db_settings["llm_base_url"].strip().rstrip("/")
+        if "llm_base_url" in db_settings and db_settings["llm_base_url"].strip()
+        else env_defaults.llm_base_url.strip().rstrip("/")
+    )
+    model = (
+        db_settings["llm_model"].strip()
+        if "llm_model" in db_settings and db_settings["llm_model"].strip()
+        else env_defaults.llm_model.strip()
+    )
+    allow_reg = (
+        parse_bool_setting(db_settings["allow_self_registration"], env_defaults.allow_self_registration)
+        if "allow_self_registration" in db_settings
+        else env_defaults.allow_self_registration
+    )
+    allowed_senders = (
+        parse_csv_setting(db_settings["email_allowed_senders"])
+        if "email_allowed_senders" in db_settings
+        else env_defaults.email_allowed_senders
+    )
+    public_base = _resolve_str(
+        db_settings, "public_base_url", env_defaults.public_base_url, strip_slash=True
+    )
+    bootstrap_admins = (
+        parse_csv_setting(db_settings["bootstrap_admin_emails"])
+        if "bootstrap_admin_emails" in db_settings
+        else env_defaults.bootstrap_admin_emails
+    )
+    force_https = (
+        parse_bool_setting(db_settings["force_https_redirect"], env_defaults.force_https_redirect)
+        if "force_https_redirect" in db_settings
+        else env_defaults.force_https_redirect
+    )
+    min_pw_len = (
+        resolve_min_password_length(db_settings["password_min_length"].strip() or None)
+        if "password_min_length" in db_settings and db_settings["password_min_length"].strip()
+        else env_defaults.password_min_length
+    )
+    raw_oidc_algs = _resolve_str(
+        db_settings, "oidc_algorithms", ",".join(env_defaults.oidc_algorithms)
+    )
+    oidc_algs = tuple(a.strip() for a in raw_oidc_algs.split(",") if a.strip()) or (
+        "RS256",
+        "ES256",
+        "PS256",
+    )
 
     return RuntimeSiteConfig(
         llm_base_url=base_url,
@@ -230,6 +309,28 @@ def resolve_runtime_config(
         allow_self_registration=allow_reg,
         email_allowed_senders=allowed_senders,
         public_base_url=public_base,
+        memit_email_token_secret=email_secret,
+        memit_email_token_secret_source=email_secret_source,
+        jmap_session_url=_resolve_str(db_settings, "jmap_session_url", env_defaults.jmap_session_url),
+        jmap_username=_resolve_str(db_settings, "jmap_username", env_defaults.jmap_username),
+        jmap_password=jmap_password,
+        jmap_password_source=jmap_password_source,
+        jmap_from_email=_resolve_str(db_settings, "jmap_from_email", env_defaults.jmap_from_email),
+        password_min_length=min_pw_len,
+        bootstrap_admin_emails=bootstrap_admins,
+        force_https_redirect=force_https,
+        oidc_issuer=_resolve_str(db_settings, "oidc_issuer", env_defaults.oidc_issuer),
+        oidc_audience=_resolve_str(db_settings, "oidc_audience", env_defaults.oidc_audience),
+        oidc_jwks_url=_resolve_str(db_settings, "oidc_jwks_url", env_defaults.oidc_jwks_url),
+        oidc_algorithms=oidc_algs,
+        oidc_actor_claim=_resolve_str(db_settings, "oidc_actor_claim", env_defaults.oidc_actor_claim)
+        or "sub",
+        oidc_roles_claim=_resolve_str(db_settings, "oidc_roles_claim", env_defaults.oidc_roles_claim)
+        or "groups",
+        oidc_provider_name=_resolve_str(
+            db_settings, "oidc_provider_name", env_defaults.oidc_provider_name
+        )
+        or "oidc",
     )
 
 

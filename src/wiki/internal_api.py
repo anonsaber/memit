@@ -24,6 +24,7 @@ from wiki.auth import (
     is_admin_principal,
     is_email_verified_principal,
     normalize_email,
+    resolve_min_password_length,
     unverified_email_message,
 )
 from wiki.auth_pages import build_email_verified_html, build_password_reset_form_html
@@ -34,7 +35,7 @@ from wiki.email_ingest import (
     ingest_raw_email,
     retrieve_original_asset_authorized,
 )
-from wiki.jmap_mail import JmapMailError, JmapMailSender
+from wiki.jmap_mail import JmapMailError, JmapMailSender, JmapTransport, build_jmap_mail_sender
 from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
 from wiki.password_breach import PasswordBreachChecker
 from wiki.review import ContentReviewer, HttpJsonPoster, test_openai_connection
@@ -48,7 +49,7 @@ from wiki.search_graph import (
     search_wiki_pages,
 )
 from wiki.storage import EmailAssetStore, QueryStore, UserStore, WikiStorage
-from wiki.storage.settings_store import RuntimeConfigHolder, mask_secret
+from wiki.storage.settings_store import RuntimeConfigHolder, RuntimeSiteConfig, mask_secret
 from wiki.submission import (
     delete_wiki_page,
     diff_wiki_revisions,
@@ -108,10 +109,59 @@ def build_internal_api_routes(
     allowed_email_senders: Sequence[str] = (),
     runtime_config_holder: RuntimeConfigHolder | None = None,
     llm_test_poster: HttpJsonPoster | None = None,
+    jmap_transport: JmapTransport | None = None,
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
     clean_public_base = public_base_url.strip().rstrip("/")
+
+    async def _effective_mailer() -> JmapMailSender | None:
+        if runtime_config_holder is not None and jmap_transport is not None:
+            cfg = await runtime_config_holder.get()
+            dynamic_mailer = build_jmap_mail_sender(
+                session_url=cfg.jmap_session_url,
+                username=cfg.jmap_username,
+                password=cfg.jmap_password,
+                from_email=cfg.jmap_from_email or None,
+                transport=jmap_transport,
+            )
+            if dynamic_mailer is not None:
+                return dynamic_mailer
+        return mailer
+
+    def _serialize_admin_settings(cfg: RuntimeSiteConfig, base: str) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "llm_base_url": cfg.llm_base_url,
+            "llm_model": cfg.llm_model,
+            "llm_api_key_configured": bool(cfg.llm_api_key),
+            "llm_api_key_masked": mask_secret(cfg.llm_api_key),
+            "llm_api_key_source": cfg.llm_api_key_source,
+            "allow_self_registration": cfg.allow_self_registration,
+            "email_allowed_senders": ",".join(cfg.email_allowed_senders),
+            "public_base_url": cfg.public_base_url,
+            "memit_email_token_secret_configured": bool(cfg.memit_email_token_secret),
+            "memit_email_token_secret_masked": mask_secret(cfg.memit_email_token_secret),
+            "memit_email_token_secret_source": cfg.memit_email_token_secret_source,
+            "jmap_session_url": cfg.jmap_session_url,
+            "jmap_username": cfg.jmap_username,
+            "jmap_password_configured": bool(cfg.jmap_password),
+            "jmap_password_masked": mask_secret(cfg.jmap_password),
+            "jmap_password_source": cfg.jmap_password_source,
+            "jmap_from_email": cfg.jmap_from_email,
+            "password_min_length": cfg.password_min_length,
+            "bootstrap_admin_emails": ",".join(cfg.bootstrap_admin_emails),
+            "force_https_redirect": cfg.force_https_redirect,
+            "oidc_issuer": cfg.oidc_issuer,
+            "oidc_audience": cfg.oidc_audience,
+            "oidc_jwks_url": cfg.oidc_jwks_url,
+            "oidc_algorithms": ",".join(cfg.oidc_algorithms),
+            "oidc_actor_claim": cfg.oidc_actor_claim,
+            "oidc_roles_claim": cfg.oidc_roles_claim,
+            "oidc_provider_name": cfg.oidc_provider_name,
+            "mcp_endpoint": f"{base}/mcp",
+            "skill_download_url": f"{base}/download/skill.zip",
+        }
 
     def _request_base_url(request: Request) -> str:
         """Public base URL of this deployment (prefers configured PUBLIC_BASE_URL)."""
@@ -644,24 +694,20 @@ def build_internal_api_routes(
         body = await _read_json_dict(request)
         if isinstance(body, JSONResponse):
             return body
-        effective_allow_reg = (
-            (await runtime_config_holder.get()).allow_self_registration
-            if runtime_config_holder is not None
-            else allow_self_registration
-        )
+        cfg = await runtime_config_holder.get() if runtime_config_holder is not None else None
         result = await register_local_user(
             storage=storage,
             user_store=user_store,
             email=str(body.get("email") or ""),
             password=str(body.get("password") or ""),
             display_name=str(body.get("display_name") or ""),
-            bootstrap_admin_emails=bootstrap_admin_emails,
-            allow_self_registration=effective_allow_reg,
-            min_password_length=min_password_length,
+            bootstrap_admin_emails=cfg.bootstrap_admin_emails if cfg is not None else bootstrap_admin_emails,
+            allow_self_registration=cfg.allow_self_registration if cfg is not None else allow_self_registration,
+            min_password_length=cfg.password_min_length if cfg is not None else min_password_length,
             breach_checker=breach_checker,
-            mailer=mailer,
+            mailer=await _effective_mailer(),
             base_url=_request_base_url(request),
-            token_secret=email_token_secret,
+            token_secret=cfg.memit_email_token_secret if cfg is not None else email_token_secret,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -672,12 +718,13 @@ def build_internal_api_routes(
         body = await _read_json_dict(request)
         if isinstance(body, JSONResponse):
             return body
+        cfg = await runtime_config_holder.get() if runtime_config_holder is not None else None
         result = await request_password_reset(
             user_store=user_store,
             email=str(body.get("email") or ""),
-            mailer=mailer,
+            mailer=await _effective_mailer(),
             base_url=_request_base_url(request),
-            token_secret=email_token_secret,
+            token_secret=cfg.memit_email_token_secret if cfg is not None else email_token_secret,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
@@ -688,12 +735,13 @@ def build_internal_api_routes(
         body = await _read_json_dict(request)
         if isinstance(body, JSONResponse):
             return body
+        cfg = await runtime_config_holder.get() if runtime_config_holder is not None else None
         result = await confirm_password_reset(
             user_store=user_store,
             token=str(body.get("token") or ""),
             new_password=str(body.get("new_password") or ""),
-            token_secret=email_token_secret,
-            min_password_length=min_password_length,
+            token_secret=cfg.memit_email_token_secret if cfg is not None else email_token_secret,
+            min_password_length=cfg.password_min_length if cfg is not None else min_password_length,
             breach_checker=breach_checker,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
@@ -714,10 +762,11 @@ def build_internal_api_routes(
                 status_code=503,
                 headers=_AUTH_HTML_HEADERS,
             )
+        cfg = await runtime_config_holder.get() if runtime_config_holder is not None else None
         result = await verify_email_address(
             user_store=user_store,
             token=token,
-            token_secret=email_token_secret,
+            token_secret=cfg.memit_email_token_secret if cfg is not None else email_token_secret,
         )
         return HTMLResponse(
             build_email_verified_html(result.ok, result.message),
@@ -733,7 +782,8 @@ def build_internal_api_routes(
                 {"ok": False, "status": "forbidden", "message": "Admin role is required."},
                 status_code=403,
             )
-        if mailer is None:
+        active_mailer = await _effective_mailer()
+        if active_mailer is None:
             return JSONResponse(
                 {
                     "ok": False,
@@ -758,7 +808,7 @@ def build_internal_api_routes(
         subject = str(body.get("subject") or "memit test email")
         text_body = str(body.get("body") or "This is a test email from memit.")
         try:
-            await mailer.send_mail(to, subject, text_body)
+            await active_mailer.send_mail(to, subject, text_body)
         except JmapMailError as exc:
             return JSONResponse(
                 {"ok": False, "status": "email_send_failed", "message": str(exc)},
@@ -994,22 +1044,7 @@ def build_internal_api_routes(
                 status_code=503,
             )
         cfg = await runtime_config_holder.get()
-        base = _request_base_url(request)
-        return JSONResponse(
-            {
-                "ok": True,
-                "llm_base_url": cfg.llm_base_url,
-                "llm_model": cfg.llm_model,
-                "llm_api_key_configured": bool(cfg.llm_api_key),
-                "llm_api_key_masked": mask_secret(cfg.llm_api_key),
-                "llm_api_key_source": cfg.llm_api_key_source,
-                "allow_self_registration": cfg.allow_self_registration,
-                "email_allowed_senders": ",".join(cfg.email_allowed_senders),
-                "public_base_url": cfg.public_base_url,
-                "mcp_endpoint": f"{base}/mcp",
-                "skill_download_url": f"{base}/download/skill.zip",
-            }
-        )
+        return JSONResponse(_serialize_admin_settings(cfg, _request_base_url(request)))
 
     async def admin_put_settings_handler(request: Request) -> JSONResponse:
         """Update flat site settings in D1/SQLite (admin only)."""
@@ -1025,36 +1060,43 @@ def build_internal_api_routes(
         if isinstance(body, JSONResponse):
             return body
         updates: dict[str, str] = {}
-        if "llm_base_url" in body:
-            updates["llm_base_url"] = str(body["llm_base_url"] or "").strip().rstrip("/")
-        if "llm_model" in body:
-            updates["llm_model"] = str(body["llm_model"] or "").strip()
-        if "llm_api_key" in body:
-            raw_key = str(body["llm_api_key"] or "").strip()
-            if raw_key:
-                updates["llm_api_key"] = raw_key
-        if "allow_self_registration" in body:
-            updates["allow_self_registration"] = (
-                "true" if bool(body["allow_self_registration"]) else "false"
-            )
-        if "email_allowed_senders" in body:
-            updates["email_allowed_senders"] = str(body["email_allowed_senders"] or "").strip()
-        if "public_base_url" in body:
-            updates["public_base_url"] = str(body["public_base_url"] or "").strip().rstrip("/")
+        for url_key in ("llm_base_url", "public_base_url", "jmap_session_url", "oidc_issuer", "oidc_jwks_url"):
+            if url_key in body:
+                updates[url_key] = str(body[url_key] or "").strip().rstrip("/")
+        for str_key in (
+            "llm_model",
+            "email_allowed_senders",
+            "jmap_username",
+            "jmap_from_email",
+            "bootstrap_admin_emails",
+            "oidc_audience",
+            "oidc_algorithms",
+            "oidc_actor_claim",
+            "oidc_roles_claim",
+            "oidc_provider_name",
+        ):
+            if str_key in body:
+                updates[str_key] = str(body[str_key] or "").strip()
+        for secret_key in ("llm_api_key", "memit_email_token_secret", "jmap_password"):
+            if secret_key in body:
+                raw_secret = str(body[secret_key] or "").strip()
+                if raw_secret:
+                    updates[secret_key] = raw_secret
+        for bool_key in ("allow_self_registration", "force_https_redirect"):
+            if bool_key in body:
+                updates[bool_key] = "true" if bool(body[bool_key]) else "false"
+        if "password_min_length" in body:
+            raw_len = str(body["password_min_length"] or "").strip()
+            if raw_len:
+                try:
+                    updates["password_min_length"] = str(resolve_min_password_length(raw_len))
+                except ValueError as exc:
+                    return JSONResponse(
+                        {"ok": False, "status": "validation_failed", "message": str(exc)},
+                        status_code=422,
+                    )
         cfg = await runtime_config_holder.update(updates, utc_now_iso())
-        return JSONResponse(
-            {
-                "ok": True,
-                "llm_base_url": cfg.llm_base_url,
-                "llm_model": cfg.llm_model,
-                "llm_api_key_configured": bool(cfg.llm_api_key),
-                "llm_api_key_masked": mask_secret(cfg.llm_api_key),
-                "llm_api_key_source": cfg.llm_api_key_source,
-                "allow_self_registration": cfg.allow_self_registration,
-                "email_allowed_senders": ",".join(cfg.email_allowed_senders),
-                "public_base_url": cfg.public_base_url,
-            }
-        )
+        return JSONResponse(_serialize_admin_settings(cfg, _request_base_url(request)))
 
     async def admin_test_llm_handler(request: Request) -> JSONResponse:
         """Test OpenAI-compatible LLM connectivity from /admin (admin only)."""

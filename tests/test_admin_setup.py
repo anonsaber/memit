@@ -70,7 +70,7 @@ class _StubPoster:
         return 200, {"choices": [{"message": {"content": self._reply}}]}
 
 
-def test_settings_precedence_secret_beats_db_and_db_beats_env() -> None:
+def test_settings_precedence_db_beats_env_and_secret() -> None:
     env_defaults = EnvConfigDefaults(
         llm_base_url="https://api.openai.com/v1",
         llm_model="gpt-4o-mini",
@@ -88,8 +88,8 @@ def test_settings_precedence_secret_beats_db_and_db_beats_env() -> None:
         "public_base_url": "https://wiki.example.com/",
     }
     resolved = resolve_runtime_config(env_defaults, db_settings)
-    assert resolved.llm_api_key == "sk-secret-env-1234"
-    assert resolved.llm_api_key_source == "secret"
+    assert resolved.llm_api_key == "sk-db-9999"
+    assert resolved.llm_api_key_source == "database"
     assert resolved.llm_base_url == "https://api.deepseek.com/v1"
     assert resolved.llm_model == "deepseek-chat"
     assert resolved.allow_self_registration is False
@@ -97,18 +97,18 @@ def test_settings_precedence_secret_beats_db_and_db_beats_env() -> None:
     assert resolved.public_base_url == "https://wiki.example.com"
 
 
-def test_settings_precedence_uses_db_key_when_secret_unset() -> None:
+def test_settings_precedence_falls_back_to_secret_when_db_empty() -> None:
     env_defaults = EnvConfigDefaults(
         llm_base_url="",
         llm_model="",
-        llm_api_key="",
+        llm_api_key="sk-secret-only-5678",
         allow_self_registration=True,
         email_allowed_senders=(),
         public_base_url="",
     )
-    resolved = resolve_runtime_config(env_defaults, {"llm_api_key": "sk-db-only-5678"})
-    assert resolved.llm_api_key == "sk-db-only-5678"
-    assert resolved.llm_api_key_source == "database"
+    resolved = resolve_runtime_config(env_defaults, {})
+    assert resolved.llm_api_key == "sk-secret-only-5678"
+    assert resolved.llm_api_key_source == "secret"
 
 
 @pytest.mark.asyncio
@@ -288,3 +288,31 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         second_headers = {"Authorization": f"Bearer {login2_json['access_token']}"}
         assert (await client.get("/api/v1/admin/settings", headers=second_headers)).status_code == 403
         assert (await client.put("/api/v1/admin/settings", headers=second_headers, json={})).status_code == 403
+
+        # Advanced infrastructure settings (JMAP, MEMIT_EMAIL_TOKEN_SECRET, OIDC, password policy).
+        adv_put = await client.put(
+            "/api/v1/admin/settings",
+            headers=admin_headers,
+            json={
+                "memit_email_token_secret": "email-signing-secret-xyz987",
+                "jmap_session_url": "https://api.fastmail.com/jmap/session",
+                "jmap_username": "bot@example.com",
+                "jmap_password": "jmap-app-password-secret",
+                "jmap_from_email": "noreply@example.com",
+                "password_min_length": "16",
+                "bootstrap_admin_emails": "owner@example.com",
+                "force_https_redirect": False,
+                "oidc_issuer": "https://dex.example.com",
+                "oidc_audience": "memit-cli",
+            },
+        )
+        assert adv_put.status_code == 200
+        adv_json = adv_put.json()
+        assert adv_json["memit_email_token_secret_configured"] is True
+        assert adv_json["memit_email_token_secret_source"] == "database"
+        assert adv_json["jmap_password_configured"] is True
+        assert adv_json["password_min_length"] == 16
+        assert adv_json["force_https_redirect"] is False
+        assert adv_json["oidc_issuer"] == "https://dex.example.com"
+        assert "xyz987" not in str(adv_json)
+        assert "jmap-app-password-secret" not in str(adv_json)

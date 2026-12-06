@@ -36,6 +36,7 @@ from wiki.auth import (
     OidcEmailBindingIdentityAdapter,
     OidcJwksIdentityAdapter,
     Principal,
+    RequestAuthContext,
     StaticTokenIdentityAdapter,
     WorkersFetchJsonGetter,
     resolve_min_password_length,
@@ -50,7 +51,12 @@ from wiki.email_ingest import (
     is_sender_allowed,
 )
 from wiki.internal_api import build_internal_api_routes
-from wiki.jmap_mail import JmapMailSender, WorkersFetchJmapTransport, build_jmap_mail_sender
+from wiki.jmap_mail import (
+    JmapMailSender,
+    JmapTransport,
+    WorkersFetchJmapTransport,
+    build_jmap_mail_sender,
+)
 from wiki.landing_page import build_landing_html, server_lang_from_accept_language
 from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
@@ -387,6 +393,7 @@ def build_asgi_app(
     allowed_email_senders: Sequence[str] = (),
     runtime_config_holder: RuntimeConfigHolder | None = None,
     llm_test_poster: HttpJsonPoster | None = None,
+    jmap_transport: JmapTransport | None = None,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -565,6 +572,7 @@ def build_asgi_app(
         allowed_email_senders=allowed_email_senders,
         runtime_config_holder=runtime_config_holder,
         llm_test_poster=llm_test_poster,
+        jmap_transport=jmap_transport,
     ):
         app.router.routes.append(route)
 
@@ -670,6 +678,8 @@ def _create_settings_store(env: Any, fallback_storage: WikiStorage) -> D1Setting
 
 
 def _env_config_defaults(env: Any) -> EnvConfigDefaults:
+    raw_algs = _read_env_str(env, "OIDC_ALGORITHMS") or "RS256,ES256,PS256"
+    algorithms = tuple(a.strip() for a in raw_algs.split(",") if a.strip())
     return EnvConfigDefaults(
         llm_base_url=_read_env_str(env, "LLM_BASE_URL"),
         llm_model=_read_env_str(env, "LLM_MODEL"),
@@ -677,7 +687,74 @@ def _env_config_defaults(env: Any) -> EnvConfigDefaults:
         allow_self_registration=_read_allow_self_registration(env),
         email_allowed_senders=_read_allowed_email_senders(env),
         public_base_url=_read_public_base_url(env),
+        memit_email_token_secret=_read_email_token_secret(env),
+        jmap_session_url=_read_env_str(env, "JMAP_SESSION_URL"),
+        jmap_username=_read_env_str(env, "JMAP_USERNAME"),
+        jmap_password=_read_env_str(env, "JMAP_PASSWORD"),
+        jmap_from_email=_read_env_str(env, "JMAP_FROM_EMAIL"),
+        password_min_length=_read_min_password_length(env),
+        bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
+        force_https_redirect=_read_force_https_redirect(env),
+        oidc_issuer=_read_env_str(env, "OIDC_ISSUER"),
+        oidc_audience=_read_env_str(env, "OIDC_AUDIENCE"),
+        oidc_jwks_url=_read_env_str(env, "OIDC_JWKS_URL"),
+        oidc_algorithms=algorithms,
+        oidc_actor_claim=_read_env_str(env, "OIDC_ACTOR_CLAIM") or "sub",
+        oidc_roles_claim=_read_env_str(env, "OIDC_ROLES_CLAIM") or "groups",
+        oidc_provider_name=_read_env_str(env, "OIDC_PROVIDER_NAME") or "oidc",
     )
+
+
+class _DynamicOidcIdentityAdapter:
+    """AsyncIdentityAdapter resolving OIDC settings dynamically from RuntimeConfigHolder."""
+
+    def __init__(
+        self,
+        runtime_config: RuntimeConfigHolder,
+        user_store: UserStore,
+        storage: WikiStorage,
+    ) -> None:
+        self._runtime_config = runtime_config
+        self._user_store = user_store
+        self._storage = storage
+
+    async def authenticate_async(self, context: RequestAuthContext) -> Principal | None:
+        cfg = await self._runtime_config.get()
+        if not cfg.oidc_issuer or not cfg.oidc_audience:
+            return None
+        jwks_url = cfg.oidc_jwks_url or None
+        cache_key = (
+            cfg.oidc_issuer,
+            cfg.oidc_audience,
+            jwks_url,
+            cfg.oidc_algorithms,
+            cfg.oidc_actor_claim,
+            cfg.oidc_roles_claim,
+            cfg.oidc_provider_name,
+        )
+        oidc_adapter = _JWKS_ADAPTER_CACHE.get(cache_key)
+        if oidc_adapter is None:
+            oidc_adapter = OidcJwksIdentityAdapter(
+                issuer=cfg.oidc_issuer,
+                audience=cfg.oidc_audience,
+                jwks_url=jwks_url,
+                getter=WorkersFetchJsonGetter(),
+                algorithms=cfg.oidc_algorithms,
+                actor_claim=cfg.oidc_actor_claim,
+                roles_claim=cfg.oidc_roles_claim,
+                provider_name=cfg.oidc_provider_name,
+                cache_ttl_seconds=300.0,
+                timeout_seconds=10.0,
+            )
+            _JWKS_ADAPTER_CACHE[cache_key] = oidc_adapter
+        bound = OidcEmailBindingIdentityAdapter(
+            oidc_adapter=oidc_adapter,
+            user_store=self._user_store,
+            bootstrap_admin_emails=cfg.bootstrap_admin_emails,
+            on_admin_provisioned=lambda ts: ensure_bootstrap_admin_rule(self._storage, ts),
+            allow_self_registration=cfg.allow_self_registration,
+        )
+        return await bound.authenticate_async(context)
 
 
 def create_worker_asgi_app(env: Any) -> Starlette:
@@ -687,6 +764,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
     settings_store = _create_settings_store(env, storage)
     runtime_config = RuntimeConfigHolder(_env_config_defaults(env), settings_store)
     poster = WorkersFetchJsonPoster()
+    jmap_transport = WorkersFetchJmapTransport()
 
     async def _resolve_llm_creds() -> tuple[str, str, str]:
         cfg = await runtime_config.get()
@@ -698,8 +776,9 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         max_retries=2,
         timeout_seconds=20.0,
     )
-    identity_adapter = _build_identity_adapter_from_env(
-        env, user_store=user_store, storage=storage
+    base_chain = _build_identity_adapter_from_env(env, user_store=user_store, storage=storage)
+    identity_adapter = ChainIdentityAdapter(
+        [*base_chain._adapters, _DynamicOidcIdentityAdapter(runtime_config, user_store, storage)]
     )
     return build_asgi_app(
         identity_adapter=identity_adapter,
@@ -722,6 +801,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         allowed_email_senders=_read_allowed_email_senders(env),
         runtime_config_holder=runtime_config,
         llm_test_poster=poster,
+        jmap_transport=jmap_transport,
     )
 
 

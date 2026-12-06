@@ -36,11 +36,13 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "sign_out": "Sign Out",
         "llm_title": "LLM Content Reviewer (OpenAI-Compatible)",
         "llm_desc": "Choose a preset or enter any OpenAI-compatible base URL, model, and API key.",
+        "llm_preset": "Provider Preset",
+        "llm_custom": "Custom OpenAI-Compatible",
         "base_url": "LLM Base URL",
         "model": "LLM Model",
         "api_key": "LLM API Key",
         "api_key_ph": "Enter new key (leave blank to keep existing)",
-        "secret_badge": "Cloudflare Secret active (takes precedence over D1)",
+        "secret_badge": "Cloudflare Secret active (fallback until overridden in D1)",
         "db_badge": "Saved in D1 database",
         "none_badge": "Not configured yet",
         "test_conn": "Test Connection",
@@ -50,6 +52,22 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "allow_reg": "Allow self-registration (POST /api/v1/auth/register & OIDC auto-provisioning)",
         "public_url": "Public Base URL (optional)",
         "email_senders": "Allowed Email Senders (comma-separated, e.g. @example.com)",
+        "adv_summary": "Advanced: Outbound Email (JMAP), Token Secret, Password Policy & OIDC",
+        "email_token_secret": "Email Token Signing Secret (MEMIT_EMAIL_TOKEN_SECRET)",
+        "jmap_url": "JMAP Session URL",
+        "jmap_user": "JMAP Username",
+        "jmap_pass": "JMAP Password",
+        "jmap_from": "JMAP From Email (optional)",
+        "pw_min_len": "Min Password Length (12-128)",
+        "bootstrap_admins": "Bootstrap Admin Emails (comma-separated, optional)",
+        "force_https": "Force HTTPS Redirect",
+        "oidc_issuer": "OIDC Issuer URL",
+        "oidc_audience": "OIDC Audience",
+        "oidc_jwks": "OIDC JWKS URL (optional)",
+        "oidc_algs": "OIDC Algorithms (comma-separated)",
+        "oidc_actor_claim": "OIDC Actor Claim",
+        "oidc_roles_claim": "OIDC Roles Claim",
+        "oidc_provider": "OIDC Provider Name",
         "done_title": "Ready to Connect AI",
         "done_desc": "Your Memit instance is configured. Generate an MCP token and paste it into your AI client.",
         "mcp_url": "MCP Endpoint",
@@ -79,12 +97,14 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "sign_in": "登录",
         "sign_out": "退出登录",
         "llm_title": "内容审核模型（兼容 OpenAI API）",
-        "llm_desc": "可直接点选常用预设，或填写任意兼容 OpenAI 接口的地址、模型与 Key。",
+        "llm_desc": "可直接选择预设，或填写任意兼容 OpenAI 接口的地址、模型与 Key。",
+        "llm_preset": "服务商预设",
+        "llm_custom": "自定义 OpenAI 兼容接口",
         "base_url": "接口地址 (LLM_BASE_URL)",
         "model": "模型名称 (LLM_MODEL)",
         "api_key": "API Key (LLM_API_KEY)",
         "api_key_ph": "输入新 Key（留空则保持当前已配置值）",
-        "secret_badge": "已通过 Cloudflare Secret 配置（优先于数据库）",
+        "secret_badge": "已通过 Cloudflare Secret 配置（D1 未覆盖时生效）",
         "db_badge": "已保存至 D1 数据库",
         "none_badge": "尚未配置",
         "test_conn": "测试连通性",
@@ -94,6 +114,22 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "allow_reg": "允许自助注册（建议个人私有实例关闭此项）",
         "public_url": "公开访问域名（可选，绑定自定义域名时填写）",
         "email_senders": "允许入库的发件人/域名（英文逗号分隔，如 @motofans.club）",
+        "adv_summary": "高阶配置：邮件发信 (JMAP)、签名密钥、密码策略与 OIDC",
+        "email_token_secret": "邮件链接签名密钥 (MEMIT_EMAIL_TOKEN_SECRET)",
+        "jmap_url": "JMAP Session 地址",
+        "jmap_user": "JMAP 用户名",
+        "jmap_pass": "JMAP 密码",
+        "jmap_from": "JMAP 发件人邮箱（可选）",
+        "pw_min_len": "最小密码长度 (12-128)",
+        "bootstrap_admins": "预设管理员邮箱（英文逗号分隔，可选）",
+        "force_https": "强制 HTTPS 重定向",
+        "oidc_issuer": "OIDC Issuer 地址",
+        "oidc_audience": "OIDC Audience",
+        "oidc_jwks": "OIDC JWKS 地址（可选）",
+        "oidc_algs": "OIDC 签名算法（英文逗号分隔）",
+        "oidc_actor_claim": "OIDC Actor Claim",
+        "oidc_roles_claim": "OIDC Roles Claim",
+        "oidc_provider": "OIDC Provider 名称",
         "done_title": "配置完成，可以接入 AI 了",
         "done_desc": "点击下方按钮生成一个个人 MCP Token，将配置粘贴到 Claude / Cursor / Codex 即可开始使用。",
         "mcp_url": "MCP 接入地址",
@@ -126,9 +162,15 @@ h1{margin:0;font-size:1.55rem;letter-spacing:-.02em}
 .card h2{margin:0 0 6px;font-size:1.2rem}
 .card p.desc{margin:0 0 18px;color:var(--muted);font-size:.9rem}
 label{display:block;font-size:.85rem;font-weight:600;margin:12px 0 5px}
-input[type=text],input[type=email],input[type=password],input[type=url]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:.94rem;background:#fff}
-input:focus{outline:none;border-color:var(--accent)}
-.check-row{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:.92rem}
+input[type=text],input[type=email],input[type=password],input[type=url],select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:.94rem;background:#fff}
+input:focus,select:focus{outline:none;border-color:var(--accent)}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;font-size:.92rem;font-weight:500;cursor:pointer}
+.switch{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#d1d5db;border-radius:999px;transition:.2s}
+.slider:before{content:"";position:absolute;height:18px;width:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked+.slider{background:var(--accent)}
+.switch input:checked+.slider:before{transform:translateX(20px)}
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .pill{background:#f3f4f6;border:1px solid var(--line);border-radius:999px;padding:4px 11px;font-size:.8rem;cursor:pointer}
 .pill:hover{border-color:var(--accent);color:var(--accent)}
@@ -218,12 +260,14 @@ def build_admin_html(lang: Lang) -> str:
   <div id="panelStep2" class="card hidden">
     <h2>{html.escape(t["llm_title"])}</h2>
     <p class="desc">{html.escape(t["llm_desc"])}</p>
-    <div class="presets">
-      <button class="pill" type="button" data-url="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
-      <button class="pill" type="button" data-url="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
-      <button class="pill" type="button" data-url="https://openrouter.ai/api/v1" data-model="openai/gpt-4o-mini">OpenRouter</button>
-      <button class="pill" type="button" data-url="https://api.siliconflow.cn/v1" data-model="Qwen/Qwen2.5-72B-Instruct">SiliconFlow</button>
-    </div>
+    <label>{html.escape(t["llm_preset"])}</label>
+    <select id="llmPreset">
+      <option value="">{html.escape(t["llm_custom"])}</option>
+      <option value="https://api.openai.com/v1|gpt-4o-mini">OpenAI (gpt-4o-mini)</option>
+      <option value="https://api.deepseek.com/v1|deepseek-chat">DeepSeek (deepseek-chat)</option>
+      <option value="https://openrouter.ai/api/v1|openai/gpt-4o-mini">OpenRouter (openai/gpt-4o-mini)</option>
+      <option value="https://api.siliconflow.cn/v1|Qwen/Qwen2.5-72B-Instruct">SiliconFlow (Qwen2.5-72B)</option>
+    </select>
     <label>{html.escape(t["base_url"])}</label>
     <input id="llmBaseUrl" type="url" placeholder="https://api.openai.com/v1">
     <label>{html.escape(t["model"])}</label>
@@ -241,14 +285,61 @@ def build_admin_html(lang: Lang) -> str:
   <div id="panelStep3" class="card hidden">
     <h2>{html.escape(t["site_title"])}</h2>
     <p class="desc">{html.escape(t["site_desc"])}</p>
-    <label class="check-row">
-      <input id="allowReg" type="checkbox">
+    <label class="switch-row">
       <span>{html.escape(t["allow_reg"])}</span>
+      <span class="switch"><input id="allowReg" type="checkbox"><span class="slider"></span></span>
     </label>
     <label>{html.escape(t["public_url"])}</label>
     <input id="publicBaseUrl" type="url" placeholder="https://wiki.example.com">
     <label>{html.escape(t["email_senders"])}</label>
     <input id="emailSenders" type="text" placeholder="@example.com">
+    <details style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+      <summary style="cursor:pointer;font-weight:600;font-size:.9rem">{html.escape(t["adv_summary"])}</summary>
+      <label>{html.escape(t["email_token_secret"])} <span id="emailSecretBadge" class="badge"></span></label>
+      <input id="emailTokenSecret" type="password" placeholder="{html.escape(t["api_key_ph"])}">
+      <label>{html.escape(t["jmap_url"])}</label>
+      <input id="jmapUrl" type="url" placeholder="https://api.fastmail.com/jmap/session">
+      <label>{html.escape(t["jmap_user"])}</label>
+      <input id="jmapUser" type="text">
+      <label>{html.escape(t["jmap_pass"])} <span id="jmapPassBadge" class="badge"></span></label>
+      <input id="jmapPass" type="password" placeholder="{html.escape(t["api_key_ph"])}">
+      <label>{html.escape(t["jmap_from"])}</label>
+      <input id="jmapFrom" type="email">
+      <label>{html.escape(t["pw_min_len"])}</label>
+      <select id="pwMinLen">
+        <option value="12">12</option>
+        <option value="14">14</option>
+        <option value="16">16</option>
+        <option value="20">20</option>
+        <option value="24">24</option>
+        <option value="32">32</option>
+      </select>
+      <label>{html.escape(t["bootstrap_admins"])}</label>
+      <input id="bootstrapAdmins" type="text">
+      <label class="switch-row">
+        <span>{html.escape(t["force_https"])}</span>
+        <span class="switch"><input id="forceHttps" type="checkbox"><span class="slider"></span></span>
+      </label>
+      <label>{html.escape(t["oidc_issuer"])}</label>
+      <input id="oidcIssuer" type="url">
+      <label>{html.escape(t["oidc_audience"])}</label>
+      <input id="oidcAudience" type="text">
+      <label>{html.escape(t["oidc_jwks"])}</label>
+      <input id="oidcJwks" type="url">
+      <label>{html.escape(t["oidc_algs"])}</label>
+      <select id="oidcAlgs">
+        <option value="RS256,ES256,PS256">RS256,ES256,PS256</option>
+        <option value="RS256">RS256</option>
+        <option value="ES256">ES256</option>
+        <option value="PS256">PS256</option>
+      </select>
+      <label>{html.escape(t["oidc_actor_claim"])}</label>
+      <input id="oidcActorClaim" type="text" placeholder="sub">
+      <label>{html.escape(t["oidc_roles_claim"])}</label>
+      <input id="oidcRolesClaim" type="text" placeholder="groups">
+      <label>{html.escape(t["oidc_provider"])}</label>
+      <input id="oidcProvider" type="text" placeholder="oidc">
+    </details>
     <div class="row-actions">
       <button id="btnSaveSite" class="btn" type="button">{html.escape(t["save_next"])}</button>
     </div>
@@ -275,6 +366,7 @@ const T = {t_json};
 const TOKEN_KEY = "memit_admin_session_token";
 let state = {{ step: 1, setupLocked: false, isAdmin: false, settings: null }};
 
+function val(id) {{ return (document.getElementById(id).value || "").trim(); }}
 function getToken() {{ return localStorage.getItem(TOKEN_KEY) || ""; }}
 function setToken(v) {{ if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); }}
 function showMsg(id, ok, text) {{
@@ -313,18 +405,29 @@ async function loadSettings() {{
   document.getElementById("allowReg").checked = Boolean(s.allow_self_registration);
   document.getElementById("publicBaseUrl").value = s.public_base_url || "";
   document.getElementById("emailSenders").value = s.email_allowed_senders || "";
+  document.getElementById("jmapUrl").value = s.jmap_session_url || "";
+  document.getElementById("jmapUser").value = s.jmap_username || "";
+  document.getElementById("jmapFrom").value = s.jmap_from_email || "";
+  document.getElementById("pwMinLen").value = String(s.password_min_length || 12);
+  document.getElementById("bootstrapAdmins").value = s.bootstrap_admin_emails || "";
+  document.getElementById("forceHttps").checked = Boolean(s.force_https_redirect);
+  document.getElementById("oidcIssuer").value = s.oidc_issuer || "";
+  document.getElementById("oidcAudience").value = s.oidc_audience || "";
+  document.getElementById("oidcJwks").value = s.oidc_jwks_url || "";
+  document.getElementById("oidcAlgs").value = s.oidc_algorithms || "RS256,ES256,PS256";
+  document.getElementById("oidcActorClaim").value = s.oidc_actor_claim || "sub";
+  document.getElementById("oidcRolesClaim").value = s.oidc_roles_claim || "groups";
+  document.getElementById("oidcProvider").value = s.oidc_provider_name || "oidc";
   document.getElementById("mcpUrl").textContent = s.mcp_endpoint || (location.origin + "/mcp");
-  const badge = document.getElementById("keyBadge");
-  if (s.llm_api_key_source === "secret") {{
-    badge.className = "badge ok";
-    badge.textContent = T.secret_badge;
-  }} else if (s.llm_api_key_source === "database") {{
-    badge.className = "badge ok";
-    badge.textContent = T.db_badge + " (" + s.llm_api_key_masked + ")";
-  }} else {{
-    badge.className = "badge warn";
-    badge.textContent = T.none_badge;
-  }}
+  const setBadge = (elId, src, masked) => {{
+    const b = document.getElementById(elId);
+    if (src === "secret") {{ b.className = "badge ok"; b.textContent = T.secret_badge; }}
+    else if (src === "database") {{ b.className = "badge ok"; b.textContent = T.db_badge + " (" + masked + ")"; }}
+    else {{ b.className = "badge warn"; b.textContent = T.none_badge; }}
+  }};
+  setBadge("keyBadge", s.llm_api_key_source, s.llm_api_key_masked);
+  setBadge("emailSecretBadge", s.memit_email_token_secret_source, s.memit_email_token_secret_masked);
+  setBadge("jmapPassBadge", s.jmap_password_source, s.jmap_password_masked);
 }}
 async function refresh() {{
   const boot = await api("/api/v1/admin/bootstrap-status");
@@ -346,16 +449,19 @@ document.querySelectorAll(".step").forEach(el => el.addEventListener("click", ()
   state.step = n;
   renderPanels();
 }}));
-document.querySelectorAll(".pill").forEach(el => el.addEventListener("click", () => {{
-  document.getElementById("llmBaseUrl").value = el.dataset.url;
-  document.getElementById("llmModel").value = el.dataset.model;
-}}));
+document.getElementById("llmPreset").addEventListener("change", e => {{
+  const v = e.target.value;
+  if (!v) return;
+  const parts = v.split("|");
+  document.getElementById("llmBaseUrl").value = parts[0];
+  document.getElementById("llmModel").value = parts[1];
+}});
 document.getElementById("btnSignOut").addEventListener("click", () => {{ setToken(""); state.isAdmin = false; state.settings = null; refresh(); }});
 document.getElementById("formLogin").addEventListener("submit", async e => {{
   e.preventDefault();
   try {{
     const r = await api("/api/v1/auth/login", {{ method: "POST", body: JSON.stringify({{
-      email: document.getElementById("loginEmail").value,
+      email: val("loginEmail"),
       password: document.getElementById("loginPassword").value
     }}) }});
     setToken(r.access_token);
@@ -366,8 +472,8 @@ document.getElementById("formSetupAdmin").addEventListener("submit", async e => 
   e.preventDefault();
   try {{
     const r = await api("/api/v1/admin/setup/register", {{ method: "POST", body: JSON.stringify({{
-      email: document.getElementById("setupEmail").value,
-      display_name: document.getElementById("setupName").value,
+      email: val("setupEmail"),
+      display_name: val("setupName"),
       password: document.getElementById("setupPassword").value
     }}) }});
     setToken(r.access_token);
@@ -378,9 +484,9 @@ document.getElementById("formSetupAdmin").addEventListener("submit", async e => 
 document.getElementById("btnTestLlm").addEventListener("click", async () => {{
   try {{
     const r = await api("/api/v1/admin/settings/test-llm", {{ method: "POST", body: JSON.stringify({{
-      llm_base_url: document.getElementById("llmBaseUrl").value,
-      llm_model: document.getElementById("llmModel").value,
-      llm_api_key: document.getElementById("llmApiKey").value
+      llm_base_url: val("llmBaseUrl"),
+      llm_model: val("llmModel"),
+      llm_api_key: val("llmApiKey")
     }}) }});
     showMsg("msgStep2", Boolean(r.ok), r.message || (r.ok ? "OK" : "Failed"));
   }} catch (err) {{ showMsg("msgStep2", false, err.message); }}
@@ -388,10 +494,10 @@ document.getElementById("btnTestLlm").addEventListener("click", async () => {{
 document.getElementById("btnSaveLlm").addEventListener("click", async () => {{
   try {{
     const body = {{
-      llm_base_url: document.getElementById("llmBaseUrl").value,
-      llm_model: document.getElementById("llmModel").value
+      llm_base_url: val("llmBaseUrl"),
+      llm_model: val("llmModel")
     }};
-    const k = document.getElementById("llmApiKey").value.trim();
+    const k = val("llmApiKey");
     if (k) body.llm_api_key = k;
     await api("/api/v1/admin/settings", {{ method: "PUT", body: JSON.stringify(body) }});
     document.getElementById("llmApiKey").value = "";
@@ -402,11 +508,31 @@ document.getElementById("btnSaveLlm").addEventListener("click", async () => {{
 document.getElementById("btnSkipLlm").addEventListener("click", () => {{ state.step = 3; renderPanels(); }});
 document.getElementById("btnSaveSite").addEventListener("click", async () => {{
   try {{
-    await api("/api/v1/admin/settings", {{ method: "PUT", body: JSON.stringify({{
+    const body = {{
       allow_self_registration: document.getElementById("allowReg").checked,
-      public_base_url: document.getElementById("publicBaseUrl").value,
-      email_allowed_senders: document.getElementById("emailSenders").value
-    }}) }});
+      public_base_url: val("publicBaseUrl"),
+      email_allowed_senders: val("emailSenders"),
+      jmap_session_url: val("jmapUrl"),
+      jmap_username: val("jmapUser"),
+      jmap_from_email: val("jmapFrom"),
+      password_min_length: val("pwMinLen"),
+      bootstrap_admin_emails: val("bootstrapAdmins"),
+      force_https_redirect: document.getElementById("forceHttps").checked,
+      oidc_issuer: val("oidcIssuer"),
+      oidc_audience: val("oidcAudience"),
+      oidc_jwks_url: val("oidcJwks"),
+      oidc_algorithms: val("oidcAlgs"),
+      oidc_actor_claim: val("oidcActorClaim"),
+      oidc_roles_claim: val("oidcRolesClaim"),
+      oidc_provider_name: val("oidcProvider")
+    }};
+    const es = val("emailTokenSecret");
+    if (es) body.memit_email_token_secret = es;
+    const jp = val("jmapPass");
+    if (jp) body.jmap_password = jp;
+    await api("/api/v1/admin/settings", {{ method: "PUT", body: JSON.stringify(body) }});
+    document.getElementById("emailTokenSecret").value = "";
+    document.getElementById("jmapPass").value = "";
     state.step = 4;
     await refresh();
   }} catch (err) {{ showMsg("msgStep3", false, err.message); }}
@@ -414,7 +540,7 @@ document.getElementById("btnSaveSite").addEventListener("click", async () => {{
 document.getElementById("btnGenToken").addEventListener("click", async () => {{
   try {{
     const r = await api("/api/v1/users/me/tokens", {{ method: "POST", body: JSON.stringify({{
-      name: document.getElementById("tokenName").value || "admin-mcp"
+      name: val("tokenName") || "admin-mcp"
     }}) }});
     const mcpUrl = document.getElementById("mcpUrl").textContent || (location.origin + "/mcp");
     const cfg = JSON.stringify({{ mcpServers: {{ memit: {{ url: mcpUrl, headers: {{ Authorization: "Bearer " + r.token }} }} }} }}, null, 2);
