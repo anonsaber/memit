@@ -1,10 +1,11 @@
 """Minimal self-contained HTML pages for email-driven auth flows.
 
 Same style as the landing page: one HTML document with inline CSS and JS,
-no external requests, no web fonts, no analytics. The password-reset form
-shows one language at a time, using the landing page's language detection
-(localStorage, browser language, timezone) plus a toggle button. The
-verification result page is English only and renders the backend message.
+no external requests, no web fonts, no analytics. Both pages show one
+language at a time, using the landing page's language detection
+(localStorage, browser language, timezone) plus a toggle button; English
+is the default. The verification result page renders the backend message
+as-is, in English.
 """
 
 from __future__ import annotations
@@ -36,11 +37,17 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   font-size: 1rem; line-height: 1.6; -webkit-font-smoothing: antialiased;
+  min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+  padding: 1.25rem;
 }
-.wrap { max-width: 32rem; margin: 0 auto; padding: 0 1.25rem 3rem; }
+.wrap {
+  width: 100%; max-width: 32rem; background: var(--color-surface);
+  border: 1px solid var(--color-border); border-radius: 1rem;
+  padding: 1.5rem 1.5rem 2rem;
+}
 header.top {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 1rem 0; border-bottom: 1px solid var(--color-border);
+  padding: 0 0 1rem; border-bottom: 1px solid var(--color-border);
 }
 .wordmark { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
 .lang-toggle {
@@ -50,30 +57,56 @@ header.top {
   padding: 0.375rem 0.875rem;
   transition: border-color 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.lang-toggle:hover { border-color: var(--color-accent); }
 .lang-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .lang-toggle:hover { border-color: var(--color-accent); }
+  button.submit:hover { background: var(--color-accent-hover); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lang-toggle, button.submit { transition: none; }
+}
 h1 { margin: 1.5rem 0 1rem; font-size: 1.5rem; line-height: 1.3; font-weight: 600; text-wrap: balance; }
 p { margin: 0 0 1rem; }
 .muted { color: var(--color-muted); }
 label { display: block; margin: 0 0 0.25rem; font-weight: 600; }
 input {
-  display: block; width: 100%; font: inherit; padding: 0.5rem 0.75rem; margin-bottom: 1rem;
+  display: block; width: 100%; min-height: 2.75rem; font: inherit; padding: 0.5rem 0.75rem; margin-bottom: 1rem;
   background: var(--color-surface); color: var(--color-text);
   border: 1px solid var(--color-border); border-radius: 0.625rem;
 }
 input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 button.submit {
-  font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer;
+  width: 100%; min-height: 2.75rem; font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer;
   background: var(--color-accent); color: var(--color-on-accent);
   border: 1px solid transparent; border-radius: 0.625rem; padding: 0.5rem 1rem;
-  transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-button.submit:hover { background: var(--color-accent-hover); }
-button.submit:active { transform: translateY(1px); }
+button.submit:active { transform: scale(0.96); }
 button.submit:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 #result { margin-top: 1rem; }
 #result.error { color: var(--danger); }
 a { color: var(--color-accent); }
+"""
+
+# Shared language detection (landing-page logic): localStorage, then
+# browser language, then client timezone; English is the default.
+_LANG_DETECT_JS = """
+  var ZH_TIMEZONES = ["Asia/Shanghai", "Asia/Taipei", "Asia/Hong_Kong", "Asia/Macau", "Asia/Singapore"];
+  var lang = "en";
+
+  function detectLang() {
+    try {
+      var stored = window.localStorage.getItem("memit-lang");
+      if (stored === "zh" || stored === "en") return stored;
+    } catch (e) {}
+    var nav = (window.navigator.language || "").toLowerCase();
+    if (nav.indexOf("zh") === 0) return "zh";
+    try {
+      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      if (ZH_TIMEZONES.indexOf(tz) !== -1) return "zh";
+    } catch (e) {}
+    return "en";
+  }
 """
 
 _RESET_FORM_TEMPLATE = """<!DOCTYPE html>
@@ -136,22 +169,7 @@ __NOTE__
       toggle_label: "EN"
     }
   };
-  var ZH_TIMEZONES = ["Asia/Shanghai", "Asia/Taipei", "Asia/Hong_Kong", "Asia/Macau", "Asia/Singapore"];
-  var lang = "en";
-
-  function detectLang() {
-    try {
-      var stored = window.localStorage.getItem("memit-lang");
-      if (stored === "zh" || stored === "en") return stored;
-    } catch (e) {}
-    var nav = (window.navigator.language || "").toLowerCase();
-    if (nav.indexOf("zh") === 0) return "zh";
-    try {
-      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-      if (ZH_TIMEZONES.indexOf(tz) !== -1) return "zh";
-    } catch (e) {}
-    return "en";
-  }
+__LANG_SCRIPT__
 
   function applyLang(next) {
     lang = next;
@@ -219,10 +237,55 @@ _VERIFIED_TEMPLATE = """<!DOCTYPE html>
 <main class="wrap">
 <header class="top">
 <span class="wordmark">memit</span>
+<button class="lang-toggle" id="langToggle" type="button" aria-label="Switch language">中文</button>
 </header>
-<h1>__HEADING__</h1>
+<h1 data-result="__RESULT__">__HEADING__</h1>
 <p>__MESSAGE__</p>
-<p><a href="/">Back to memit</a></p>
+<p><a href="/" data-i18n="back_link">Back to memit</a></p>
+<script>
+(function () {
+  var I18N = {
+    en: {
+      title_ok: "Email verified",
+      title_fail: "Verification failed",
+      heading_ok: "Your email is verified.",
+      heading_fail: "This link did not work.",
+      back_link: "Back to memit",
+      toggle_label: "中文"
+    },
+    zh: {
+      title_ok: "邮箱已验证",
+      title_fail: "验证失败",
+      heading_ok: "邮箱验证好了。",
+      heading_fail: "这个链接已经不能用了。",
+      back_link: "回到 memit",
+      toggle_label: "EN"
+    }
+  };
+__LANG_SCRIPT__
+
+  function applyLang(next) {
+    lang = next;
+    var dict = I18N[lang];
+    var result = document.querySelector("h1").getAttribute("data-result");
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.title = result === "ok" ? dict.title_ok : dict.title_fail;
+    document.querySelector("h1").textContent = result === "ok" ? dict.heading_ok : dict.heading_fail;
+    var nodes = document.querySelectorAll("[data-i18n]");
+    for (var i = 0; i < nodes.length; i++) {
+      var key = nodes[i].getAttribute("data-i18n");
+      if (dict[key] !== undefined) nodes[i].textContent = dict[key];
+    }
+    document.getElementById("langToggle").textContent = dict.toggle_label;
+    try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
+  }
+
+  applyLang(detectLang());
+  document.getElementById("langToggle").addEventListener("click", function () {
+    applyLang(lang === "zh" ? "en" : "zh");
+  });
+})();
+</script>
 </main>
 </body>
 </html>
@@ -240,6 +303,7 @@ def build_password_reset_form_html(token: str) -> str:
         _RESET_FORM_TEMPLATE.replace("__STYLE__", _PAGE_STYLE)
         .replace("__NOTE__", note)
         .replace("__TOKEN__", html.escape(token, quote=True))
+        .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)
     )
 
 
@@ -251,5 +315,7 @@ def build_email_verified_html(ok: bool, message: str) -> str:
         _VERIFIED_TEMPLATE.replace("__STYLE__", _PAGE_STYLE)
         .replace("__TITLE__", title)
         .replace("__HEADING__", heading)
+        .replace("__RESULT__", "ok" if ok else "fail")
         .replace("__MESSAGE__", html.escape(message))
+        .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)
     )
