@@ -86,14 +86,7 @@ header.top{
 }
 .cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:1.75rem}
 .btn-primary{background:var(--accent);color:var(--on-accent);border:1px solid transparent}
-.hero .btn,.fab{min-height:48px;padding:12px 24px;border-radius:12px;font-size:1rem}
-.fab{
-  position:fixed;right:1.5rem;bottom:calc(1.5rem + env(safe-area-inset-bottom));z-index:40;
-  box-shadow:0 8px 24px rgba(16,24,40,.22);
-  opacity:0;transform:translateY(.5rem);pointer-events:none;
-  transition:opacity .2s var(--ease-out),transform .2s var(--ease-out),background-color 150ms ease-out;
-}
-.fab.show{opacity:1;transform:none;pointer-events:auto}
+.hero .btn{min-height:48px;padding:12px 24px;border-radius:12px;font-size:1rem}
 section.block{margin-top:3.5rem}
 section.block h2{
   margin:0 0 1rem;max-width:42.5rem;font-size:1.5rem;line-height:1.3;
@@ -215,8 +208,6 @@ footer.foot a:hover{color:var(--accent)}
   </footer>
 </div>
 </div>
-
-<button class="btn btn-primary fab" id="fabBtn" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
 
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
@@ -361,7 +352,6 @@ footer.foot a:hover{color:var(--accent)}
     applyLang(lang === "zh" ? "en" : "zh");
   });
   document.getElementById("installBtn").addEventListener("click", openModal);
-  document.getElementById("fabBtn").addEventListener("click", openModal);
   document.getElementById("closeModalBtn").addEventListener("click", closeModal);
   backdrop.addEventListener("click", function (e) { if (e.target === backdrop) closeModal(); });
   document.addEventListener("keydown", function (e) {
@@ -383,22 +373,6 @@ footer.foot a:hover{color:var(--accent)}
     }, { threshold: 0.15 });
     var reveals = document.querySelectorAll(".reveal");
     for (var r = 0; r < reveals.length; r++) revealObserver.observe(reveals[r]);
-    var fab = document.getElementById("fabBtn");
-    var heroVisible = true;
-    var footerVisible = false;
-    function updateFab() {
-      fab.classList.toggle("show", !heroVisible && !footerVisible);
-    }
-    var fabObserver = new IntersectionObserver(function (entries) {
-      heroVisible = entries[0].isIntersecting;
-      updateFab();
-    });
-    fabObserver.observe(document.getElementById("installBtn"));
-    var footObserver = new IntersectionObserver(function (entries) {
-      footerVisible = entries[0].isIntersecting;
-      updateFab();
-    });
-    footObserver.observe(document.querySelector("footer.foot"));
   } else {
     var fallbackReveals = document.querySelectorAll(".reveal");
     for (var f = 0; f < fallbackReveals.length; f++) fallbackReveals[f].classList.add("in");

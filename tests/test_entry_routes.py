@@ -290,11 +290,9 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'class="page-mock"' not in body
             assert "甚至找不到它在哪儿" not in body
             assert "and where it is are all a mystery" not in body
-            assert 'id="fabBtn"' in body
-            assert 'class="btn btn-primary fab"' in body
-            assert "updateFab" in body
-            assert 'querySelector("footer.foot")' in body
-            assert 'fab.classList.toggle("show", !entries[0].isIntersecting)' not in body
+            assert 'id="fabBtn"' not in body
+            assert 'class="btn btn-primary fab"' not in body
+            assert "updateFab" not in body
             assert "background-clip: text" not in body
             assert "font-size:2.125rem" in body
             assert "/download/skill.zip" in body
@@ -369,9 +367,8 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'id="copyMcpBtn"' not in body
             assert 'data-i18n="foot_mcp"' not in body
             assert 'data-i18n="cta_copy_mcp"' not in body
-            # The hero CTA, the floating CTA, and the modal Copy are the
-            # only three btn-primary usages on the page.
-            assert body.count('class="btn btn-primary') == 3
+            # The hero CTA and the modal Copy are the only two btn-primary usages.
+            assert body.count('class="btn btn-primary') == 2
 
             json_resp = await client.get("/")
             assert json_resp.status_code == 200
