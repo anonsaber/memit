@@ -8,9 +8,14 @@ AI assistants solve problems well, but forget what worked last month. **Memit** 
 
 ## What Makes Memit Different?
 
-The interface is not the difference. Notion, Obsidian, and most note tools now offer MCP access too — an agent can read and write anywhere. What differs is what happens before a write lands: the constraint sits before the write, not after.
+The interface is not the difference. Most tools now have MCP plugins, yet Memit sits in the gap between two common approaches:
 
-- **Constrained before the write, not cleaned up after.** A submission must satisfy a flat 30+ field contract — title, summary, why it was kept, what problem it solved, tags, keywords — enforced by the tool, not by asking the agent nicely in a prompt. Before it becomes a version, it passes structural checks and server-side review, and the agent is warned about similar pages before a duplicate can be created.
+- **Human-oriented AI notes & Second Brains** (Notion, Obsidian, Mem.ai, etc.) excel at human reading and formatting, but free-form text imposes no hard constraints — when AI agents write to them, notes easily duplicate, lose context, and break down across updates.
+- **Agent Memory & RAG layers** (Mem0, Zep, Letta, etc.) excel at extracting memories for agents automatically, but behave like vector or graph black boxes — humans cannot audit them like a Wiki to see *which email and page a conclusion came from, when it expires, or under what assumptions it changed*.
+
+Memit puts the constraint **before** the write lands, turning agent memory into an auditable, versioned Wiki:
+
+- **Constrained before the write, not cleaned up after.** A submission must satisfy a flat 36-field contract — title, summary, why it was kept, what problem it solved, tags, keywords, separate quote/observation/inference blocks, and citations — enforced by the tool rather than asked politely in a prompt. Structural checks and server-side LLM review reject the whole submission if it commits classic AI doc failures: **fabricating citations, presenting inference as fact, or padding fields with lazy placeholders**. Similar-page warnings also fire before duplicates can be created.
 - **Compiled, not appended.** New content is merged into the existing page it belongs to instead of creating another near-duplicate page. One subject, one page — not a pile of overlapping notes.
 - **Evidence with an expiry date.** Every claim cites a real, locatable source, and every page carries a shelf-life date — the knowledge shows when it expires instead of pretending to be timeless.
 - **Exact + semantic hybrid search.** Exact keyword matching (CVEs, versions, commands) together with semantic search, so both precise lookups and near-matches come back.
@@ -46,11 +51,11 @@ npx wrangler secret put LLM_API_KEY        # set LLM_BASE_URL & LLM_MODEL in wra
 uv run pywrangler sync && npx wrangler deploy
 ```
 
-*(Optional)* Set `OIDC_ISSUER` and `OIDC_AUDIENCE` for OIDC login, or `EMAIL_ALLOWED_SENDERS` to restrict email ingestion.
+*(Optional)* Set `BOOTSTRAP_ADMIN_EMAILS` to restrict initial admin accounts, `OIDC_ISSUER` / `OIDC_AUDIENCE` for OIDC login, `JMAP_SESSION_URL` / `JMAP_USERNAME` / `JMAP_PASSWORD` + `MEMIT_EMAIL_TOKEN_SECRET` for verification & password-reset emails, or `EMAIL_ALLOWED_SENDERS` to restrict email ingestion.
 
 ## Writing & Managing Your Own Instance
 
-1. **Account & Personal MCP Token**: Register (`POST /api/v1/auth/register`, first user becomes admin), log in (`POST /api/v1/auth/login`), and mint a personal MCP token (`POST /api/v1/users/me/tokens`). OIDC users with verified emails bind automatically.
+1. **Account, Email Verification & Personal MCP Token**: Register (`POST /api/v1/auth/register` when self-registration is enabled; first user becomes admin when `BOOTSTRAP_ADMIN_EMAILS` is unset), open the verification link sent to your inbox (`GET /api/v1/auth/verify-email?token=...` when outbound JMAP is configured), log in (`POST /api/v1/auth/login`), and mint a personal MCP token (`POST /api/v1/users/me/tokens`). Unverified accounts can log in and read, while MCP writes, password changes, and password resets require a verified email. OIDC users with verified emails bind automatically.
 2. **Write via MCP**: Add `Authorization: Bearer <your-mcp-token>` to your MCP client, then let your AI **search before writing** (`search_wiki` / `find_similar_pages`) and submit verified notes (`submit_wiki_page`).
 
 ## Documentation

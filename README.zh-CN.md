@@ -8,9 +8,14 @@ AI 助手很擅长解决眼前的问题，却常常记不住上个月究竟是�
 
 ## Memit 有什么特色？
 
-差别不在接口。Notion、Obsidian 这些现在也都有 MCP 接入，Agent 在哪都能读写。差别在写入之前发生了什么：约束卡在写入前，而不是事后整理。
+差别不在接口。主流工具大多已支持 MCP 接入，Memit 真正切入的是两类现有方案之间的空白地带：
 
-- **先过关，再成页**：提交要按规矩填——标题、摘要、为什么留、解决了什么问题、标签、关键词，一共 30 多个字段，缺了不行，由工具卡着，不是在提示词里商量。成页之前还要过结构校验和服务端审核，撞上相似页面会先收到警告，重复建不出来。
+- **人类向 AI 笔记 / Second Brain**（Notion、Obsidian、Mem.ai 等）：强在人类阅读与排版，弱在自由文本没有硬约束——AI 写进去容易产生重复页、丢失上下文，也难以稳定更新。
+- **Agent Memory / RAG 记忆层**（Mem0、Zep、Letta 等）：强在自动抽记忆给 Agent 用，但往往是向量或图谱黑盒——人类很难像翻 Wiki 一样审阅“这条结论是哪封邮件第几页来的、何时过期、谁在什么前提下改过”。
+
+Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类也可审计的正式 Wiki 版本：
+
+- **先过关，再成页**：每次提交必须满足 36 个无嵌套扁平字段契约——包括标题、摘要、为什么留、解决了什么问题、标签、关键词、严格分离的原文/观察/推断块以及真实引用来源——由工具硬性校验，而不是在提示词里商量。成页之前还要经过结构校验与服务端 LLM 审核，专门拦截 AI 写文档最容易出现的**编造出处、把推断当事实、用占位符敷衍**；撞上相似页面会先发出警告，避免重复建设。
 - **合进已有页面，不另起一页**：新内容会合并进它本该属于的已有页面，而不是再建一个差不多的新页面。一个主题只有一页，不是一堆重叠的笔记。
 - **证据带保质期**：每条结论都要对应可定位的真实来源，每页都标保质期，过期了看得出来，不会悄悄放着变质。
 - **精确查和语义查一起用**：CVE、版本号、命令行能精确命中，意思相近的也能找回来。
@@ -46,11 +51,11 @@ npx wrangler secret put LLM_API_KEY        # 在 wrangler.jsonc 中配置 LLM_BA
 uv run pywrangler sync && npx wrangler deploy
 ```
 
-*（可选）* 配置 `OIDC_ISSUER` / `OIDC_AUDIENCE` 开启 OIDC 登录，或配置 `EMAIL_ALLOWED_SENDERS` 限制邮件发件人白名单。
+*（可选）* 配置 `BOOTSTRAP_ADMIN_EMAILS` 指定初始管理员邮箱、`OIDC_ISSUER` / `OIDC_AUDIENCE` 开启 OIDC 登录、`JMAP_SESSION_URL` / `JMAP_USERNAME` / `JMAP_PASSWORD` + `MEMIT_EMAIL_TOKEN_SECRET` 启用验证与重置密码邮件，或配置 `EMAIL_ALLOWED_SENDERS` 限制邮件发件人白名单。
 
 ## 写入与管理自己的实例
 
-1. **账号与个人 MCP Token**：注册（`POST /api/v1/auth/register`，首位用户自动成为管理员）、登录（`POST /api/v1/auth/login`）并生成个人 MCP Token（`POST /api/v1/users/me/tokens`）；启用 OIDC 时已验证邮箱会自动绑定。
+1. **账号、邮箱验证与个人 MCP Token**：注册（开启自助注册时调用 `POST /api/v1/auth/register`；未配置 `BOOTSTRAP_ADMIN_EMAILS` 时首位用户自动成为管理员）、点击收件箱中的验证链接完成邮箱验证（`GET /api/v1/auth/verify-email?token=...`，启用 JMAP 发信时）、登录（`POST /api/v1/auth/login`）并生成个人 MCP Token（`POST /api/v1/users/me/tokens`）。未验证邮箱前仅允许登录与读取，MCP 写入、修改密码与重置密码均需先完成邮箱验证；启用 OIDC 时已验证邮箱会自动绑定。
 2. **通过 MCP 写入**：在 MCP 客户端配置 `Authorization: Bearer <你的 MCP Token>`，遵循“先查后写”（`search_wiki` / `find_similar_pages` -> `submit_wiki_page`）即可沉淀已验证知识。
 
 ## 相关文档
