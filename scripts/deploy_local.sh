@@ -52,5 +52,6 @@ path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="
 print("Applied .env overrides to temporary wrangler.jsonc:", sorted(overrides))
 PY
 
+python3 scripts/write_build_info.py
 ./scripts/dev-container.sh exec bash -c \
-  "uv run --no-sync python scripts/write_build_info.py && uv run --no-sync pywrangler sync && wrangler deploy"
+  "uv run --no-sync pywrangler sync && wrangler deploy"
