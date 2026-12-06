@@ -1,0 +1,253 @@
+"""Tests for /admin setup wizard, schema bootstrap fallback, and runtime settings.
+
+# [PLANS]: 8. Support runtime site settings managed through the /admin setup wizard.
+# [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The LLM endpoint and model are configurable through an OpenAI-compatible interface.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+import types
+from collections.abc import Mapping
+from typing import Any
+
+import httpx
+import pytest
+
+
+def _install_workers_stub() -> None:
+    if "workers" in sys.modules:
+        return
+    stub = types.ModuleType("workers")
+
+    class _WorkerEntrypoint:
+        env: Any = None
+
+    class _Asgi:
+        @staticmethod
+        async def fetch(app: Any, request: Any, env: Any) -> Any:
+            return None
+
+    stub.WorkerEntrypoint = _WorkerEntrypoint  # type: ignore[attr-defined]
+    stub.asgi = _Asgi  # type: ignore[attr-defined]
+    sys.modules["workers"] = stub
+
+
+_install_workers_stub()
+
+from entry import build_asgi_app  # noqa: E402
+from wiki.auth import ChainIdentityAdapter, LocalTokenIdentityAdapter  # noqa: E402
+from wiki.blobs import MemoryBlobStore  # noqa: E402
+from wiki.review import DynamicOpenAiContentReviewer  # noqa: E402
+from wiki.storage import (  # noqa: E402
+    SqliteEmailAssetStore,
+    SqliteQueryStore,
+    SqliteUserStore,
+    SqliteWikiStorage,
+)
+from wiki.storage.settings_store import (  # noqa: E402
+    EnvConfigDefaults,
+    RuntimeConfigHolder,
+    SqliteSettingsStore,
+    resolve_runtime_config,
+)
+
+
+class _StubPoster:
+    def __init__(self, reply: str = "OK") -> None:
+        self.calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+        self._reply = reply
+
+    async def post_json(
+        self,
+        url: str,
+        headers: Mapping[str, str],
+        payload: Mapping[str, Any],
+        timeout_seconds: float,
+    ) -> tuple[int, dict[str, Any]]:
+        self.calls.append((url, dict(headers), dict(payload)))
+        return 200, {"choices": [{"message": {"content": self._reply}}]}
+
+
+def test_settings_precedence_secret_beats_db_and_db_beats_env() -> None:
+    env_defaults = EnvConfigDefaults(
+        llm_base_url="https://api.openai.com/v1",
+        llm_model="gpt-4o-mini",
+        llm_api_key="sk-secret-env-1234",
+        allow_self_registration=True,
+        email_allowed_senders=(),
+        public_base_url="",
+    )
+    db_settings = {
+        "llm_base_url": "https://api.deepseek.com/v1",
+        "llm_model": "deepseek-chat",
+        "llm_api_key": "sk-db-9999",
+        "allow_self_registration": "false",
+        "email_allowed_senders": "@motofans.club, admin@example.com",
+        "public_base_url": "https://wiki.example.com/",
+    }
+    resolved = resolve_runtime_config(env_defaults, db_settings)
+    assert resolved.llm_api_key == "sk-secret-env-1234"
+    assert resolved.llm_api_key_source == "secret"
+    assert resolved.llm_base_url == "https://api.deepseek.com/v1"
+    assert resolved.llm_model == "deepseek-chat"
+    assert resolved.allow_self_registration is False
+    assert resolved.email_allowed_senders == ("@motofans.club", "admin@example.com")
+    assert resolved.public_base_url == "https://wiki.example.com"
+
+
+def test_settings_precedence_uses_db_key_when_secret_unset() -> None:
+    env_defaults = EnvConfigDefaults(
+        llm_base_url="",
+        llm_model="",
+        llm_api_key="",
+        allow_self_registration=True,
+        email_allowed_senders=(),
+        public_base_url="",
+    )
+    resolved = resolve_runtime_config(env_defaults, {"llm_api_key": "sk-db-only-5678"})
+    assert resolved.llm_api_key == "sk-db-only-5678"
+    assert resolved.llm_api_key_source == "database"
+
+
+@pytest.mark.asyncio
+async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
+    # Start with a completely empty SQLite DB (no migrations pre-run) to test bootstrap fallback.
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    storage = SqliteWikiStorage(conn)
+    email_store = SqliteEmailAssetStore(conn)
+    query_store = SqliteQueryStore(conn)
+    user_store = SqliteUserStore(conn)
+    settings_store = SqliteSettingsStore(conn)
+
+    env_defaults = EnvConfigDefaults(
+        llm_base_url="",
+        llm_model="",
+        llm_api_key="",
+        allow_self_registration=True,
+        email_allowed_senders=(),
+        public_base_url="",
+    )
+    holder = RuntimeConfigHolder(env_defaults, settings_store)
+    poster = _StubPoster()
+
+    async def _resolve_llm() -> tuple[str, str, str]:
+        cfg = await holder.get()
+        return cfg.llm_base_url, cfg.llm_model, cfg.llm_api_key
+
+    reviewer = DynamicOpenAiContentReviewer(
+        config_provider=_resolve_llm,
+        poster=poster,
+        max_retries=1,
+        timeout_seconds=5.0,
+    )
+    app = build_asgi_app(
+        identity_adapter=ChainIdentityAdapter([LocalTokenIdentityAdapter(user_store)]),
+        storage=storage,
+        email_store=email_store,
+        query_store=query_store,
+        blobs=MemoryBlobStore(),
+        reviewer=reviewer,
+        trusted_ip_headers=(),
+        user_store=user_store,
+        runtime_config_holder=holder,
+        llm_test_poster=poster,
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://memit.test") as client:
+        page_en = await client.get("/admin?lang=en")
+        assert page_en.status_code == 200
+        assert "Memit Admin" in page_en.text
+
+        page_zh = await client.get("/admin", headers={"Accept-Language": "zh-CN,zh;q=0.9"})
+        assert page_zh.status_code == 200
+        assert "Memit 管理与初始化向导" in page_zh.text
+
+        boot = await client.get("/api/v1/admin/bootstrap-status")
+        assert boot.status_code == 200
+        boot_json = boot.json()
+        assert boot_json["schema_ready"] is True
+        assert boot_json["setup_locked"] is False
+        assert boot_json["has_admin"] is False
+
+        unauth_settings = await client.get("/api/v1/admin/settings")
+        assert unauth_settings.status_code == 401
+
+        setup_resp = await client.post(
+            "/api/v1/admin/setup/register",
+            json={
+                "email": "owner@example.com",
+                "display_name": "Site Owner",
+                "password": "CorrectHorseBatteryStaple99!",
+            },
+        )
+        assert setup_resp.status_code == 200
+        admin_token = setup_resp.json()["access_token"]
+
+        second_setup = await client.post(
+            "/api/v1/admin/setup/register",
+            json={
+                "email": "attacker@example.com",
+                "display_name": "Attacker",
+                "password": "CorrectHorseBatteryStaple99!",
+            },
+        )
+        assert second_setup.status_code == 403
+
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+        test_llm = await client.post(
+            "/api/v1/admin/settings/test-llm",
+            headers=admin_headers,
+            json={
+                "llm_base_url": "https://api.deepseek.com/v1",
+                "llm_model": "deepseek-chat",
+                "llm_api_key": "sk-deepseek-test-123456",
+            },
+        )
+        assert test_llm.status_code == 200
+        assert test_llm.json()["ok"] is True
+
+        put_resp = await client.put(
+            "/api/v1/admin/settings",
+            headers=admin_headers,
+            json={
+                "llm_base_url": "https://api.deepseek.com/v1",
+                "llm_model": "deepseek-chat",
+                "llm_api_key": "sk-deepseek-test-123456",
+                "allow_self_registration": False,
+                "email_allowed_senders": "@example.com",
+                "public_base_url": "https://wiki.example.com",
+            },
+        )
+        assert put_resp.status_code == 200
+        put_json = put_resp.json()
+        assert put_json["llm_api_key_source"] == "database"
+        assert "123456" not in str(put_json)
+
+        get_resp = await client.get("/api/v1/admin/settings", headers=admin_headers)
+        assert get_resp.status_code == 200
+        get_json = get_resp.json()
+        assert get_json["llm_base_url"] == "https://api.deepseek.com/v1"
+        assert get_json["allow_self_registration"] is False
+        assert "sk-deepseek-test-123456" not in str(get_json)
+
+        # Self-registration is now disabled dynamically without restarting the app.
+        reg_disabled = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "newbie@example.com",
+                "password": "CorrectHorseBatteryStaple99!",
+            },
+        )
+        assert reg_disabled.status_code == 403
+
+        # Live reviewer now uses the updated DB settings.
+        live_creds = await _resolve_llm()
+        assert live_creds == (
+            "https://api.deepseek.com/v1",
+            "deepseek-chat",
+            "sk-deepseek-test-123456",
+        )

@@ -12,7 +12,7 @@ import json
 import logging
 import random
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from http import HTTPMethod
 from typing import Any, Protocol
@@ -419,3 +419,74 @@ class OpenAiContentReviewer:
             ),
             usage=zero_usage,
         )
+
+
+class DynamicOpenAiContentReviewer:
+    """ContentReviewer resolving live (base_url, model, api_key) on each call."""
+
+    def __init__(
+        self,
+        config_provider: Callable[[], Awaitable[tuple[str, str, str]]],
+        poster: HttpJsonPoster,
+        max_retries: int,
+        timeout_seconds: float,
+    ) -> None:
+        self._config_provider = config_provider
+        self._poster = poster
+        self._max_retries = max(1, max_retries)
+        self._timeout_seconds = timeout_seconds
+
+    async def review(
+        self,
+        page: Mapping[str, Any],
+        previous_page: Mapping[str, Any] | None,
+    ) -> ReviewOutcome:
+        """Resolve live LLM settings and delegate to OpenAiContentReviewer."""
+        base_url, model, api_key = await self._config_provider()
+        reviewer = OpenAiContentReviewer(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            poster=self._poster,
+            max_retries=self._max_retries,
+            timeout_seconds=self._timeout_seconds,
+        )
+        return await reviewer.review(page, previous_page)
+
+
+async def test_openai_connection(
+    base_url: str,
+    model: str,
+    api_key: str,
+    poster: HttpJsonPoster,
+    timeout_seconds: float,
+) -> tuple[bool, str]:
+    """Send a minimal chat completion ping to verify OpenAI-compatible credentials."""
+    clean_url = base_url.strip().rstrip("/")
+    clean_model = model.strip()
+    clean_key = api_key.strip()
+    if not clean_url or not clean_model or not clean_key:
+        return False, "LLM_BASE_URL, LLM_MODEL, and LLM_API_KEY are all required."
+    url = f"{clean_url}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {clean_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "model": clean_model,
+        "temperature": 0,
+        "max_tokens": 16,
+        "messages": [{"role": "user", "content": "Reply with OK."}],
+    }
+    try:
+        status_code, body = await poster.post_json(url, headers, payload, timeout_seconds)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Connection error: {exc}"
+    if status_code != 200:
+        err = body.get("error", body) if isinstance(body, dict) else body
+        return False, f"Upstream HTTP {status_code}: {err}"
+    try:
+        reply = str(body["choices"][0]["message"]["content"]).strip()
+    except (KeyError, IndexError, TypeError):
+        return False, "Unexpected response format (missing choices[0].message.content)."
+    return True, f"Connected ({clean_model}): {reply or 'OK'}"

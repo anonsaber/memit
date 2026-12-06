@@ -287,6 +287,59 @@ async def register_local_user(
     return _generic_registration_response()
 
 
+async def setup_initial_admin(
+    storage: WikiStorage,
+    user_store: UserStore,
+    email: str,
+    password: str,
+    display_name: str,
+    min_password_length: int,
+    breach_checker: PasswordBreachChecker | None,
+) -> OperationResult:
+    """Create the initial verified administrator when the instance has zero users."""
+    if (await user_store.count_users()) > 0:
+        return OperationResult(
+            False,
+            "forbidden",
+            403,
+            "Setup is locked because an account already exists. Sign in as admin.",
+            {},
+        )
+    try:
+        clean_email = normalize_email(email)
+        validate_password_strength(password, min_password_length)
+        await check_password_not_breached(password, breach_checker)
+    except ValueError as exc:
+        return OperationResult(False, "validation_failed", 422, str(exc), {})
+
+    pw_hash = await hash_password_async(password, min_password_length)
+    clean_name = display_name.strip() or clean_email.split("@", 1)[0]
+    now_iso = utc_now_iso()
+    record = UserRecord(
+        user_id=f"user-{uuid.uuid4().hex[:16]}",
+        email=clean_email,
+        display_name=clean_name,
+        password_hash=pw_hash,
+        roles=frozenset({"admin", "user"}),
+        status="active",
+        email_verified=True,
+        created_at=now_iso,
+        updated_at=now_iso,
+    )
+    try:
+        await user_store.create_user(record)
+    except DuplicateEmailError:
+        return OperationResult(
+            False,
+            "forbidden",
+            403,
+            "Setup is locked because an account already exists.",
+            {},
+        )
+    await ensure_bootstrap_admin_rule(storage, now_iso)
+    return await login_local_user(user_store, clean_email, password)
+
+
 async def request_password_reset(
     user_store: UserStore,
     email: str,

@@ -10,12 +10,9 @@
   "triggers": {
     "crons": ["0 3 * * *"]
   },
+  // Runtime LLM, registration, domain, and email allowlist settings are managed via /admin (D1).
   "vars": {
-    "LLM_BASE_URL": "https://api.openai.com/v1",
-    "LLM_MODEL": "gpt-4o-mini",
-    "ALLOW_SELF_REGISTRATION": "true",
-    "FORCE_HTTPS_REDIRECT": "true",
-    "EMAIL_ALLOWED_SENDERS": ""
+    "FORCE_HTTPS_REDIRECT": "true"
   },
   // No database_id: Wrangler resolves the D1 database by database_name,
   // so Deploy to Cloudflare works on a fresh account (a hardcoded ID would

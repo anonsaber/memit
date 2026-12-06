@@ -24,6 +24,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from workers import WorkerEntrypoint, asgi
 
+from wiki.admin_page import build_admin_html
 from wiki.auth import (
     ANONYMOUS_PRINCIPAL,
     DEFAULT_MIN_PASSWORD_LENGTH,
@@ -56,6 +57,8 @@ from wiki.mcp_tools import create_wiki_mcp_server
 from wiki.password_breach import PasswordBreachChecker, WorkersFetchTextGetter
 from wiki.review import (
     ContentReviewer,
+    DynamicOpenAiContentReviewer,
+    HttpJsonPoster,
     HttpxJsonPoster,
     OpenAiContentReviewer,
     WorkersFetchJsonPoster,
@@ -82,6 +85,12 @@ from wiki.storage import (
     SqliteWikiStorage,
     UserStore,
     WikiStorage,
+)
+from wiki.storage.settings_store import (
+    D1SettingsStore,
+    EnvConfigDefaults,
+    RuntimeConfigHolder,
+    SqliteSettingsStore,
 )
 from wiki.user_service import ensure_bootstrap_admin_rule
 from wiki.vector_index import (
@@ -376,6 +385,8 @@ def build_asgi_app(
     email_token_secret: str = "",
     public_base_url: str = "",
     allowed_email_senders: Sequence[str] = (),
+    runtime_config_holder: RuntimeConfigHolder | None = None,
+    llm_test_poster: HttpJsonPoster | None = None,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
     vector_index = vector_index if vector_index is not None else NullVectorIndex()
@@ -446,6 +457,19 @@ def build_asgi_app(
                 else "fail",
                 "probe_ms": round(elapsed_ms, 3),
             }
+        )
+
+    @mcp_server.custom_route("/admin", methods=["GET"])
+    async def admin_page_handler(request: Request) -> Response:
+        """Serve the lightweight zero-build /admin setup wizard and settings SPA."""
+        raw_lang = request.query_params.get("lang", "").strip().lower()
+        if raw_lang in {"en", "zh"}:
+            lang = raw_lang
+        else:
+            lang = server_lang_from_accept_language(request.headers.get("accept-language", ""))
+        return HTMLResponse(
+            build_admin_html(lang),  # type: ignore[arg-type]
+            headers=_LANDING_HTML_HEADERS,
         )
 
     @mcp_server.custom_route("/download/skill.zip", methods=["GET"])
@@ -539,6 +563,8 @@ def build_asgi_app(
         email_token_secret=email_token_secret,
         public_base_url=public_base_url,
         allowed_email_senders=allowed_email_senders,
+        runtime_config_holder=runtime_config_holder,
+        llm_test_poster=llm_test_poster,
     ):
         app.router.routes.append(route)
 
@@ -634,15 +660,41 @@ def _create_user_store(env: Any, fallback_storage: WikiStorage) -> UserStore:
     raise RuntimeError("Cannot derive SqliteUserStore from non-SQLite storage.")
 
 
+def _create_settings_store(env: Any, fallback_storage: WikiStorage) -> D1SettingsStore | SqliteSettingsStore:
+    db_binding = getattr(env, "WIKI_DB", None)
+    if db_binding is not None:
+        return D1SettingsStore(db_binding)
+    if isinstance(fallback_storage, SqliteWikiStorage):
+        return SqliteSettingsStore(fallback_storage.connection)
+    raise RuntimeError("Cannot derive SqliteSettingsStore from non-SQLite storage.")
+
+
+def _env_config_defaults(env: Any) -> EnvConfigDefaults:
+    return EnvConfigDefaults(
+        llm_base_url=_read_env_str(env, "LLM_BASE_URL"),
+        llm_model=_read_env_str(env, "LLM_MODEL"),
+        llm_api_key=_read_env_str(env, "LLM_API_KEY"),
+        allow_self_registration=_read_allow_self_registration(env),
+        email_allowed_senders=_read_allowed_email_senders(env),
+        public_base_url=_read_public_base_url(env),
+    )
+
+
 def create_worker_asgi_app(env: Any) -> Starlette:
     """Create the Cloudflare Worker ASGI application bound to D1, R2, and OpenAI reviewer."""
     storage, email_store, query_store, blobs = _create_worker_stores(env)
     user_store = _create_user_store(env, storage)
-    reviewer = OpenAiContentReviewer(
-        base_url=_read_env_str(env, "LLM_BASE_URL"),
-        model=_read_env_str(env, "LLM_MODEL"),
-        api_key=_read_env_str(env, "LLM_API_KEY"),
-        poster=WorkersFetchJsonPoster(),
+    settings_store = _create_settings_store(env, storage)
+    runtime_config = RuntimeConfigHolder(_env_config_defaults(env), settings_store)
+    poster = WorkersFetchJsonPoster()
+
+    async def _resolve_llm_creds() -> tuple[str, str, str]:
+        cfg = await runtime_config.get()
+        return cfg.llm_base_url, cfg.llm_model, cfg.llm_api_key
+
+    reviewer = DynamicOpenAiContentReviewer(
+        config_provider=_resolve_llm_creds,
+        poster=poster,
         max_retries=2,
         timeout_seconds=20.0,
     )
@@ -668,6 +720,8 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         email_token_secret=_read_email_token_secret(env),
         public_base_url=_read_public_base_url(env),
         allowed_email_senders=_read_allowed_email_senders(env),
+        runtime_config_holder=runtime_config,
+        llm_test_poster=poster,
     )
 
 
@@ -691,7 +745,12 @@ class Default(WorkerEntrypoint):
         active_env = env or self.env
         envelope_from = str(getattr(message, "from_", None) or getattr(message, "from", "") or "")
         envelope_to = str(getattr(message, "to", "") or "")
-        allowed_senders = _read_allowed_email_senders(active_env)
+        storage, email_store, _, blobs = _create_worker_stores(active_env)
+        runtime_config = RuntimeConfigHolder(
+            _env_config_defaults(active_env),
+            _create_settings_store(active_env, storage),
+        )
+        allowed_senders = (await runtime_config.get()).email_allowed_senders
         if not is_sender_allowed(envelope_from, allowed_senders):
             logger.warning("Rejected email from unauthorized sender %r", envelope_from)
             return
@@ -701,7 +760,6 @@ class Default(WorkerEntrypoint):
                 "Rejected oversized email (%d bytes) from %r", raw_size, envelope_from
             )
             return
-        _, email_store, _, blobs = _create_worker_stores(active_env)
         raw_bytes = await _read_js_stream_bytes(message.raw)
         try:
             await ingest_raw_email(

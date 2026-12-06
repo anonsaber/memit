@@ -37,7 +37,7 @@ from wiki.email_ingest import (
 from wiki.jmap_mail import JmapMailError, JmapMailSender
 from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
 from wiki.password_breach import PasswordBreachChecker
-from wiki.review import ContentReviewer
+from wiki.review import ContentReviewer, HttpJsonPoster, test_openai_connection
 from wiki.search_graph import (
     analyze_page_impact,
     find_pages_by_source,
@@ -48,6 +48,7 @@ from wiki.search_graph import (
     search_wiki_pages,
 )
 from wiki.storage import EmailAssetStore, QueryStore, UserStore, WikiStorage
+from wiki.storage.settings_store import RuntimeConfigHolder, mask_secret
 from wiki.submission import (
     delete_wiki_page,
     diff_wiki_revisions,
@@ -70,6 +71,8 @@ from wiki.user_service import (
     request_password_reset,
     revoke_my_token,
     set_my_password,
+    setup_initial_admin,
+    utc_now_iso,
     verify_email_address,
 )
 from wiki.vector_index import VectorIndex
@@ -103,6 +106,8 @@ def build_internal_api_routes(
     email_token_secret: str = "",
     public_base_url: str = "",
     allowed_email_senders: Sequence[str] = (),
+    runtime_config_holder: RuntimeConfigHolder | None = None,
+    llm_test_poster: HttpJsonPoster | None = None,
 ) -> list[Route]:
     """Create Starlette routes exposing submission, email ingest, and original retrieval."""
 
@@ -110,8 +115,13 @@ def build_internal_api_routes(
 
     def _request_base_url(request: Request) -> str:
         """Public base URL of this deployment (prefers configured PUBLIC_BASE_URL)."""
-        if clean_public_base:
-            return clean_public_base
+        live_base = (
+            runtime_config_holder.current.public_base_url
+            if runtime_config_holder is not None
+            else clean_public_base
+        )
+        if live_base:
+            return live_base
         url = request.url
         return f"{url.scheme}://{url.netloc}"
 
@@ -324,6 +334,11 @@ def build_internal_api_routes(
             )
         envelope_from = request.headers.get("x-envelope-from", "")
         envelope_to = request.headers.get("x-envelope-to", "")
+        effective_senders: Sequence[str] = (
+            (await runtime_config_holder.get()).email_allowed_senders
+            if runtime_config_holder is not None
+            else allowed_email_senders
+        )
         try:
             record = await ingest_raw_email(
                 email_store,
@@ -331,7 +346,7 @@ def build_internal_api_routes(
                 raw_eml,
                 envelope_from,
                 envelope_to,
-                allowed_senders=allowed_email_senders,
+                allowed_senders=effective_senders,
             )
         except ValueError as exc:
             return JSONResponse(
@@ -629,6 +644,11 @@ def build_internal_api_routes(
         body = await _read_json_dict(request)
         if isinstance(body, JSONResponse):
             return body
+        effective_allow_reg = (
+            (await runtime_config_holder.get()).allow_self_registration
+            if runtime_config_holder is not None
+            else allow_self_registration
+        )
         result = await register_local_user(
             storage=storage,
             user_store=user_store,
@@ -636,7 +656,7 @@ def build_internal_api_routes(
             password=str(body.get("password") or ""),
             display_name=str(body.get("display_name") or ""),
             bootstrap_admin_emails=bootstrap_admin_emails,
-            allow_self_registration=allow_self_registration,
+            allow_self_registration=effective_allow_reg,
             min_password_length=min_password_length,
             breach_checker=breach_checker,
             mailer=mailer,
@@ -898,6 +918,170 @@ def build_internal_api_routes(
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
+    async def admin_bootstrap_status_handler(request: Request) -> JSONResponse:
+        """Report flat setup/bootstrap status for /admin, auto-creating missing tables."""
+        if user_store is None:
+            return _no_user_store_resp()
+        cfg = (
+            await runtime_config_holder.get()
+            if runtime_config_holder is not None
+            else None
+        )
+        try:
+            user_count = await user_store.count_users()
+        except Exception:
+            if runtime_config_holder is not None:
+                cfg = await runtime_config_holder.reload()
+            user_count = await user_store.count_users()
+        sec = get_current_security_state()
+        return JSONResponse(
+            {
+                "ok": True,
+                "schema_ready": True,
+                "has_admin": user_count > 0,
+                "setup_locked": user_count > 0,
+                "llm_configured": bool(
+                    cfg is not None and cfg.llm_base_url and cfg.llm_model and cfg.llm_api_key
+                ),
+                "llm_api_key_source": cfg.llm_api_key_source if cfg is not None else "none",
+                "authenticated": sec.principal.authenticated,
+                "is_admin": is_admin_principal(sec.principal),
+            }
+        )
+
+    async def admin_setup_register_handler(request: Request) -> JSONResponse:
+        """Create the first verified admin account when setup is unlocked."""
+        if user_store is None:
+            return _no_user_store_resp()
+        if runtime_config_holder is not None:
+            await runtime_config_holder.get()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        result = await setup_initial_admin(
+            storage=storage,
+            user_store=user_store,
+            email=str(body.get("email") or ""),
+            password=str(body.get("password") or ""),
+            display_name=str(body.get("display_name") or ""),
+            min_password_length=min_password_length,
+            breach_checker=breach_checker,
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    def _require_admin() -> JSONResponse | None:
+        sec = get_current_security_state()
+        if not sec.principal.authenticated:
+            return JSONResponse(
+                {"ok": False, "status": "unauthorized", "message": "Authentication required."},
+                status_code=401,
+            )
+        if not is_admin_principal(sec.principal):
+            return JSONResponse(
+                {"ok": False, "status": "forbidden", "message": "Admin role required."},
+                status_code=403,
+            )
+        return None
+
+    async def admin_get_settings_handler(request: Request) -> JSONResponse:
+        """Return flat /admin settings without exposing raw secrets."""
+        denied = _require_admin()
+        if denied is not None:
+            return denied
+        if runtime_config_holder is None:
+            return JSONResponse(
+                {"ok": False, "status": "unavailable", "message": "Site settings store unavailable."},
+                status_code=503,
+            )
+        cfg = await runtime_config_holder.get()
+        base = _request_base_url(request)
+        return JSONResponse(
+            {
+                "ok": True,
+                "llm_base_url": cfg.llm_base_url,
+                "llm_model": cfg.llm_model,
+                "llm_api_key_configured": bool(cfg.llm_api_key),
+                "llm_api_key_masked": mask_secret(cfg.llm_api_key),
+                "llm_api_key_source": cfg.llm_api_key_source,
+                "allow_self_registration": cfg.allow_self_registration,
+                "email_allowed_senders": ",".join(cfg.email_allowed_senders),
+                "public_base_url": cfg.public_base_url,
+                "mcp_endpoint": f"{base}/mcp",
+                "skill_download_url": f"{base}/download/skill.zip",
+            }
+        )
+
+    async def admin_put_settings_handler(request: Request) -> JSONResponse:
+        """Update flat site settings in D1/SQLite (admin only)."""
+        denied = _require_admin()
+        if denied is not None:
+            return denied
+        if runtime_config_holder is None:
+            return JSONResponse(
+                {"ok": False, "status": "unavailable", "message": "Site settings store unavailable."},
+                status_code=503,
+            )
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        updates: dict[str, str] = {}
+        if "llm_base_url" in body:
+            updates["llm_base_url"] = str(body["llm_base_url"] or "").strip().rstrip("/")
+        if "llm_model" in body:
+            updates["llm_model"] = str(body["llm_model"] or "").strip()
+        if "llm_api_key" in body:
+            raw_key = str(body["llm_api_key"] or "").strip()
+            if raw_key:
+                updates["llm_api_key"] = raw_key
+        if "allow_self_registration" in body:
+            updates["allow_self_registration"] = (
+                "true" if bool(body["allow_self_registration"]) else "false"
+            )
+        if "email_allowed_senders" in body:
+            updates["email_allowed_senders"] = str(body["email_allowed_senders"] or "").strip()
+        if "public_base_url" in body:
+            updates["public_base_url"] = str(body["public_base_url"] or "").strip().rstrip("/")
+        cfg = await runtime_config_holder.update(updates, utc_now_iso())
+        return JSONResponse(
+            {
+                "ok": True,
+                "llm_base_url": cfg.llm_base_url,
+                "llm_model": cfg.llm_model,
+                "llm_api_key_configured": bool(cfg.llm_api_key),
+                "llm_api_key_masked": mask_secret(cfg.llm_api_key),
+                "llm_api_key_source": cfg.llm_api_key_source,
+                "allow_self_registration": cfg.allow_self_registration,
+                "email_allowed_senders": ",".join(cfg.email_allowed_senders),
+                "public_base_url": cfg.public_base_url,
+            }
+        )
+
+    async def admin_test_llm_handler(request: Request) -> JSONResponse:
+        """Test OpenAI-compatible LLM connectivity from /admin (admin only)."""
+        denied = _require_admin()
+        if denied is not None:
+            return denied
+        if llm_test_poster is None:
+            return JSONResponse(
+                {"ok": False, "message": "HTTP poster unavailable for LLM connection test."},
+                status_code=503,
+            )
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        cfg = await runtime_config_holder.get() if runtime_config_holder is not None else None
+        base_url = str(body.get("llm_base_url") or (cfg.llm_base_url if cfg else "")).strip()
+        model = str(body.get("llm_model") or (cfg.llm_model if cfg else "")).strip()
+        api_key = str(body.get("llm_api_key") or "").strip() or (cfg.llm_api_key if cfg else "")
+        ok, message = await test_openai_connection(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            poster=llm_test_poster,
+            timeout_seconds=15.0,
+        )
+        return JSONResponse({"ok": ok, "message": message}, status_code=200 if ok else 400)
+
     return [
         Route("/api/v1/auth/register", auth_register_handler, methods=["POST"]),
         Route("/api/v1/auth/login", auth_login_handler, methods=["POST"]),
@@ -917,6 +1101,11 @@ def build_internal_api_routes(
             methods=["GET"],
         ),
         Route("/api/v1/auth/verify-email", auth_verify_email_handler, methods=["GET"]),
+        Route("/api/v1/admin/bootstrap-status", admin_bootstrap_status_handler, methods=["GET"]),
+        Route("/api/v1/admin/setup/register", admin_setup_register_handler, methods=["POST"]),
+        Route("/api/v1/admin/settings", admin_get_settings_handler, methods=["GET"]),
+        Route("/api/v1/admin/settings", admin_put_settings_handler, methods=["PUT"]),
+        Route("/api/v1/admin/settings/test-llm", admin_test_llm_handler, methods=["POST"]),
         Route("/api/v1/admin/test-email", admin_test_email_handler, methods=["POST"]),
         Route("/api/v1/users/me", users_me_handler, methods=["GET"]),
         Route("/api/v1/users/me/password", users_me_password_handler, methods=["POST"]),
