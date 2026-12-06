@@ -2,7 +2,9 @@
 
 Thank you for your interest in memit. memit is an AI-first wiki: content goes in, and an AI compiles it into pages that stay findable from many directions. This guide explains how to contribute and where the hard lines are.
 
-English is the authoritative version of this guide. A Chinese translation is available at [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md).
+A Chinese translation is available at [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md).
+
+**Language note.** Except for the MIT License, the Chinese versions of the project documents govern interpretation. The author is a native Chinese speaker; where the English and Chinese versions differ in meaning, the Chinese text reflects his intent. Thank you for your understanding.
 
 ## License
 
