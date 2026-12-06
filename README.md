@@ -6,6 +6,8 @@
 
 AI assistants solve problems well, but forget what worked last month. **Memit** turns scattered chats, emails, PDFs, and troubleshooting logs into verified, searchable, long-lived knowledge pages with clear sources and shelf-life dates.
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
+
 ## What Makes Memit Different?
 
 The interface is not the difference. Most tools now have MCP plugins, yet Memit sits in the gap between two common approaches:
@@ -38,20 +40,11 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 
 ## Deploy Your Own Memit
 
-Requires a free Cloudflare account, Node.js, `uv`, and an OpenAI-compatible LLM API key (for server-side review).
+One click, then follow the skill for the remaining steps (apply migrations, set your LLM key):
 
-```bash
-git clone https://github.com/anonsaber/memit.git && cd memit
-npx wrangler login
-npx wrangler d1 create memit-wiki          # put database_id into wrangler.jsonc
-npx wrangler r2 bucket create memit-wiki-blobs
-npx wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
-npx wrangler d1 migrations apply memit-wiki --remote
-npx wrangler secret put LLM_API_KEY        # set LLM_BASE_URL & LLM_MODEL in wrangler.jsonc
-uv run pywrangler sync && npx wrangler deploy
-```
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 
-*(Optional)* Set `BOOTSTRAP_ADMIN_EMAILS` to restrict initial admin accounts, `OIDC_ISSUER` / `OIDC_AUDIENCE` for OIDC login, `JMAP_SESSION_URL` / `JMAP_USERNAME` / `JMAP_PASSWORD` + `MEMIT_EMAIL_TOKEN_SECRET` for verification & password-reset emails, or `EMAIL_ALLOWED_SENDERS` to restrict email ingestion.
+Full self-hosting steps live in the [Agent Skill](skill/SKILL.md) (`skill/references/setup.md`): create the D1/R2/Vectorize resources, apply migrations, configure your OpenAI-compatible LLM endpoint (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`), then `wrangler deploy`.
 
 ## Writing & Managing Your Own Instance
 

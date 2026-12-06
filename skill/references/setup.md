@@ -9,6 +9,11 @@
 > browsers, and `/api/v1/auth/*` serves minimal HTML verification/reset
 > pages).
 
+> Fastest path: click Deploy to Cloudflare in the README — it forks the
+> repo and deploys the Worker to your account, provisioning the declared
+> D1/R2/Vectorize resources. Then come back here for the remaining steps:
+> apply the migrations and set your LLM key (sections 2–3 below).
+
 ## Prerequisites
 
 - A Cloudflare account with Workers, D1, and R2 enabled.
@@ -47,7 +52,9 @@ scripts/dev-container.sh lint
 ```bash
 wrangler login
 wrangler d1 create memit-wiki
-# Copy the returned database_id into wrangler.jsonc (d1_databases[0]).
+# No database_id to copy: wrangler.jsonc omits it on purpose, so Wrangler
+# resolves the D1 database by name ("memit-wiki"). This is what makes the
+# Deploy to Cloudflare button work on a fresh account.
 wrangler r2 bucket create memit-wiki-blobs
 # Semantic search needs the Vectorize index BEFORE the first deploy that
 # includes the vectorize binding in wrangler.jsonc — deploy fails while

@@ -6,6 +6,8 @@
 
 AI 助手很擅长解决眼前的问题，却常常记不住上个月究竟是怎么修好的。**Memit** 把零散的对话、邮件、PDF 手册和排障记录，沉淀为可追溯、可检索、有保质期的结构化知识页面。
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
+
 ## Memit 有什么特色？
 
 差别不在接口。主流工具大多已支持 MCP 接入，Memit 真正切入的是两类现有方案之间的空白地带：
@@ -38,20 +40,11 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 
 ## 如何部署自己的 Memit
 
-只需要一个免费的 Cloudflare 账号、Node.js、`uv` 与兼容 OpenAI API 的审核模型 Key：
+一键部署，剩下的步骤跟着 skill 走（跑迁移、配 LLM Key）：
 
-```bash
-git clone https://github.com/anonsaber/memit.git && cd memit
-npx wrangler login
-npx wrangler d1 create memit-wiki          # 将返回的 database_id 填入 wrangler.jsonc
-npx wrangler r2 bucket create memit-wiki-blobs
-npx wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
-npx wrangler d1 migrations apply memit-wiki --remote
-npx wrangler secret put LLM_API_KEY        # 在 wrangler.jsonc 中配置 LLM_BASE_URL 与 LLM_MODEL
-uv run pywrangler sync && npx wrangler deploy
-```
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 
-*（可选）* 配置 `BOOTSTRAP_ADMIN_EMAILS` 指定初始管理员邮箱、`OIDC_ISSUER` / `OIDC_AUDIENCE` 开启 OIDC 登录、`JMAP_SESSION_URL` / `JMAP_USERNAME` / `JMAP_PASSWORD` + `MEMIT_EMAIL_TOKEN_SECRET` 启用验证与重置密码邮件，或配置 `EMAIL_ALLOWED_SENDERS` 限制邮件发件人白名单。
+完整的自托管步骤在 [Agent Skill](skill/SKILL.md)（`skill/references/setup.md`）：创建 D1/R2/Vectorize 资源、跑迁移、配置兼容 OpenAI API 的审核模型（`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`），然后 `wrangler deploy`。
 
 ## 写入与管理自己的实例
 

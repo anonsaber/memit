@@ -17,11 +17,13 @@
     "FORCE_HTTPS_REDIRECT": "true",
     "EMAIL_ALLOWED_SENDERS": "@motofans.club"
   },
+  // No database_id: Wrangler resolves the D1 database by database_name,
+  // so Deploy to Cloudflare works on a fresh account (a hardcoded ID would
+  // point at the author's database).
   "d1_databases": [
     {
       "binding": "WIKI_DB",
       "database_name": "memit-wiki",
-      "database_id": "dc269503-aa97-4845-aa55-caf6481c8a14",
       "migrations_dir": "migrations"
     }
   ],
