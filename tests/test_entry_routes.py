@@ -243,6 +243,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "personal wiki on Cloudflare" not in body
             assert 'class="page-shell"' in body
             assert 'class="side-art"' in body
+            assert "data:image/webp;base64," in body
             assert ".side-art { display: none; }" in body
             assert 'href="/mcp"' not in body
             assert 'id="copyMcpBtn"' not in body
