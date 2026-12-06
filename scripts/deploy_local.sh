@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy Memit locally using overrides from .env without leaving dirty changes in wrangler.jsonc.
+# Deploy Memit locally via the dev container using overrides from .env.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,10 +20,7 @@ trap cleanup EXIT
 
 python3 - <<'PY'
 import json
-import os
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 env_map = {}
@@ -53,10 +50,7 @@ cfg = json.loads(raw)
 cfg.setdefault("vars", {}).update(overrides)
 path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 print("Applied .env overrides to temporary wrangler.jsonc:", sorted(overrides))
-
-child_env = {**os.environ, "CLOUDFLARE_API_TOKEN": env_map["CLOUDFLARE_API_TOKEN"], "CLOUDFLARE_ACCOUNT_ID": env_map["CLOUDFLARE_ACCOUNT_ID"]}
-subprocess.run(["uv", "run", "python", "scripts/write_build_info.py"], env=child_env, check=True)
-subprocess.run(["uv", "run", "pywrangler", "sync"], env=child_env, check=True)
-deploy_cmd = ["wrangler", "deploy"] if shutil.which("wrangler") else ["npx", "--yes", "wrangler@4.171.0", "deploy"]
-subprocess.run(deploy_cmd, env=child_env, check=True)
 PY
+
+./scripts/dev-container.sh exec bash -c \
+  "uv run --no-sync python scripts/write_build_info.py && uv run --no-sync pywrangler sync && wrangler deploy"
