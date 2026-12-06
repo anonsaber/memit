@@ -9,10 +9,12 @@
 > browsers, and `/api/v1/auth/*` serves minimal HTML verification/reset
 > pages).
 
-> Fastest path: click Deploy to Cloudflare in the README — it forks the
-> repo and deploys the Worker to your account, provisioning the declared
-> D1/R2/Vectorize resources. Then come back here for the remaining steps:
-> apply the migrations and set your LLM key (sections 2–3 below).
+> Fastest path: click **Deploy to Cloudflare** in the README — it forks the
+> repo, prompts for your Worker variables (`LLM_BASE_URL`, `LLM_MODEL`) and
+> secrets (`LLM_API_KEY`), provisions the declared D1/R2/Vectorize resources,
+> and deploys the Worker to your account. Then come back here for the
+> remaining steps: apply D1 migrations (`wrangler d1 migrations apply memit-wiki --remote`),
+> register your first admin user, and optionally set `ALLOW_SELF_REGISTRATION=false`.
 
 ## Prerequisites
 

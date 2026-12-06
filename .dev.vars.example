@@ -1,0 +1,5 @@
+# Required for server-side LLM content review (OpenAI-compatible API key)
+LLM_API_KEY=replace-with-your-llm-api-key
+
+# Optional: secret for signing email verification & password-reset links (32+ random chars)
+# MEMIT_EMAIL_TOKEN_SECRET=

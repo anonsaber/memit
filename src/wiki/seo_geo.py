@@ -118,11 +118,11 @@ Memit is an evidence-backed knowledge base designed for AI agents as primary rea
 ```bash
 git clone https://github.com/anonsaber/memit.git && cd memit
 npx wrangler login
-npx wrangler d1 create memit-wiki          # put database_id into wrangler.jsonc
+npx wrangler d1 create memit-wiki
 npx wrangler r2 bucket create memit-wiki-blobs
 npx wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
 npx wrangler d1 migrations apply memit-wiki --remote
-npx wrangler secret put LLM_API_KEY        # set LLM_BASE_URL & LLM_MODEL in wrangler.jsonc
+npx wrangler secret put LLM_API_KEY
 uv run pywrangler sync && npx wrangler deploy
 ```
 

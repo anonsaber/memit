@@ -43,24 +43,57 @@ jobs:
         run: uv run pytest -v
 
       - name: Sync Pyodide Worker packages
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         run: uv run pywrangler sync
 
       - name: Embed Git commit metadata
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         run: uv run python scripts/write_build_info.py
 
+      - name: Apply optional CI variable overrides to wrangler.jsonc
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
+        env:
+          VAR_LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          VAR_LLM_MODEL: ${{ vars.LLM_MODEL }}
+          VAR_ALLOW_SELF_REGISTRATION: ${{ vars.ALLOW_SELF_REGISTRATION }}
+          VAR_EMAIL_ALLOWED_SENDERS: ${{ vars.EMAIL_ALLOWED_SENDERS }}
+          VAR_PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          mapping = {
+              "LLM_BASE_URL": os.environ.get("VAR_LLM_BASE_URL", "").strip(),
+              "LLM_MODEL": os.environ.get("VAR_LLM_MODEL", "").strip(),
+              "ALLOW_SELF_REGISTRATION": os.environ.get("VAR_ALLOW_SELF_REGISTRATION", "").strip(),
+              "EMAIL_ALLOWED_SENDERS": os.environ.get("VAR_EMAIL_ALLOWED_SENDERS", "").strip(),
+              "PUBLIC_BASE_URL": os.environ.get("VAR_PUBLIC_BASE_URL", "").strip(),
+          }
+          overrides = {k: v for k, v in mapping.items() if v}
+          if not overrides:
+              raise SystemExit(0)
+          path = Path("wrangler.jsonc")
+          raw = re.sub(r"(?m)^\s*//.*$", "", path.read_text(encoding="utf-8"))
+          cfg = json.loads(raw)
+          cfg.setdefault("vars", {}).update(overrides)
+          path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print("Applied CI variable overrides:", sorted(overrides))
+          PY
+
       - name: Deploy to Cloudflare
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         id: deploy
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: "4d7044fcae9d5479228973392f9db974"
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.171.0"
 
       - name: Verify deployed commit on GET /
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
           EXPECTED_SHA: ${{ github.sha }}
