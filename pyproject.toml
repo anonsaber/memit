@@ -3,7 +3,7 @@
 
 [project]
 name = "memit"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 description = "AI-agent-oriented structured Wiki deployed on Cloudflare Python Workers with MCP, email and HTTP API entry points."
 requires-python = ">=3.12"
 dependencies = [
