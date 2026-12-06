@@ -205,7 +205,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
 
     The page is a promo page, not a manual: a complaint headline, a plain
     subheadline, one primary CTA, a positioning paragraph, a problem
-    scene, two benefits, and a one-line reassurance. It renders no
+    scene, and two benefits. It renders no
     build metadata and no code details (no field names, no field count,
     no filenames). API clients (default Accept */*) keep receiving the
     JSON summary, so the deploy verify step and skill clients are
@@ -246,15 +246,29 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "30 多个元素" in body
             assert "30+ elements" in body
             assert "Found it, but can't remember why." in body
-            assert "Why memit" in body
+            assert "Why memit" not in body
+            assert "为什么用 memit" not in body
+            assert 'data-i18n="ben_h2"' not in body
+            assert "That's what memit is for." not in body
+            assert "这就是 memit 要解决的事。" not in body
+            assert 'data-i18n="prob_turn"' not in body
+            assert "No matter where you start, you can find it." not in body
+            assert "不管从哪儿想起，都能找到。" not in body
+            assert "标题想不起来也没关系。" in body
+            assert "按当时遇到的问题搜就行" not in body
+            assert "Copy this to your AI." in body
+            assert "复制给你的 AI 就行。" in body
+            assert "Copy the text below to your AI" not in body
+            assert "把下面这段话复制给你的 AI" not in body
             assert "Pull it back anytime" not in body
             assert "随时可以收回" not in body
             assert "Public by default" not in body
             assert "写的东西默认公开" not in body
             assert 'data-i18n="b3_title"' not in body
             assert 'data-i18n="b3_body"' not in body
-            assert "不用学什么，粘进来就行。" in body
-            assert "There's nothing to learn. Just paste it in." in body
+            assert "不用学什么，粘进来就行。" not in body
+            assert "There's nothing to learn. Just paste it in." not in body
+            assert 'data-i18n="closing_line"' not in body
             assert "How it works" not in body
             assert "怎么用" not in body
             assert 'class="steps"' not in body

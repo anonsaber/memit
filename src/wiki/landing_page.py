@@ -9,8 +9,7 @@ landing-page-design skill, Part A first: headline (a complaint in the
 visitor's own voice, not an outcome slogan), subheadline (what and
 who), one primary CTA, a positioning paragraph that states how memit
 differs (built for AI, one page with 30+ elements, linked in every
-direction), problem as a second complaint, two concrete benefits, a
-one-line reassurance instead of numbered steps, and a floating CTA
+direction), problem as a second complaint, two concrete benefits, and a floating CTA
 that appears in the bottom-right corner once the hero CTA has
 scrolled away. Every technical detail (field names, field count,
 stack, endpoints) lives behind the install button or in the footer,
@@ -109,7 +108,6 @@ section.block h2{
 }
 .benefit h3{margin:0 0 6px;font-size:1.0625rem;line-height:1.4;font-weight:650}
 .benefit p{margin:0;line-height:1.6;color:var(--muted)}
-.closing{margin-top:1.5rem;font-weight:550}
 footer.foot{
   margin-top:3.5rem;padding-top:1.5rem;border-top:1px solid var(--line);
   color:var(--muted);font-size:.875rem;
@@ -194,22 +192,19 @@ footer.foot a:hover{color:var(--accent)}
     </div>
 
     <section class="block reveal">
-      <p class="plain" data-i18n="positioning">Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together. No matter where you start, you can find it.</p>
+      <p class="plain" data-i18n="positioning">Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together.</p>
     </section>
 
     <section class="block reveal">
       <h2 data-i18n="prob_h2">Found it, but can't remember why.</h2>
       <p class="plain" data-i18n="prob_scene">Copy something useful and paste it into a note. Three months later it turns up again, and what it is and why it was kept are a mystery.</p>
-      <p class="plain" data-i18n="prob_turn">That's what memit is for.</p>
     </section>
 
     <section class="block reveal">
-      <h2 data-i18n="ben_h2">Why memit</h2>
       <div class="benefits">
         <div class="benefit"><h3 data-i18n="b1_title">Find it back</h3><p data-i18n="b1_body">Can't remember the title? Search by the problem.</p></div>
         <div class="benefit"><h3 data-i18n="b2_title">Why it was kept, right on the page</h3><p data-i18n="b2_body">Every page keeps why it was kept, what problem it solved, and where it came from.</p></div>
       </div>
-      <p class="plain closing" data-i18n="closing_line">There's nothing to learn. Just paste it in.</p>
     </section>
 
   </main>
@@ -227,7 +222,7 @@ footer.foot a:hover{color:var(--accent)}
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <h2 id="modalTitle" data-i18n="modal_title">Connect memit to your AI</h2>
-    <p data-i18n="modal_body">Copy the text below to your AI and it will know how to connect to this memit.</p>
+    <p data-i18n="modal_body">Copy this to your AI.</p>
     <textarea id="installPrompt" readonly></textarea>
     <div class="cta-row">
       <button class="btn btn-primary" id="copyPromptBtn" type="button" data-i18n="modal_copy">Copy</button>
@@ -246,20 +241,17 @@ footer.foot a:hover{color:var(--accent)}
       hero_headline: "Every time I dig through old notes, I can't find the one I want.",
       hero_sub: "Paste something in and memit keeps it. Three months later, it's still there.",
       cta_connect: "Connect memit to your AI",
-      positioning: "Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together. No matter where you start, you can find it.",
+      positioning: "Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together.",
       prob_h2: "Found it, but can't remember why.",
       prob_scene: "Copy something useful and paste it into a note. Three months later it turns up again, and what it is and why it was kept are a mystery.",
-      prob_turn: "That's what memit is for.",
-      ben_h2: "Why memit",
       b1_title: "Find it back",
       b1_body: "Can't remember the title? Search by the problem.",
       b2_title: "Why it was kept, right on the page",
       b2_body: "Every page keeps why it was kept, what problem it solved, and where it came from.",
-      closing_line: "There's nothing to learn. Just paste it in.",
       foot_skill: "Skill package",
       foot_health: "Health",
       modal_title: "Connect memit to your AI",
-      modal_body: "Copy the text below to your AI and it will know how to connect to this memit.",
+      modal_body: "Copy this to your AI.",
       modal_copy: "Copy",
       modal_download: "Download skill.zip",
       modal_close: "Close",
@@ -272,20 +264,17 @@ footer.foot a:hover{color:var(--accent)}
       hero_headline: "每次翻旧笔记，都找不到要找的那篇",
       hero_sub: "东西粘进来，memit 记好。三个月后还找得到。",
       cta_connect: "把 memit 接进你的 AI",
-      positioning: "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的，不管从哪儿想起，都能找到。",
+      positioning: "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的。",
       prob_h2: "翻出来了，也想不起来为什么",
       prob_scene: "复制了一段有用的东西，贴进笔记里。三个月后翻出来，想不起来它是什么、为什么留它。",
-      prob_turn: "这就是 memit 要解决的事。",
-      ben_h2: "为什么用 memit",
       b1_title: "按问题搜",
-      b1_body: "标题想不起来也没关系，按当时遇到的问题搜就行。",
+      b1_body: "标题想不起来也没关系。",
       b2_title: "为什么留它，写在上面",
       b2_body: "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
-      closing_line: "不用学什么，粘进来就行。",
       foot_skill: "技能包",
       foot_health: "健康检查",
       modal_title: "把 memit 接进你的 AI",
-      modal_body: "把下面这段话复制给你的 AI，它就知道怎么连上这个 memit。",
+      modal_body: "复制给你的 AI 就行。",
       modal_copy: "复制",
       modal_download: "下载 skill.zip",
       modal_close: "关闭",
@@ -433,20 +422,17 @@ _LANDING_ZH: dict[str, str] = {
     "hero_headline": "每次翻旧笔记，都找不到要找的那篇",
     "hero_sub": "东西粘进来，memit 记好。三个月后还找得到。",
     "cta_connect": "把 memit 接进你的 AI",
-    "positioning": "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的，不管从哪儿想起，都能找到。",
+    "positioning": "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的。",
     "prob_h2": "翻出来了，也想不起来为什么",
     "prob_scene": "复制了一段有用的东西，贴进笔记里。三个月后翻出来，想不起来它是什么、为什么留它。",
-    "prob_turn": "这就是 memit 要解决的事。",
-    "ben_h2": "为什么用 memit",
     "b1_title": "按问题搜",
-    "b1_body": "标题想不起来也没关系，按当时遇到的问题搜就行。",
+    "b1_body": "标题想不起来也没关系。",
     "b2_title": "为什么留它，写在上面",
     "b2_body": "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
-    "closing_line": "不用学什么，粘进来就行。",
     "foot_skill": "技能包",
     "foot_health": "健康检查",
     "modal_title": "把 memit 接进你的 AI",
-    "modal_body": "把下面这段话复制给你的 AI，它就知道怎么连上这个 memit。",
+    "modal_body": "复制给你的 AI 就行。",
     "modal_copy": "复制",
     "modal_download": "下载 skill.zip",
     "modal_close": "关闭",
