@@ -16,6 +16,8 @@ A pull request is a request, not an obligation. The maintainer reviews every PR 
 
 If your change is not merged here, you are always free to keep it in your own fork: the MIT License explicitly allows that.
 
+Changes to the first principles themselves can only be proposed inside the review window — see [FIRST_PRINCIPLES.md](docs/default-en/FIRST_PRINCIPLES.md) (Review Cycle).
+
 ## Read first
 
 Before writing code or docs, read these files. They are the source of truth for this project:
@@ -29,15 +31,16 @@ Before each coding session, check whether acceptance and plans changed, and adju
 
 ## The hard lines
 
-These are not negotiable in a PR. If your change conflicts with one of them, it will not be merged.
+The rules below are stated in full in their authoritative documents; this section only points to them. If your change conflicts with any of them, it will not be merged.
 
-1. **Flat-first, zero nesting.** The wiki contract is 36 flat top-level fields ("big-flat"). Do not introduce nested structures unless there is strictly no viable flat alternative — and if nesting is genuinely unavoidable, get the maintainer's explicit approval first.
-2. **ACCEPTANCE.md and refactory.conf are protected.** Do not modify them in a PR. Changes to these files require the maintainer's double confirmation, handled outside the PR process.
-3. **No analytics, telemetry, or external network calls** unless explicitly approved. Never put secrets, tokens, private keys, credentials, or `.env` values in code or logs.
-4. **No fallback plans** without an explicit request. No hacks, and no large refactors, without explicit approval.
-5. **Tests for every code change.** Follow the existing suites; prefer integration, end-to-end, or smoke tests. Verify in layers, starting with the fastest checks (see below).
-6. **Documentation mirrors.** Every change to a `docs/default-en/*.md` file must ship with a fully translated `docs/mirror-cn/*.md` counterpart in the same PR. English is authoritative. Placeholders and mixed-language mirrors are not accepted. Do not modify or delete existing `docs/default-en/kb/*` files without a documentation-maintenance request; record new knowledge in new `kb/*` files.
-7. **Code style.** Clear names, strict types, concise English docstrings and comments. Prefer pure functions; use classes only for connectors and external interfaces. Keep files within 500 lines where practical. Annotate logic with `# [ACCEPTANCE]: <original text>` and `# [PLANS]: <original text>` so every implementation maps back to the acceptance text.
+- **Flat-first, zero nesting** — [FIRST_PRINCIPLES.md](docs/default-en/FIRST_PRINCIPLES.md) §1.
+- **ACCEPTANCE.md and refactory.conf are protected** — [AGENTS.md](AGENTS.md) (Project Acceptance). Do not modify them in a PR.
+- **No analytics, telemetry, or external network calls; no secrets in code or logs** — [AGENTS.md](AGENTS.md) (Security, Privacy, and Environment Safety).
+- **No fallback plans, hacks, or large refactors without explicit approval** — [AGENTS.md](AGENTS.md) (Engineering Quality and Error Handling).
+- **Tests for every code change** — [AGENTS.md](AGENTS.md) (Build, Install, and Debug). Verify in layers, starting with the fastest checks (see below).
+- **Documentation mirrors** — [AGENTS.md](AGENTS.md) (Documentation Rules).
+- **Code style** — [AGENTS.md](AGENTS.md) (Code Style; First Principles).
+- **First principles change only inside the review window** — [FIRST_PRINCIPLES.md](docs/default-en/FIRST_PRINCIPLES.md) (Review Cycle).
 
 ## Making a change
 
