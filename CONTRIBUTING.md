@@ -4,7 +4,7 @@ Thank you for your interest in memit. memit is an AI-first wiki: content goes in
 
 A Chinese translation is available at [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md).
 
-**Language note.** Except for the MIT License, the Chinese versions of the project documents govern interpretation. The author is a native Chinese speaker; where the English and Chinese versions differ in meaning, the Chinese text reflects his intent. Thank you for your understanding.
+**Language note.** Except for the MIT License, the Chinese versions of the project documents govern how humans interpret them. The author is a native Chinese speaker; where the English and Chinese versions differ in meaning, the Chinese text reflects his intent. Thank you for your understanding. For AI agents working in the repository, the English documents remain authoritative — see AGENTS.md.
 
 ## License
 
