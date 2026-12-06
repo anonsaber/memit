@@ -35,9 +35,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "sign_in": "Sign In",
         "sign_out": "Sign Out",
         "llm_title": "LLM Content Reviewer (OpenAI-Compatible)",
-        "llm_desc": "Choose a preset or enter any OpenAI-compatible base URL, model, and API key.",
-        "llm_preset": "Provider Preset",
-        "llm_custom": "Custom OpenAI-Compatible",
+        "llm_desc": "Enter your OpenAI-compatible base URL, model, and API key.",
         "base_url": "LLM Base URL",
         "model": "LLM Model",
         "api_key": "LLM API Key",
@@ -97,9 +95,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "sign_in": "登录",
         "sign_out": "退出登录",
         "llm_title": "内容审核模型（兼容 OpenAI API）",
-        "llm_desc": "可直接选择预设，或填写任意兼容 OpenAI 接口的地址、模型与 Key。",
-        "llm_preset": "服务商预设",
-        "llm_custom": "自定义 OpenAI 兼容接口",
+        "llm_desc": "填写任意兼容 OpenAI 接口的地址、模型与 Key。",
         "base_url": "接口地址 (LLM_BASE_URL)",
         "model": "模型名称 (LLM_MODEL)",
         "api_key": "API Key (LLM_API_KEY)",
@@ -162,7 +158,7 @@ h1{margin:0;font-size:1.55rem;letter-spacing:-.02em}
 .card h2{margin:0 0 6px;font-size:1.2rem}
 .card p.desc{margin:0 0 18px;color:var(--muted);font-size:.9rem}
 label{display:block;font-size:.85rem;font-weight:600;margin:12px 0 5px}
-input[type=text],input[type=email],input[type=password],input[type=url],select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:.94rem;background:#fff}
+input[type=text],input[type=email],input[type=password],input[type=url],input[type=number],select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:.94rem;background:#fff}
 input:focus,select:focus{outline:none;border-color:var(--accent)}
 .switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;font-size:.92rem;font-weight:500;cursor:pointer}
 .switch{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0}
@@ -260,14 +256,6 @@ def build_admin_html(lang: Lang) -> str:
   <div id="panelStep2" class="card hidden">
     <h2>{html.escape(t["llm_title"])}</h2>
     <p class="desc">{html.escape(t["llm_desc"])}</p>
-    <label>{html.escape(t["llm_preset"])}</label>
-    <select id="llmPreset">
-      <option value="">{html.escape(t["llm_custom"])}</option>
-      <option value="https://api.openai.com/v1|gpt-4o-mini">OpenAI (gpt-4o-mini)</option>
-      <option value="https://api.deepseek.com/v1|deepseek-chat">DeepSeek (deepseek-chat)</option>
-      <option value="https://openrouter.ai/api/v1|openai/gpt-4o-mini">OpenRouter (openai/gpt-4o-mini)</option>
-      <option value="https://api.siliconflow.cn/v1|Qwen/Qwen2.5-72B-Instruct">SiliconFlow (Qwen2.5-72B)</option>
-    </select>
     <label>{html.escape(t["base_url"])}</label>
     <input id="llmBaseUrl" type="url" placeholder="https://api.openai.com/v1">
     <label>{html.escape(t["model"])}</label>
@@ -306,14 +294,7 @@ def build_admin_html(lang: Lang) -> str:
       <label>{html.escape(t["jmap_from"])}</label>
       <input id="jmapFrom" type="email">
       <label>{html.escape(t["pw_min_len"])}</label>
-      <select id="pwMinLen">
-        <option value="12">12</option>
-        <option value="14">14</option>
-        <option value="16">16</option>
-        <option value="20">20</option>
-        <option value="24">24</option>
-        <option value="32">32</option>
-      </select>
+      <input id="pwMinLen" type="number" min="12" max="128" placeholder="12">
       <label>{html.escape(t["bootstrap_admins"])}</label>
       <input id="bootstrapAdmins" type="text">
       <label class="switch-row">
@@ -449,13 +430,6 @@ document.querySelectorAll(".step").forEach(el => el.addEventListener("click", ()
   state.step = n;
   renderPanels();
 }}));
-document.getElementById("llmPreset").addEventListener("change", e => {{
-  const v = e.target.value;
-  if (!v) return;
-  const parts = v.split("|");
-  document.getElementById("llmBaseUrl").value = parts[0];
-  document.getElementById("llmModel").value = parts[1];
-}});
 document.getElementById("btnSignOut").addEventListener("click", () => {{ setToken(""); state.isAdmin = false; state.settings = null; refresh(); }});
 document.getElementById("formLogin").addEventListener("submit", async e => {{
   e.preventDefault();
