@@ -522,3 +522,54 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
             )
             assert login.status_code == 200
             assert login.json()["is_admin"] is expected_admin
+
+
+@pytest.mark.asyncio
+async def test_admin_setup_enforces_bootstrap_admin_emails_when_set() -> None:
+    from wiki.review import OpenAiContentReviewer
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    storage = SqliteWikiStorage(conn)
+    email_store = SqliteEmailAssetStore(conn)
+    query_store = SqliteQueryStore(conn)
+    user_store = SqliteUserStore(conn)
+    settings_store = SqliteSettingsStore(conn)
+    holder = RuntimeConfigHolder(
+        EnvConfigDefaults("", "", "", True, (), ""),
+        settings_store,
+    )
+    app = build_asgi_app(
+        identity_adapter=ChainIdentityAdapter([LocalTokenIdentityAdapter(user_store)]),
+        storage=storage,
+        email_store=email_store,
+        query_store=query_store,
+        blobs=MemoryBlobStore(),
+        reviewer=OpenAiContentReviewer("", "", "", _StubPoster(), 1, 5.0),
+        trusted_ip_headers=(),
+        user_store=user_store,
+        bootstrap_admin_emails=("owner@company.com",),
+        runtime_config_holder=holder,
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://memit.test") as client:
+        assert (await client.get("/api/v1/admin/bootstrap-status")).status_code == 200
+        denied = await client.post(
+            "/api/v1/admin/setup/register",
+            json={
+                "email": "stranger@evil.com",
+                "display_name": "Stranger",
+                "password": "CorrectHorseBatteryStaple99!",
+            },
+        )
+        assert denied.status_code == 403
+        allowed = await client.post(
+            "/api/v1/admin/setup/register",
+            json={
+                "email": "owner@company.com",
+                "display_name": "Owner",
+                "password": "CorrectHorseBatteryStaple99!",
+            },
+        )
+        assert allowed.status_code == 200
+        assert allowed.json()["is_admin"] is True

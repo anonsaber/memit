@@ -1041,6 +1041,7 @@ def build_internal_api_routes(
             display_name=str(body.get("display_name") or ""),
             min_password_length=min_password_length,
             breach_checker=breach_checker,
+            bootstrap_admin_emails=bootstrap_admin_emails,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 

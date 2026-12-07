@@ -295,6 +295,7 @@ async def setup_initial_admin(
     display_name: str,
     min_password_length: int,
     breach_checker: PasswordBreachChecker | None,
+    bootstrap_admin_emails: Iterable[str] = (),
 ) -> OperationResult:
     """Create the initial verified administrator when the instance has zero users."""
     if (await user_store.count_users()) > 0:
@@ -311,6 +312,16 @@ async def setup_initial_admin(
         await check_password_not_breached(password, breach_checker)
     except ValueError as exc:
         return OperationResult(False, "validation_failed", 422, str(exc), {})
+
+    admin_set = frozenset(e.strip().lower() for e in bootstrap_admin_emails if e.strip())
+    if admin_set and clean_email not in admin_set:
+        return OperationResult(
+            False,
+            "forbidden",
+            403,
+            "Only emails listed in BOOTSTRAP_ADMIN_EMAILS may initialize this instance.",
+            {},
+        )
 
     pw_hash = await hash_password_async(password, min_password_length)
     clean_name = display_name.strip() or clean_email.split("@", 1)[0]
