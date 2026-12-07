@@ -6,8 +6,6 @@
 
 AI 助手很擅长解决眼前的问题，却常常记不住上个月究竟是怎么修好的。**Memit** 把零散的对话、邮件、PDF 手册和排障记录，沉淀为可追溯、可检索、有保质期的结构化知识页面。
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
-
 ## Memit 有什么特色？
 
 差别不在接口。主流工具大多已支持 MCP 接入，Memit 真正切入的是两类现有方案之间的空白地带：
@@ -41,7 +39,11 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 ## 如何部署自己的 Memit
 
 1. 确保你的 Cloudflare 账号已预先开通 **R2 订阅**（包含 10 GB 免费额度，未开通会导致一键部署被拦截）。
-2. 点击下方 **Deploy to Cloudflare** 按钮；当部署向导要求填写新建 Vectorize 索引（`memit-vectors`）的参数时，请手动填入 **`dimensions = 1024`**、**`metric = cosine`**（对应 `@cf/baai/bge-m3` 向量模型，留空或填错会导致语义搜索失效）。部署阶段无需填写任何 LLM Key 或环境变量。
+2. 点击下方 **Deploy to Cloudflare** 按钮，并按如下说明填写/留空向导参数：
+   - **Vectorize 索引（`memit-vectors`）**：手动填入 **`dimensions = 1024`**、**`metric = cosine`**（对应 `@cf/baai/bge-m3` 向量模型，留空或填错会导致语义搜索失效）。
+   - **Build command（构建命令）**：**明确留空**（保持默认的 Deploy command `npx wrangler deploy` 即可，会自动处理 `python_workers` 依赖打包）。
+   - **`BOOTSTRAP_ADMIN_EMAILS`**：个人使用**直接留空**（首位 `/admin` 注册者自动成为管理员）；团队部署可填写逗号分隔的邮箱来限制谁能初始化 `/admin`。
+   - 部署阶段无需填写任何 LLM Key 或其他环境变量。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 

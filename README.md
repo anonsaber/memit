@@ -6,8 +6,6 @@
 
 AI assistants solve problems well, but forget what worked last month. **Memit** turns scattered chats, emails, PDFs, and troubleshooting logs into verified, searchable, long-lived knowledge pages with clear sources and shelf-life dates.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
-
 ## What Makes Memit Different?
 
 The interface is not the difference. Most tools now have MCP plugins, yet Memit sits in the gap between two common approaches:
@@ -41,7 +39,11 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 ## Deploy Your Own Memit
 
 1. Make sure **R2** is enabled on your Cloudflare account (free 10 GB quota, requires an R2 subscription).
-2. Click **Deploy to Cloudflare** below. When Cloudflare prompts for the new Vectorize index (`memit-vectors`), enter **`dimensions = 1024`** and **`metric = cosine`** (required for `@cf/baai/bge-m3`). No LLM keys or environment variables are needed during deployment.
+2. Click **Deploy to Cloudflare** below and configure the wizard fields as follows:
+   - **Vectorize index (`memit-vectors`)**: enter **`dimensions = 1024`** and **`metric = cosine`** (required for `@cf/baai/bge-m3`).
+   - **Build command**: **leave blank** (keep Deploy command as `npx wrangler deploy`, which handles `python_workers` automatically).
+   - **`BOOTSTRAP_ADMIN_EMAILS`**: **leave blank** for solo use so the first `/admin` user becomes admin, or enter comma-separated emails to lock initial setup to those addresses.
+   - No LLM keys or other environment variables are needed during deployment.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 
