@@ -20,6 +20,7 @@ the `source_ip` the server sees (from `CF-Connecting-IP`).
 
 ## User & personal MCP token endpoints (`/api/v1`)
 
+- `GET /api/v1/auth/status` — public capability check (`allow_self_registration`, `oidc_configured`, `email_verification_enabled`; no credentials required; also available over MCP as `check_registration_status`). Always check this before attempting self-registration on someone else's instance.
 - `POST /api/v1/auth/register` — create a local account (`email`, `password`, optional `display_name`); always returns the same generic success (200) whether or not the email was already registered, and never reveals which case it was. A new address gets a verification email; an already-registered address gets an "already have an account" email instead. (Then call `/api/v1/auth/login` for a session token.)
 - `POST /api/v1/auth/login` — authenticate with `email` + `password`; returns user profile + session token.
 - `GET /api/v1/users/me` — inspect current authenticated user profile (`user_id`, `email`, `display_name`, `roles`, `is_admin`, `status`, `email_verified`, `has_password`, `provider`, `created_at`, `updated_at`).

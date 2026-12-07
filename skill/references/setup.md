@@ -10,11 +10,12 @@
 > pages).
 
 > Fastest path: click **Deploy to Cloudflare** in the README — it forks the
-> repo, prompts for your Worker variables (`LLM_BASE_URL`, `LLM_MODEL`) and
-> secrets (`LLM_API_KEY`), provisions the declared D1/R2/Vectorize resources,
-> and deploys the Worker to your account. Then come back here for the
-> remaining steps: apply D1 migrations (`wrangler d1 migrations apply memit-wiki --remote`),
-> register your first admin user, and optionally set `ALLOW_SELF_REGISTRATION=false`.
+> repo, provisions the declared D1/R2/Vectorize resources, and deploys the
+> Worker to your account. Then open `https://<your-worker>/admin` in a
+> browser: it auto-bootstraps missing D1 tables if needed, lets the first
+> user create the administrator account **without email verification**, and
+> walks you through configuring your OpenAI-compatible LLM reviewer,
+> registration toggle, and personal MCP token.
 
 ## Prerequisites
 

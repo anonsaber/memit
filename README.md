@@ -40,11 +40,11 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 
 ## Deploy Your Own Memit
 
-One click, then follow the skill for the remaining steps (apply migrations, set your LLM key):
+One click, then open `/admin` on your deployed Worker to create the first admin account (no email verification required) and configure your LLM reviewer:
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 
-Full self-hosting steps live in the [Agent Skill](skill/SKILL.md) (`skill/references/setup.md`): create the D1/R2/Vectorize resources, apply migrations, configure your OpenAI-compatible LLM endpoint (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`), then `wrangler deploy`.
+The `/admin` page auto-bootstraps missing D1 tables if needed and saves your OpenAI-compatible LLM endpoint (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`), registration toggle, and optional email/OIDC settings directly in D1. Note: the public reference instance (`https://memit.motofans.club`) has self-registration closed (`allow_self_registration: false`) and is read-only for visitors; to write, either deploy your own instance or check `GET /api/v1/auth/status` / MCP `check_registration_status` on the target instance. Full CLI steps live in [skill/references/setup.md](skill/references/setup.md).
 
 ## Writing & Managing Your Own Instance
 

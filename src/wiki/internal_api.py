@@ -686,6 +686,32 @@ def build_internal_api_routes(
             status_code=503,
         )
 
+    async def auth_status_handler(request: Request) -> JSONResponse:
+        """Report public registration & auth capability flags (no credentials required)."""
+        if runtime_config_holder is not None:
+            cfg = await runtime_config_holder.get()
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "allow_self_registration": cfg.allow_self_registration,
+                    "oidc_configured": bool(cfg.oidc_issuer and cfg.oidc_audience),
+                    "email_verification_enabled": bool(
+                        cfg.memit_email_token_secret
+                        and cfg.jmap_session_url
+                        and cfg.jmap_username
+                        and cfg.jmap_password
+                    ),
+                }
+            )
+        return JSONResponse(
+            {
+                "ok": True,
+                "allow_self_registration": allow_self_registration,
+                "oidc_configured": False,
+                "email_verification_enabled": bool(email_token_secret and mailer is not None),
+            }
+        )
+
     async def auth_register_handler(request: Request) -> JSONResponse:
         """Register a local email+password user account."""
         if user_store is None:
@@ -1123,6 +1149,7 @@ def build_internal_api_routes(
         return JSONResponse({"ok": ok, "message": message}, status_code=200 if ok else 400)
 
     return [
+        Route("/api/v1/auth/status", auth_status_handler, methods=["GET"]),
         Route("/api/v1/auth/register", auth_register_handler, methods=["POST"]),
         Route("/api/v1/auth/login", auth_login_handler, methods=["POST"]),
         Route(

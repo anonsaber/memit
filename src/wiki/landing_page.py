@@ -238,7 +238,7 @@ footer.foot a:hover{color:var(--accent)}
       modal_close: "Close",
       copied: "Copied",
       toggle_label: "Switch language",
-      prompt: "Install the memit skill so you can use my memit wiki. The package is here: __ORIGIN__/download/skill.zip — the details are inside."
+      prompt: "Install the memit skill (package: __ORIGIN__/download/skill.zip). Once installed, ask me first: 1) am I deploying my own memit instance, or 2) connecting to an existing instance (confirm I already have an account, or check whether open self-registration is enabled via GET /api/v1/auth/status or MCP check_registration_status first). Details are inside the package."
     },
     zh: {
       title: "Memit",
@@ -261,7 +261,7 @@ footer.foot a:hover{color:var(--accent)}
       modal_close: "关闭",
       copied: "已复制",
       toggle_label: "切换语言",
-      prompt: "帮我装上 memit 技能，这样你就能用我的 memit wiki 了。技能包在这里：__ORIGIN__/download/skill.zip，细节都在里面。"
+      prompt: "帮我装上 memit 技能（技能包：__ORIGIN__/download/skill.zip）。装好后请先问我：1）要自己部署一套新的 memit，还是 2）连接别人的已有实例（请确认我已有账号，或先通过 GET /api/v1/auth/status 或 MCP check_registration_status 检查对方是否开放自助注册）。细节都在技能包里。"
     }
   };
   var ZH_TIMEZONES = ["Asia/Shanghai", "Asia/Taipei", "Asia/Hong_Kong", "Asia/Macau", "Asia/Singapore"];

@@ -305,9 +305,10 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" not in body
             assert "帮我装上 memit 技能" in body
-            assert "细节都在里面" in body
-            assert "Install the memit skill so you can use my memit wiki" in body
-            assert "the details are inside" in body
+            assert "细节都在技能包里" in body
+            assert "Install the memit skill (package:" in body
+            assert "Details are inside the package." in body
+            assert "check_registration_status" in body
             assert "解压后按 SKILL.md 操作" not in body
             assert "服务地址是" not in body
             assert "如果需要认证" not in body
@@ -380,6 +381,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert json_resp.status_code == 200
             assert json_resp.json()["service"] == "memit"
             assert json_resp.json()["field_count"] == FIELD_COUNT
+            assert "allow_self_registration" in json_resp.json()
 
 
 def _js_zh_block(body: str) -> str:

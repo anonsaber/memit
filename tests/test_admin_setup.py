@@ -437,12 +437,20 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         )
         assert tok_resp.status_code == 201
 
+        # Public auth status reflects allow_self_registration=False without auth.
+        auth_status_off = await client.get("/api/v1/auth/status")
+        assert auth_status_off.status_code == 200
+        assert auth_status_off.json()["allow_self_registration"] is False
+
         # Re-enable self-registration and confirm the 2nd user is unverified, non-admin, and blocked from /admin.
         await client.put(
             "/api/v1/admin/settings",
             headers=admin_headers,
             json={"allow_self_registration": True},
         )
+        auth_status_on = await client.get("/api/v1/auth/status")
+        assert auth_status_on.status_code == 200
+        assert auth_status_on.json()["allow_self_registration"] is True
         reg2 = await client.post(
             "/api/v1/auth/register",
             json={

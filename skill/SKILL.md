@@ -28,6 +28,12 @@ truth, not this file):
   (`memit_mcp_*`), static bearer tokens, and/or OIDC (Dex). Default: new
   pages are publicly readable; restrictions must be set explicitly.
 
+## First step: Ask which mode the user wants
+
+**Always ask the user first** before connecting or registering:
+1. **Using your own deployed memit** (or deploying a new one)? -> Follow **Mode B** (Deploy to Cloudflare, open `/admin` to create the first admin account without email verification, configure LLM, and generate an MCP token).
+2. **Connecting to someone else's existing memit** (e.g. a team or public instance)? -> Follow **Mode A**: confirm whether the user already has an account/token, and if not, **check whether self-registration is open** (`GET /api/v1/auth/status` or MCP `check_registration_status`) before attempting `POST /api/v1/auth/register`. Note that the reference demo (`https://memit.motofans.club`) has self-registration closed (`allow_self_registration: false`) and is read-only for visitors without an existing account.
+
 ## Two modes
 
 ### A. Use an existing memit
@@ -35,11 +41,12 @@ truth, not this file):
 1. Get the base URL of the deployment (e.g.
    `https://memit.<subdomain>.workers.dev`) and, if the deployment requires
    it, a bearer token.
-2. Check the deployment first:
-   `GET /` (service, api/schema version, field count, build commit — a
-   browser gets the landing page instead) and
-   `GET /v1/health`. Or run `scripts/check_memit.py <base-url>`.
-3. Connect to MCP: Streamable HTTP `POST /mcp`. Authenticate with
+2. Check the deployment and registration policy first:
+   `GET /` (service, api/schema version, field count, `allow_self_registration`, build commit — a
+   browser gets the landing page instead), `GET /v1/health`, and
+   `GET /api/v1/auth/status` (`allow_self_registration`, `oidc_configured`, `email_verification_enabled`). Or run `scripts/check_memit.py <base-url>`.
+   If the user does not have an account yet and `allow_self_registration` is `false`, **stop** — explain that registration is closed on that instance and offer to help them deploy their own (Mode B) or ask its admin for an account.
+3. Connect to MCP: Streamable HTTP `POST /mcp`. You can also call `check_registration_status` over MCP without a token, or authenticate with
    `Authorization: Bearer <token>` when the deployment requires it.
 4. **Call `get_wiki_contract` first, before any read or write.** It returns
    the complete active contract: field specs, enums, citation syntax, tag

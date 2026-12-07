@@ -406,6 +406,8 @@ def build_asgi_app(
         reviewer,
         vector_index=vector_index,
         user_store=user_store,
+        runtime_config_holder=runtime_config_holder,
+        allow_self_registration=allow_self_registration,
     )
 
     @mcp_server.custom_route("/", methods=["GET"])
@@ -423,6 +425,11 @@ def build_asgi_app(
                 build_landing_html(BUILD_INFO, FIELD_COUNT, lang),
                 headers=_LANDING_HTML_HEADERS,
             )
+        live_allow_reg = (
+            (await runtime_config_holder.get()).allow_self_registration
+            if runtime_config_holder is not None
+            else allow_self_registration
+        )
         return JSONResponse(
             {
                 "service": BUILD_INFO["service"],
@@ -431,6 +438,7 @@ def build_asgi_app(
                 "schema_version": SCHEMA_VERSION,
                 "field_count": FIELD_COUNT,
                 "runtime": "cloudflare-python-worker",
+                "allow_self_registration": live_allow_reg,
                 "build": dict(BUILD_INFO),
                 "endpoints": {
                     "root": "/",

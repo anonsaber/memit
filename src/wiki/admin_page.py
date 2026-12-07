@@ -48,6 +48,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "db_status": "Currently using the value saved here. Fill in a new one to replace it.",
         "none_status": "Not configured",
         "test_conn": "Test Connection",
+        "testing_conn": "Testing...",
         "save": "Save",
         "access_title": "Registration & Access",
         "allow_reg": "Allow self-registration",
@@ -121,6 +122,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "db_status": "当前使用这里保存的，可填写新的覆盖。",
         "none_status": "未配置",
         "test_conn": "测试连通性",
+        "testing_conn": "正在检测...",
         "save": "保存",
         "access_title": "注册与访问",
         "allow_reg": "允许自助注册",
@@ -261,7 +263,13 @@ pre{
 .modal .field{margin-top:20px}
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
 .modal-actions .btn,.modal-actions .btn-sec{min-height:44px}
-.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:disabled,.btn-sec:disabled{opacity:.55;cursor:not-allowed}
+.spin{
+  display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;
+  animation:memit-spin .7s linear infinite;
+}
+@keyframes memit-spin{to{transform:rotate(360deg)}}
 @media(max-width:820px){
   .wrap{padding:20px 16px 48px}
   header.top{gap:12px;margin-bottom:20px}
@@ -472,6 +480,10 @@ document.getElementById("formSetupAdmin").addEventListener("submit", async e => 
   } catch (err) { showMsg("msg-setup", false, err.message); }
 });
 document.getElementById("btnTestLlm").addEventListener("click", async () => {
+  const btn = document.getElementById("btnTestLlm");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin" aria-hidden="true"></span>' + T.testing_conn;
   try {
     const r = await api("/api/v1/admin/settings/test-llm", { method: "POST", body: JSON.stringify({
       llm_base_url: val("llmBaseUrl"),
@@ -480,6 +492,10 @@ document.getElementById("btnTestLlm").addEventListener("click", async () => {
     }) });
     showToast(Boolean(r.ok), r.message || (r.ok ? "OK" : "Failed"));
   } catch (err) { showToast(false, err.message); }
+  finally {
+    btn.disabled = false;
+    btn.textContent = T.test_conn;
+  }
 });
 function onSave(btnId, msgId, build, clearIds) {
   document.getElementById(btnId).addEventListener("click", async () => {

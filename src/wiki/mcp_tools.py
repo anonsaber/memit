@@ -64,6 +64,7 @@ from wiki.search_graph import (
     search_wiki_pages,
 )
 from wiki.storage import EmailAssetStore, QueryStore, UserStore, WikiStorage
+from wiki.storage.settings_store import RuntimeConfigHolder
 from wiki.submission import (
     delete_wiki_page,
     diff_wiki_revisions,
@@ -232,8 +233,30 @@ def build_wiki_tools(
     reviewer: ContentReviewer,
     vector_index: VectorIndex | None = None,
     user_store: UserStore | None = None,
+    runtime_config_holder: RuntimeConfigHolder | None = None,
+    allow_self_registration: bool = True,
 ) -> list[Tool]:
     """Construct MCP Tool instances for contract discovery, submission, read, and authorization."""
+
+    async def check_registration_status_handler() -> dict[str, Any]:
+        """Check whether this Memit instance allows open self-registration."""
+        if runtime_config_holder is not None:
+            cfg = await runtime_config_holder.get()
+            return {
+                "allow_self_registration": cfg.allow_self_registration,
+                "oidc_configured": bool(cfg.oidc_issuer and cfg.oidc_audience),
+                "email_verification_enabled": bool(
+                    cfg.memit_email_token_secret
+                    and cfg.jmap_session_url
+                    and cfg.jmap_username
+                    and cfg.jmap_password
+                ),
+            }
+        return {
+            "allow_self_registration": allow_self_registration,
+            "oidc_configured": False,
+            "email_verification_enabled": False,
+        }
     validate_tool = Tool.from_function(
         validate_wiki_page_handler,
         name="validate_wiki_page",
@@ -981,6 +1004,15 @@ def build_wiki_tools(
                 "access unless named as a reader."
             ),
         ),
+        Tool.from_function(
+            check_registration_status_handler,
+            name="check_registration_status",
+            title="Check Registration Status",
+            description=(
+                "Check whether this Memit instance allows open self-registration "
+                "(allow_self_registration), OIDC login, or email verification."
+            ),
+        ),
     ]
 
 
@@ -992,6 +1024,8 @@ def create_wiki_mcp_server(
     reviewer: ContentReviewer,
     vector_index: VectorIndex | None = None,
     user_store: UserStore | None = None,
+    runtime_config_holder: RuntimeConfigHolder | None = None,
+    allow_self_registration: bool = True,
 ) -> MCPServer[Any]:
     """Create the stateless official MCP SDK server with all Wiki tools."""
     return MCPServer(
@@ -1005,5 +1039,7 @@ def create_wiki_mcp_server(
             reviewer,
             vector_index=vector_index,
             user_store=user_store,
+            runtime_config_holder=runtime_config_holder,
+            allow_self_registration=allow_self_registration,
         ),
     )

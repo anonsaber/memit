@@ -126,7 +126,9 @@ npx wrangler secret put LLM_API_KEY
 uv run pywrangler sync && npx wrangler deploy
 ```
 
-Optional secrets/vars: `PUBLIC_BASE_URL`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOW_SELF_REGISTRATION`, `PASSWORD_MIN_LENGTH` (12-128, max 256), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `JMAP_SESSION_URL`, `JMAP_USERNAME`, `JMAP_PASSWORD`, `MEMIT_EMAIL_TOKEN_SECRET`, `EMAIL_ALLOWED_SENDERS`.
+- Ask the user first whether they are deploying their own instance (Click Deploy to Cloudflare -> open `/admin` to create the first admin without email verification and configure LLM) or connecting to an existing instance (confirm existing account/token or check `GET /api/v1/auth/status` / MCP `check_registration_status` for `allow_self_registration` first).
+
+Optional secrets/vars (also configurable in `/admin`): `PUBLIC_BASE_URL`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOW_SELF_REGISTRATION`, `PASSWORD_MIN_LENGTH` (12-128, max 256), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `JMAP_SESSION_URL`, `JMAP_USERNAME`, `JMAP_PASSWORD`, `MEMIT_EMAIL_TOKEN_SECRET`, `EMAIL_ALLOWED_SENDERS`.
 """
 
 
