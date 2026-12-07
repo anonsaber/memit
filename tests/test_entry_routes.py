@@ -464,6 +464,10 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
             assert '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5' in en_body  # ai-knowledge brand
             assert '<link rel="icon" href="data:image/svg+xml,' in en_body
             assert ">m</span>" not in en_body
+            # Shared toast is a solid, square, full-width bottom bar.
+            assert ".toast{\n  position:fixed;left:0;right:0;bottom:0;z-index:60;" in en_body
+            assert "border-radius:0;background:var(--text);color:var(--bg);" in en_body
+            assert ".icon-btn svg{display:block;width:17px;height:17px;stroke-width:1.18}" in en_body
             en_ld_match = re.search(
                 r'<script type="application/ld\+json">(.*?)</script>', en_body, re.DOTALL
             )

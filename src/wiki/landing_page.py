@@ -131,15 +131,6 @@ footer.foot a:hover{color:var(--accent)}
 }
 .modal textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .modal .cta-row{margin-top:1.25rem}
-.toast{
-  position:fixed;left:50%;bottom:calc(1.5rem + env(safe-area-inset-bottom));
-  transform:translateX(-50%);z-index:60;
-  background:var(--text);color:var(--bg);
-  border-radius:999px;padding:.5rem 1rem;font-size:.875rem;font-weight:550;
-  opacity:0;pointer-events:none;transition:opacity .2s var(--ease-out);
-  max-width:calc(100vw - 2rem);text-align:center;
-}
-.toast.show{opacity:1}
 @media (max-width:59.99rem){
   .page-shell{display:block}
   /* The illustration is for PC / large displays only; on mobile the
@@ -158,7 +149,6 @@ footer.foot a:hover{color:var(--accent)}
   .modal-backdrop{padding-top:2rem}
 }
 @media (prefers-reduced-motion:reduce){
-  .toast{transition:none}
   .reveal{opacity:1;transform:none;transition:none}
 }
 </style>

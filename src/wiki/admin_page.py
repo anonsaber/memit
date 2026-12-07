@@ -262,16 +262,6 @@ pre{
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
 .modal-actions .btn,.modal-actions .btn-sec{min-height:44px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-.toast{
-  position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(8px);
-  z-index:60;background:var(--text);color:var(--bg);border-radius:999px;padding:10px 18px;
-  font-size:.875rem;font-weight:550;box-shadow:0 8px 24px rgba(16,24,40,.22);
-  opacity:0;pointer-events:none;transition:opacity 180ms ease-out,transform 180ms ease-out;
-  max-width:calc(100vw - 32px);text-align:center;
-}
-.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-.toast.ok{background:var(--ok);color:#fff}
-.toast.err{background:var(--err);color:#fff}
 @media(max-width:820px){
   .wrap{padding:20px 16px 48px}
   header.top{gap:12px;margin-bottom:20px}

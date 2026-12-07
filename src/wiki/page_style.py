@@ -19,9 +19,9 @@ PAGE_STYLE = """
   --line:#e4e4e7; --line-strong:#d4d4d8;
   --text:#18181b; --muted:#5f5f68;
   --accent:#2f4bd7; --accent-hover:#2740b8; --accent-soft:#eef1fe; --on-accent:#ffffff;
-  --ok-bg:#e8f7ee; --ok-text:#166534;
+  --ok-bg:#e8f7ee; --ok-text:#166534; --ok-solid:#166534;
   --warn-bg:#fdf3e3; --warn-text:#92400e;
-  --err-bg:#fdecec; --err-text:#991b1b;
+  --err-bg:#fdecec; --err-text:#991b1b; --err-solid:#991b1b;
   --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.04);
 }
 @media (prefers-color-scheme:dark){
@@ -30,9 +30,9 @@ PAGE_STYLE = """
     --line:#313131; --line-strong:#3f3f46;
     --text:#f4f4f5; --muted:#a8a8b0;
     --accent:#8ea2f8; --accent-hover:#a9b8fa; --accent-soft:#232946; --on-accent:#14142a;
-    --ok-bg:#17301f; --ok-text:#86efac;
+    --ok-bg:#17301f; --ok-text:#86efac; --ok-solid:#166534;
     --warn-bg:#33270f; --warn-text:#fcd34d;
-    --err-bg:#3a1a1a; --err-text:#fca5a5;
+    --err-bg:#3a1a1a; --err-text:#fca5a5; --err-solid:#991b1b;
     --shadow:none;
   }
 }
@@ -107,13 +107,26 @@ input:focus,select:focus{
 }
 .msg.ok{display:block;background:var(--ok-bg);color:var(--ok-text)}
 .msg.err{display:block;background:var(--err-bg);color:var(--err-text)}
+.toast{
+  position:fixed;left:0;right:0;bottom:0;z-index:60;
+  padding:14px max(20px,env(safe-area-inset-right))
+    calc(14px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+  border-radius:0;background:var(--text);color:var(--bg);
+  font-size:.9375rem;line-height:1.5;font-weight:550;text-align:center;
+  overflow-wrap:anywhere;opacity:0;visibility:hidden;pointer-events:none;
+  transform:translateY(100%);
+  transition:opacity 180ms ease-out,transform 180ms ease-out,visibility 180ms;
+}
+.toast.show{opacity:1;visibility:visible;transform:translateY(0)}
+.toast.ok{background:var(--ok-solid);color:#fff}
+.toast.err{background:var(--err-solid);color:#fff}
 .icon-btn{
   display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
   width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:12px;
   background:var(--surface);color:var(--muted);cursor:pointer;
   transition:background-color 150ms ease-out,border-color 150ms ease-out,color 150ms ease-out;
 }
-.icon-btn svg{display:block}
+.icon-btn svg{display:block;width:17px;height:17px;stroke-width:1.18}
 .icon-btn:active{transform:scale(.98)}
 @media (hover:hover){
   .icon-btn:hover{color:var(--text);border-color:var(--line-strong);background:var(--surface-2);text-decoration:none}

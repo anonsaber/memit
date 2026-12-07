@@ -294,6 +294,20 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert ">返回首页</a>" not in page_zh.text
         assert ">退出登录</button>" not in page_zh.text
         assert page_zh.text.count('class="icon-btn') >= 3
+        # Header action glyphs read smaller than the 22px brand mark,
+        # while their 44px touch targets stay unchanged.
+        assert ".brand-mark svg{display:block;width:22px;height:22px}" in page_zh.text
+        assert ".icon-btn svg{display:block;width:17px;height:17px;stroke-width:1.18}" in page_zh.text
+        assert "width:44px;height:44px" in page_zh.text
+        # Toast is a solid, square, full-width bottom bar, not a floating pill.
+        assert ".toast{\n  position:fixed;left:0;right:0;bottom:0;z-index:60;" in page_zh.text
+        assert "border-radius:0;background:var(--text);color:var(--bg);" in page_zh.text
+        assert ".toast.ok{background:var(--ok-solid);color:#fff}" in page_zh.text
+        assert ".toast.err{background:var(--err-solid);color:#fff}" in page_zh.text
+        assert "--ok-solid:#166534" in page_zh.text
+        assert "--err-solid:#991b1b" in page_zh.text
+        assert "env(safe-area-inset-bottom)" in page_zh.text
+        assert 'id="adminToast" class="toast" role="status" aria-live="polite"' in page_zh.text
         # Header actions stay in the top-right on the title row on mobile,
         # rather than dropping onto a row of their own.
         assert "header.top{flex-direction:column" not in page_zh.text
