@@ -181,7 +181,7 @@ header.top{display:flex;justify-content:space-between;align-items:center;gap:16p
 .brand{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
 .brand>div{min-width:0}
 h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.welcome{margin:-16px 0 24px;color:var(--muted);font-size:.9375rem;line-height:1.45;word-break:break-word}
+.welcome{margin:-12px 0 24px;color:var(--muted);font-size:.9375rem;line-height:1.45;word-break:break-word}
 .top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}
 .layout{display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;align-items:start}
 .layout.solo{grid-template-columns:minmax(0,540px);justify-content:center}
@@ -275,6 +275,7 @@ pre{
 @media(max-width:820px){
   .wrap{padding:20px 16px 48px}
   header.top{gap:12px;margin-bottom:20px}
+  .welcome{margin-top:-4px}
   .brand{gap:10px}
   .top-actions{flex-wrap:nowrap}
   .layout{grid-template-columns:minmax(0,1fr);gap:16px}
