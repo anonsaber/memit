@@ -140,14 +140,28 @@ def _is_safe_host_header(host: str) -> bool:
 class HttpsRedirectMiddleware:
     """Force HTTP requests to redirect to HTTPS (308 Permanent Redirect) when enabled."""
 
-    def __init__(self, app: Any, public_base_url: str = "") -> None:
+    def __init__(
+        self,
+        app: Any,
+        public_base_url: str = "",
+        runtime_config_holder: RuntimeConfigHolder | None = None,
+    ) -> None:
         self._app = app
         self._public_base = public_base_url.strip().rstrip("/")
+        self._runtime_config = runtime_config_holder
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self._app(scope, receive, send)
             return
+
+        effective_base = self._public_base
+        if self._runtime_config is not None:
+            cfg = await self._runtime_config.get()
+            if not cfg.force_https_redirect:
+                await self._app(scope, receive, send)
+                return
+            effective_base = cfg.public_base_url or self._public_base
 
         headers = {
             k.decode("latin-1").lower(): v.decode("latin-1")
@@ -156,7 +170,7 @@ class HttpsRedirectMiddleware:
         forwarded_proto = headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
         scheme = forwarded_proto or str(scope.get("scheme") or "http").lower()
         host = headers.get("host", "").strip()
-        if scheme == "http" and (self._public_base or _is_safe_host_header(host)):
+        if scheme == "http" and (effective_base or _is_safe_host_header(host)):
             raw_path = str(scope.get("path") or "/")
             query_bytes = scope.get("query_string") or b""
             query = (
@@ -164,7 +178,7 @@ class HttpsRedirectMiddleware:
                 if isinstance(query_bytes, bytes)
                 else str(query_bytes)
             )
-            base = self._public_base if self._public_base else f"https://{host}"
+            base = effective_base if effective_base else f"https://{host}"
             location = f"{base}{raw_path}"
             if query:
                 location = f"{location}?{query}"
@@ -625,7 +639,12 @@ def build_asgi_app(
     )
     if force_https_redirect:
         app.user_middleware.insert(
-            0, Middleware(HttpsRedirectMiddleware, public_base_url=public_base_url)
+            0,
+            Middleware(
+                HttpsRedirectMiddleware,
+                public_base_url=public_base_url,
+                runtime_config_holder=runtime_config_holder,
+            ),
         )
     app.user_middleware.insert(0, Middleware(ApiVersionHeaderMiddleware))
     app.middleware_stack = app.build_middleware_stack()
@@ -716,31 +735,16 @@ def _create_settings_store(env: Any, fallback_storage: WikiStorage) -> D1Setting
     raise RuntimeError("Cannot derive SqliteSettingsStore from non-SQLite storage.")
 
 
-def _env_config_defaults(env: Any) -> EnvConfigDefaults:
-    raw_algs = _read_env_str(env, "OIDC_ALGORITHMS") or "RS256,ES256,PS256"
-    algorithms = tuple(a.strip() for a in raw_algs.split(",") if a.strip())
+def _env_config_defaults() -> EnvConfigDefaults:
+    """Pure code defaults for Worker runtime; all site settings live in D1."""
     return EnvConfigDefaults(
-        llm_base_url=_read_env_str(env, "LLM_BASE_URL"),
-        llm_model=_read_env_str(env, "LLM_MODEL"),
-        llm_api_key=_read_env_str(env, "LLM_API_KEY"),
-        allow_self_registration=_read_allow_self_registration(env),
-        email_allowed_senders=_read_allowed_email_senders(env),
-        public_base_url=_read_public_base_url(env),
-        memit_email_token_secret=_read_email_token_secret(env),
-        jmap_session_url=_read_env_str(env, "JMAP_SESSION_URL"),
-        jmap_username=_read_env_str(env, "JMAP_USERNAME"),
-        jmap_password=_read_env_str(env, "JMAP_PASSWORD"),
-        jmap_from_email=_read_env_str(env, "JMAP_FROM_EMAIL"),
-        password_min_length=_read_min_password_length(env),
-        bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
-        force_https_redirect=_read_force_https_redirect(env),
-        oidc_issuer=_read_env_str(env, "OIDC_ISSUER"),
-        oidc_audience=_read_env_str(env, "OIDC_AUDIENCE"),
-        oidc_jwks_url=_read_env_str(env, "OIDC_JWKS_URL"),
-        oidc_algorithms=algorithms,
-        oidc_actor_claim=_read_env_str(env, "OIDC_ACTOR_CLAIM") or "sub",
-        oidc_roles_claim=_read_env_str(env, "OIDC_ROLES_CLAIM") or "groups",
-        oidc_provider_name=_read_env_str(env, "OIDC_PROVIDER_NAME") or "oidc",
+        llm_base_url="",
+        llm_model="",
+        llm_api_key="",
+        allow_self_registration=True,
+        email_allowed_senders=(),
+        public_base_url="",
+        force_https_redirect=True,
     )
 
 
@@ -801,7 +805,7 @@ def create_worker_asgi_app(env: Any) -> Starlette:
     storage, email_store, query_store, blobs = _create_worker_stores(env)
     user_store = _create_user_store(env, storage)
     settings_store = _create_settings_store(env, storage)
-    runtime_config = RuntimeConfigHolder(_env_config_defaults(env), settings_store)
+    runtime_config = RuntimeConfigHolder(_env_config_defaults(), settings_store)
     poster = WorkersFetchJsonPoster()
     jmap_transport = WorkersFetchJmapTransport()
 
@@ -815,10 +819,31 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         max_retries=2,
         timeout_seconds=20.0,
     )
-    base_chain = _build_identity_adapter_from_env(env, user_store=user_store, storage=storage)
-    identity_adapter = ChainIdentityAdapter(
-        [*base_chain._adapters, _DynamicOidcIdentityAdapter(runtime_config, user_store, storage)]
-    )
+    adapters: list[IdentityAdapter | AsyncIdentityAdapter] = [
+        LocalTokenIdentityAdapter(user_store),
+    ]
+    raw_tokens = _read_env_str(env, "AUTH_TOKENS_JSON")
+    if raw_tokens:
+        try:
+            parsed = json.loads(raw_tokens)
+        except json.JSONDecodeError as exc:
+            logger.error("Ignoring malformed AUTH_TOKENS_JSON: %s", exc)
+            parsed = {}
+        if isinstance(parsed, dict):
+            token_map: dict[str, Principal] = {}
+            for token, spec in parsed.items():
+                if isinstance(token, str) and token and isinstance(spec, dict) and spec.get("actor_id"):
+                    token_map[token] = Principal(
+                        actor_id=str(spec["actor_id"]),
+                        roles=frozenset(str(r) for r in spec.get("roles", ())),
+                        provider=str(spec.get("provider", "static")),
+                        authenticated=True,
+                        claims=dict(spec.get("claims", {})),
+                    )
+            if token_map:
+                adapters.append(StaticTokenIdentityAdapter(token_map))
+    adapters.append(_DynamicOidcIdentityAdapter(runtime_config, user_store, storage))
+    identity_adapter = ChainIdentityAdapter(adapters)
     return build_asgi_app(
         identity_adapter=identity_adapter,
         storage=storage,
@@ -830,14 +855,14 @@ def create_worker_asgi_app(env: Any) -> Starlette:
         vector_index=_create_worker_vector_index(env),
         user_store=user_store,
         bootstrap_admin_emails=_read_bootstrap_admin_emails(env),
-        allow_self_registration=_read_allow_self_registration(env),
-        force_https_redirect=_read_force_https_redirect(env),
-        min_password_length=_read_min_password_length(env),
+        allow_self_registration=True,
+        force_https_redirect=True,
+        min_password_length=DEFAULT_MIN_PASSWORD_LENGTH,
         breach_checker=PasswordBreachChecker(WorkersFetchTextGetter()),
-        mailer=_build_jmap_mail_sender(env),
-        email_token_secret=_read_email_token_secret(env),
-        public_base_url=_read_public_base_url(env),
-        allowed_email_senders=_read_allowed_email_senders(env),
+        mailer=None,
+        email_token_secret="",
+        public_base_url="",
+        allowed_email_senders=(),
         runtime_config_holder=runtime_config,
         llm_test_poster=poster,
         jmap_transport=jmap_transport,
@@ -866,7 +891,7 @@ class Default(WorkerEntrypoint):
         envelope_to = str(getattr(message, "to", "") or "")
         storage, email_store, _, blobs = _create_worker_stores(active_env)
         runtime_config = RuntimeConfigHolder(
-            _env_config_defaults(active_env),
+            _env_config_defaults(),
             _create_settings_store(active_env, storage),
         )
         allowed_senders = (await runtime_config.get()).email_allowed_senders

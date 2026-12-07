@@ -24,7 +24,7 @@ Memit puts the constraint **before** the write lands, turning agent memory into 
 - **Connected knowledge ("Horizontal-Vertical Weaving").** Canonical tags, cross-page citations, and dependency tracking link pages into a living graph with full version history.
 - **Three ways in.** MCP (`POST /mcp`), email (ingest raw threads/PDFs with original retention), and HTTP API (`/api/v1/*`).
 - **Unified accounts & fine-grained access.** Email/password login + OIDC (matched automatically by verified email), personal MCP tokens per user, and per-page/topic/user/IP rules (public read by default).
-- **Zero-maintenance serverless.** Runs on Cloudflare's free tier (Workers, D1, R2, Vectorize) — no Redis or container cluster needed.
+- **Zero-maintenance serverless.** Runs on Cloudflare's free-tier quotas (Workers, D1, R2, Vectorize) — no Redis or container cluster needed. *(Note: Cloudflare R2 has a 10 GB free tier, but requires enabling an R2 subscription with a payment method on your Cloudflare account first.)*
 
 ## Start Here: Agent Skill & Live Read-Only Wikis
 
@@ -40,11 +40,12 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 
 ## Deploy Your Own Memit
 
-One click, then open `/admin` on your deployed Worker to create the first admin account (no email verification required) and configure your LLM reviewer:
+1. Make sure **R2** is enabled on your Cloudflare account (free 10 GB quota, requires an R2 subscription).
+2. Click **Deploy to Cloudflare** below. When Cloudflare prompts for the new Vectorize index (`memit-vectors`), enter **`dimensions = 1024`** and **`metric = cosine`** (required for `@cf/baai/bge-m3`). No LLM keys or environment variables are needed during deployment.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 
-The `/admin` page auto-bootstraps missing D1 tables if needed and saves your OpenAI-compatible LLM endpoint (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`), registration toggle, and optional email/OIDC settings directly in D1. Note: the public reference instance (`https://memit.motofans.club`) has self-registration closed (`allow_self_registration: false`) and is read-only for visitors; to write, either deploy your own instance or check `GET /api/v1/auth/status` / MCP `check_registration_status` on the target instance. Full CLI steps live in [skill/references/setup.md](skill/references/setup.md).
+3. Open `/admin` on your deployed Worker to create the first admin account (no email verification required) and configure your OpenAI-compatible LLM reviewer (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`), registration toggle, and optional email/OIDC settings directly in D1 (missing D1 tables are auto-bootstrapped on first visit). Note: the public reference instance (`https://memit.motofans.club`) has self-registration closed (`allow_self_registration: false`) and is read-only for visitors; to write, either deploy your own instance or check `GET /api/v1/auth/status` / MCP `check_registration_status` on the target instance. Full CLI steps live in [skill/references/setup.md](skill/references/setup.md).
 
 ## Writing & Managing Your Own Instance
 

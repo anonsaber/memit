@@ -9,9 +9,12 @@
 > browsers, and `/api/v1/auth/*` serves minimal HTML verification/reset
 > pages).
 
-> Fastest path: click **Deploy to Cloudflare** in the README — it forks the
-> repo, provisions the declared D1/R2/Vectorize resources, and deploys the
-> Worker to your account. Then open `https://<your-worker>/admin` in a
+> Fastest path: ensure **R2** is enabled on your Cloudflare account (free
+> 10 GB tier, requires an R2 subscription), then click **Deploy to Cloudflare**
+> in the README. In the deploy UI, fill **`dimensions = 1024`** and
+> **`metric = cosine`** for the new `memit-vectors` Vectorize index (required
+> for `@cf/baai/bge-m3`). No LLM keys or environment variables are needed
+> during deployment. Once deployed, open `https://<your-worker>/admin` in a
 > browser: it auto-bootstraps missing D1 tables if needed, lets the first
 > user create the administrator account **without email verification**, and
 > walks you through configuring your OpenAI-compatible LLM reviewer,
@@ -59,10 +62,10 @@ wrangler d1 create memit-wiki
 # resolves the D1 database by name ("memit-wiki"). This is what makes the
 # Deploy to Cloudflare button work on a fresh account.
 wrangler r2 bucket create memit-wiki-blobs
-# Semantic search needs the Vectorize index BEFORE the first deploy that
-# includes the vectorize binding in wrangler.jsonc — deploy fails while
-# the index is missing. 1024 dimensions + cosine matches what the bge-m3
-# embedding model produces.
+# The Deploy to Cloudflare button creates the Vectorize index, but leaves
+# dimensions and metric blank in the UI — you MUST enter 1024 and cosine
+# (to match @cf/baai/bge-m3), otherwise semantic search fails silently.
+# For manual CLI deploys, create it beforehand with:
 wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
 ```
 

@@ -510,11 +510,33 @@ async def test_force_https_redirect_defaults_on_and_can_be_disabled() -> None:
             assert xfp_http.status_code == 308
             assert xfp_http.headers["location"] == "https://memit.motofans.club/v1/health"
 
-    disabled_app = create_worker_asgi_app({"FORCE_HTTPS_REDIRECT": "false"})
-    async with disabled_app.router.lifespan_context(disabled_app):
-        transport = httpx.ASGITransport(app=disabled_app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://memit.motofans.club", follow_redirects=False
-        ) as client:
-            ok_resp = await client.get("/v1/health")
-            assert ok_resp.status_code == 200
+    import sqlite3
+
+    from starlette.applications import Starlette
+    from starlette.middleware import Middleware
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from entry import HttpsRedirectMiddleware
+    from wiki.storage.settings_store import (
+        EnvConfigDefaults,
+        RuntimeConfigHolder,
+        SqliteSettingsStore,
+    )
+
+    conn = sqlite3.connect(":memory:")
+    holder = RuntimeConfigHolder(
+        EnvConfigDefaults("", "", "", True, (), "", force_https_redirect=True),
+        SqliteSettingsStore(conn),
+    )
+    await holder.update({"force_https_redirect": "false"}, "2026-12-07T00:00:00Z")
+    disabled_app = Starlette(
+        routes=[Route("/v1/health", lambda _req: JSONResponse({"ok": True}))],
+        middleware=[Middleware(HttpsRedirectMiddleware, runtime_config_holder=holder)],
+    )
+    transport = httpx.ASGITransport(app=disabled_app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://memit.motofans.club", follow_redirects=False
+    ) as client:
+        ok_resp = await client.get("/v1/health")
+        assert ok_resp.status_code == 200

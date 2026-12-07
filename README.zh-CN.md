@@ -24,7 +24,7 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 - **“连横合纵”的知识网络**：以规范化标签、跨页引用与依赖追踪串联页面，并保留不可变版本历史。
 - **三入口协同**：**MCP**（`POST /mcp`）、**邮件接入**（投递原始邮件/PDF 并永久保留原件）与 **HTTP API**（`/api/v1/*`）。
 - **统一账号与细粒度权限**：本地邮箱注册登录 + OIDC（已验证邮箱自动绑定）、每用户独立个人 MCP Token，以及按页面/分类/标签/用户/IP 的权限规则（默认公开可读）。
-- **轻量零运维**：运行在 Cloudflare 免费层（Workers、D1、R2、Vectorize），无需维护 Redis 或容器集群。
+- **轻量零运维**：基于 Cloudflare 免费额度运行（Workers、D1、R2、Vectorize），无需维护 Redis 或容器集群。*（注意：R2 虽有 10 GB 免费额度，但部署前需先在 Cloudflare 账号中开通 R2 订阅/绑定支付方式。）*
 
 ## 从这里开始：安装 Skill 与体验只读 MCP Wiki
 
@@ -40,11 +40,12 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 
 ## 如何部署自己的 Memit
 
-一键部署后，直接在浏览器打开你部署好的 Worker 下的 `/admin` 页面，创建首个管理员账号（免邮箱验证）并配置审核模型即可：
+1. 确保你的 Cloudflare 账号已预先开通 **R2 订阅**（包含 10 GB 免费额度，未开通会导致一键部署被拦截）。
+2. 点击下方 **Deploy to Cloudflare** 按钮；当部署向导要求填写新建 Vectorize 索引（`memit-vectors`）的参数时，请手动填入 **`dimensions = 1024`**、**`metric = cosine`**（对应 `@cf/baai/bge-m3` 向量模型，留空或填错会导致语义搜索失效）。部署阶段无需填写任何 LLM Key 或环境变量。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 
-`/admin` 会在首次访问时自动兜底建表，并将兼容 OpenAI API 的审核模型（`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`）、开放注册开关及邮件/OIDC 等配置直接保存在 D1 中。注意：公开示例站（`https://memit.motofans.club`）已关闭自助注册（`allow_self_registration: false`），仅供只读体验；如需写入，请部署自己的实例，或先通过 `GET /api/v1/auth/status` / MCP `check_registration_status` 检查目标实例是否开放注册。完整命令行部署步骤见 [skill/references/setup.md](skill/references/setup.md)。
+3. 部署完成后，直接在浏览器打开你部署好的 Worker 下的 `/admin` 页面，创建首个管理员账号（免邮箱验证）并配置审核模型（`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`）、开放注册开关及邮件/OIDC 等全部运行配置——所有配置直接保存在 D1 中（首次访问会自动兜底建表）。注意：公开示例站（`https://memit.motofans.club`）已关闭自助注册（`allow_self_registration: false`），仅供只读体验；如需写入，请部署自己的实例，或先通过 `GET /api/v1/auth/status` / MCP `check_registration_status` 检查目标实例是否开放注册。完整命令行部署步骤见 [skill/references/setup.md](skill/references/setup.md)。
 
 ## 写入与管理自己的实例
 
