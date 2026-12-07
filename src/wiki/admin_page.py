@@ -181,7 +181,7 @@ header.top{display:flex;justify-content:space-between;align-items:center;gap:16p
 .brand{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
 .brand>div{min-width:0}
 h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.welcome{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.welcome{margin:-16px 0 24px;color:var(--muted);font-size:.9375rem;line-height:1.45;word-break:break-word}
 .top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}
 .layout{display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;align-items:start}
 .layout.solo{grid-template-columns:minmax(0,540px);justify-content:center}
@@ -262,6 +262,16 @@ pre{
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
 .modal-actions .btn,.modal-actions .btn-sec{min-height:44px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.toast{
+  position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(8px);
+  z-index:60;background:var(--text);color:var(--bg);border-radius:999px;padding:10px 18px;
+  font-size:.875rem;font-weight:550;box-shadow:0 8px 24px rgba(16,24,40,.22);
+  opacity:0;pointer-events:none;transition:opacity 180ms ease-out,transform 180ms ease-out;
+  max-width:calc(100vw - 32px);text-align:center;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.ok{background:var(--ok);color:#fff}
+.toast.err{background:var(--err);color:#fff}
 @media(max-width:820px){
   .wrap{padding:20px 16px 48px}
   header.top{gap:12px;margin-bottom:20px}
@@ -289,6 +299,14 @@ let state = { setupLocked: false, isAdmin: false, settings: null, identity: "" }
 function val(id) { return (document.getElementById(id).value || "").trim(); }
 function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
 function setToken(v) { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); }
+let toastTimer = null;
+function showToast(ok, text) {
+  const el = document.getElementById("adminToast");
+  el.textContent = text;
+  el.className = "toast show " + (ok ? "ok" : "err");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.classList.remove("show"); }, 3500);
+}
 function showMsg(id, ok, text) {
   const el = document.getElementById(id);
   el.className = "msg " + (ok ? "ok" : "err");
@@ -469,8 +487,8 @@ document.getElementById("btnTestLlm").addEventListener("click", async () => {
       llm_model: val("llmModel"),
       llm_api_key: val("llmApiKey")
     }) });
-    showMsg("msg-llm", Boolean(r.ok), r.message || (r.ok ? "OK" : "Failed"));
-  } catch (err) { showMsg("msg-llm", false, err.message); }
+    showToast(Boolean(r.ok), r.message || (r.ok ? "OK" : "Failed"));
+  } catch (err) { showToast(false, err.message); }
 });
 function onSave(btnId, msgId, build, clearIds) {
   document.getElementById(btnId).addEventListener("click", async () => {
@@ -694,10 +712,7 @@ def build_admin_html(lang: Lang) -> str:
   <header class="top">
     <div class="brand">
       {brand_mark()}
-      <div>
-        <h1>{esc(t["title"])}</h1>
-        <p id="welcomeLine" class="welcome hidden" role="status"></p>
-      </div>
+      <h1>{esc(t["title"])}</h1>
     </div>
     <div class="top-actions">
       <a class="icon-btn" href="/" aria-label="{esc(t["back_home"])}" title="{esc(t["back_home"])}">{svg_icon("home")}</a>
@@ -705,6 +720,7 @@ def build_admin_html(lang: Lang) -> str:
       <button id="btnSignOut" class="icon-btn hidden" type="button" aria-label="{esc(t["sign_out"])}" title="{esc(t["sign_out"])}">{svg_icon("logout")}</button>
     </div>
   </header>
+  <p id="welcomeLine" class="welcome hidden" role="status"></p>
   <div id="layout" class="layout solo">
     <nav id="sideNav" class="side hidden" aria-label="{esc(t["title"])}">{nav_html}</nav>
     <main class="content">
@@ -730,6 +746,7 @@ def build_admin_html(lang: Lang) -> str:
     </form>
   </div>
 </div>
+<div id="adminToast" class="toast" role="status" aria-live="polite"></div>
 <script>{js}</script>
 </body>
 </html>"""
