@@ -30,7 +30,6 @@ SETTING_KEYS: frozenset[str] = frozenset(
         "jmap_password",
         "jmap_from_email",
         "password_min_length",
-        "bootstrap_admin_emails",
         "force_https_redirect",
         "oidc_issuer",
         "oidc_audience",
@@ -277,11 +276,10 @@ def resolve_runtime_config(
     public_base = _resolve_str(
         db_settings, "public_base_url", env_defaults.public_base_url, strip_slash=True
     )
-    bootstrap_admins = (
-        parse_csv_setting(db_settings["bootstrap_admin_emails"])
-        if "bootstrap_admin_emails" in db_settings
-        else env_defaults.bootstrap_admin_emails
-    )
+    # Bootstrap admins are a root-of-trust, operator-only setting: always
+    # take them from the environment and ignore any legacy D1 value, so web
+    # access can never plant a future admin.
+    bootstrap_admins = env_defaults.bootstrap_admin_emails
     force_https = (
         parse_bool_setting(db_settings["force_https_redirect"], env_defaults.force_https_redirect)
         if "force_https_redirect" in db_settings

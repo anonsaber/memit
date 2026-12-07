@@ -17,13 +17,14 @@ import html
 import json
 from typing import Literal
 
-from wiki.page_style import PAGE_STYLE, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
 
 Lang = Literal["en", "zh"]
 
 _STRINGS: dict[Lang, dict[str, str]] = {
     "en": {
         "title": "Memit Admin",
+        "welcome": "Welcome, ",
         "lang_switch": "Switch language",
         "optional": "Optional",
         "saved": "Saved.",
@@ -64,8 +65,6 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "security_title": "Password & Security",
         "pw_min_len": "Min Password Length",
         "pw_min_hint": "12-128",
-        "bootstrap_admins": "Bootstrap Admin Emails",
-        "bootstrap_hint": "Comma-separated",
         "force_https": "Force HTTPS Redirect",
         "force_https_desc": "Send http visits to https.",
         "https_off_title": "Turn off Force HTTPS Redirect?",
@@ -98,6 +97,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
     "zh": {
         "title": "Memit 管理",
+        "welcome": "欢迎你，",
         "lang_switch": "切换语言",
         "optional": "可选",
         "saved": "已保存。",
@@ -138,8 +138,6 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "security_title": "密码与安全",
         "pw_min_len": "最小密码长度",
         "pw_min_hint": "12-128",
-        "bootstrap_admins": "预设管理员邮箱",
-        "bootstrap_hint": "英文逗号分隔",
         "force_https": "强制 HTTPS 重定向",
         "force_https_desc": "用 http 访问时自动跳到 https。",
         "https_off_title": "关闭强制 HTTPS 重定向？",
@@ -180,9 +178,11 @@ def _icon(name: str) -> str:
 _ADMIN_CSS = """
 .wrap{max-width:1060px;margin:0 auto;padding:32px 24px 64px}
 header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}
-.brand{display:flex;align-items:center;gap:14px;min-width:0}
-h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
-.top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
+.brand>div{min-width:0}
+h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.welcome{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}
 .layout{display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;align-items:start}
 .layout.solo{grid-template-columns:minmax(0,540px);justify-content:center}
 nav.side{position:sticky;top:24px;display:flex;flex-direction:column;gap:2px}
@@ -195,16 +195,19 @@ nav.side a:hover{background:var(--surface-2);color:var(--text);text-decoration:n
 nav.side a.active{background:var(--accent-soft);color:var(--accent)}
 .content{min-width:0;display:flex;flex-direction:column;gap:20px}
 section.card{padding:28px;scroll-margin-block-start:88px}
-.sec-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:24px}
+.sec-head{display:flex;gap:14px;align-items:center;margin-bottom:24px}
+section.card.has-desc .sec-head{margin-bottom:12px}
 .sec-icon{
   display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
   width:40px;height:40px;border-radius:12px;background:var(--accent-soft);color:var(--accent);
 }
+.sec-icon svg{display:block}
 .sec-head h2{
-  margin:1px 0 0;font-size:1.0625rem;line-height:1.4;font-weight:650;
+  margin:0;font-size:1.0625rem;line-height:1.4;font-weight:650;
   display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-wrap:balance;
 }
-.sec-head p.desc{margin:3px 0 0;color:var(--muted);font-size:.875rem;line-height:1.5;text-wrap:pretty}
+.sec-desc{margin:0 0 24px;color:var(--muted);font-size:.875rem;line-height:1.5;text-wrap:pretty}
+.status-note{margin:0 0 8px}
 .status-note:empty{display:none}
 .status-note.ok{color:var(--ok-text)}
 .status-note.warn{color:var(--warn-text)}
@@ -261,13 +264,16 @@ pre{
 .btn:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:820px){
   .wrap{padding:20px 16px 48px}
-  header.top{flex-direction:column;align-items:stretch;gap:14px;margin-bottom:20px}
-  .top-actions{flex-wrap:wrap}
+  header.top{gap:12px;margin-bottom:20px}
+  .brand{gap:10px}
+  .top-actions{flex-wrap:nowrap}
   .layout{grid-template-columns:minmax(0,1fr);gap:16px}
   /* No section nav on mobile: cards simply stack and the page scrolls. */
   nav.side{display:none}
   section.card{padding:20px;scroll-margin-block-start:20px}
   .sec-head{margin-bottom:20px}
+  section.card.has-desc .sec-head{margin-bottom:10px}
+  .sec-desc{margin-bottom:20px}
   .row-actions .btn,.row-actions .btn-sec{flex:1}
   .row-actions .spacer{margin-right:0}
   .endpoint{flex-direction:column;align-items:flex-start;gap:4px}
@@ -278,7 +284,7 @@ pre{
 _ADMIN_JS = """
 const T = __STRINGS_JSON__;
 const TOKEN_KEY = "memit_admin_session_token";
-let state = { setupLocked: false, isAdmin: false, settings: null };
+let state = { setupLocked: false, isAdmin: false, settings: null, identity: "" };
 
 function val(id) { return (document.getElementById(id).value || "").trim(); }
 function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
@@ -306,6 +312,17 @@ function renderSections() {
   document.getElementById("sideNav").classList.toggle("hidden", !state.isAdmin);
   document.getElementById("layout").classList.toggle("solo", !state.isAdmin);
   document.getElementById("btnSignOut").classList.toggle("hidden", !getToken());
+  const welcome = document.getElementById("welcomeLine");
+  welcome.textContent = state.isAdmin && state.identity ? T.welcome + state.identity : "";
+  welcome.classList.toggle("hidden", !(state.isAdmin && state.identity));
+}
+async function loadIdentity() {
+  try {
+    const me = await api("/api/v1/users/me");
+    const email = (me.email || "").trim();
+    const name = (me.display_name || "").trim();
+    state.identity = name && email && name !== email ? name + " (" + email + ")" : (email || name);
+  } catch (err) { state.identity = ""; }
 }
 async function loadSettings() {
   const s = await api("/api/v1/admin/settings");
@@ -314,7 +331,7 @@ async function loadSettings() {
     llmBaseUrl: s.llm_base_url, llmModel: s.llm_model,
     publicBaseUrl: s.public_base_url, emailSenders: s.email_allowed_senders,
     jmapUrl: s.jmap_session_url, jmapUser: s.jmap_username, jmapFrom: s.jmap_from_email,
-    pwMinLen: String(s.password_min_length || 12), bootstrapAdmins: s.bootstrap_admin_emails,
+    pwMinLen: String(s.password_min_length || 12),
     oidcIssuer: s.oidc_issuer, oidcAudience: s.oidc_audience, oidcJwks: s.oidc_jwks_url,
     oidcAlgs: s.oidc_algorithms || "RS256,ES256,PS256",
     oidcActorClaim: s.oidc_actor_claim || "sub", oidcRolesClaim: s.oidc_roles_claim || "groups",
@@ -340,6 +357,9 @@ async function refresh() {
   state.isAdmin = Boolean(boot.is_admin);
   if (state.isAdmin) {
     await loadSettings();
+    await loadIdentity();
+  } else {
+    state.identity = "";
   }
   renderSections();
 }
@@ -418,7 +438,7 @@ if ("IntersectionObserver" in window) {
     if (target) spy.observe(target);
   });
 }
-document.getElementById("btnSignOut").addEventListener("click", () => { setToken(""); state.isAdmin = false; state.settings = null; refresh(); });
+document.getElementById("btnSignOut").addEventListener("click", () => { setToken(""); state.isAdmin = false; state.settings = null; state.identity = ""; refresh(); });
 document.getElementById("formLogin").addEventListener("submit", async e => {
   e.preventDefault();
   try {
@@ -470,7 +490,7 @@ onSave("btnSaveEmail", "msg-email", () => ({
   jmap_session_url: val("jmapUrl"), jmap_username: val("jmapUser"), jmap_from_email: val("jmapFrom")
 }), ["emailTokenSecret", "jmapPass"]);
 onSave("btnSaveSecurity", "msg-security", () => ({
-  password_min_length: val("pwMinLen"), bootstrap_admin_emails: val("bootstrapAdmins"),
+  password_min_length: val("pwMinLen"),
   force_https_redirect: document.getElementById("forceHttps").checked
 }));
 onSave("btnSaveOidc", "msg-oidc", () => ({
@@ -521,7 +541,7 @@ def build_admin_html(lang: Lang) -> str:
         return (
             f'<div class="field"><div class="label-row">'
             f'<label for="{fid}">{esc(label)}</label>{opt}</div>'
-            f"{control}{status_html}{hint_html}</div>"
+            f"{status_html}{control}{hint_html}</div>"
         )
 
     def switch(fid, title, desc=""):
@@ -536,12 +556,14 @@ def build_admin_html(lang: Lang) -> str:
 
     def section(sid, icon, title, desc, body, actions, msg, optional=False, hidden=False):
         opt = f'<span class="opt">{esc(t["optional"])}</span>' if optional else ""
-        desc_html = f'<p class="desc">{esc(desc)}</p>' if desc else ""
-        cls = "card hidden" if hidden else "card"
+        desc_html = f'<p class="sec-desc">{esc(desc)}</p>' if desc else ""
+        cls = "card has-desc" if desc else "card"
+        if hidden:
+            cls += " hidden"
         return (
             f'<section id="{sid}" class="{cls}"><div class="sec-head">{_icon(icon)}'
-            f"<div><h2>{esc(title)}{opt}</h2>"
-            f"{desc_html}</div></div>{body}"
+            f"<h2>{esc(title)}{opt}</h2></div>"
+            f"{desc_html}{body}"
             f'<div class="row-actions">{actions}</div>'
             f'<div id="{msg}" class="msg" role="status"></div></section>'
         )
@@ -593,8 +615,6 @@ def build_admin_html(lang: Lang) -> str:
         field("pwMinLen", t["pw_min_len"],
               inp("pwMinLen", "number", "12", extra=' min="12" max="128"'),
               optional=True, hint=t["pw_min_hint"])
-        + field("bootstrapAdmins", t["bootstrap_admins"], inp("bootstrapAdmins"),
-                optional=True, hint=t["bootstrap_hint"])
         + '<div class="field">' + switch("forceHttps", t["force_https"], t["force_https_desc"]) + "</div>"
     )
     algs = (
@@ -666,15 +686,17 @@ def build_admin_html(lang: Lang) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{esc(t["title"])}</title>
+{favicon_link()}
 <style>{PAGE_STYLE}{_ADMIN_CSS}</style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">m</span>
+      {brand_mark()}
       <div>
         <h1>{esc(t["title"])}</h1>
+        <p id="welcomeLine" class="welcome hidden" role="status"></p>
       </div>
     </div>
     <div class="top-actions">

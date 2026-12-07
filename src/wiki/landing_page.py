@@ -30,7 +30,7 @@ import re
 from collections.abc import Mapping
 
 from wiki.landing_art import LANDING_ART_DATA_URI
-from wiki.page_style import PAGE_STYLE, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
 
 _LANDING_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
@@ -51,6 +51,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <meta name="twitter:image" content="https://memit.motofans.club/og-image.webp">
 <script type="application/ld+json">__JSON_LD__</script>
 <title>Memit</title>
+__FAVICON__
 <style>
 __PAGE_STYLE__
 :root{--ease-out:cubic-bezier(0.22,1,0.36,1)}
@@ -146,7 +147,6 @@ footer.foot a:hover{color:var(--accent)}
   .side-art{display:none}
   .wrap{max-width:56rem;padding:0 1.25rem 4rem}
   .hero{padding-top:2rem}
-  .fab{right:1rem}
 }
 @media (max-width:40rem){
   .hero h1{font-size:1.75rem}
@@ -158,7 +158,7 @@ footer.foot a:hover{color:var(--accent)}
   .modal-backdrop{padding-top:2rem}
 }
 @media (prefers-reduced-motion:reduce){
-  .toast,.fab{transition:none}
+  .toast{transition:none}
   .reveal{opacity:1;transform:none;transition:none}
 }
 </style>
@@ -170,7 +170,7 @@ footer.foot a:hover{color:var(--accent)}
   </aside>
 <div class="wrap">
   <header class="top">
-    <div class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit<span class="dot">.</span></div>
+    <div class="wordmark">__BRAND_MARK__memit<span class="dot">.</span></div>
     <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
   </header>
 
@@ -208,6 +208,7 @@ footer.foot a:hover{color:var(--accent)}
   </footer>
 </div>
 </div>
+
 
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
@@ -486,6 +487,8 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     keeps working.
     """
     rendered = _LANDING_TEMPLATE.replace("__PAGE_STYLE__", PAGE_STYLE)
+    rendered = rendered.replace("__FAVICON__", favicon_link())
+    rendered = rendered.replace("__BRAND_MARK__", brand_mark())
     rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
     rendered = rendered.replace("__LANDING_ART__", LANDING_ART_DATA_URI)
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)

@@ -11,6 +11,8 @@ fonts, no analytics.
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 PAGE_STYLE = """
 :root{
   --bg:#f6f6f7; --surface:#ffffff; --surface-2:#fafafa;
@@ -51,6 +53,7 @@ a:hover{text-decoration:underline}
   background:var(--accent);color:var(--on-accent);
   font-size:1.125rem;font-weight:700;line-height:1;
 }
+.brand-mark svg{display:block;width:22px;height:22px}
 .card{
   background:var(--surface);border:1px solid var(--line);border-radius:16px;
   box-shadow:var(--shadow);
@@ -192,6 +195,21 @@ _ICON_PATHS = {
         '<line x1="10" y1="2" x2="10" y2="5.5"/>'
         '<line x1="8" y1="12" x2="8" y2="14.25"/>'
     ),
+    # memit brand mark: IconMCP ``ai-knowledge`` — a book with a knowledge
+    # spark, for the AI-first wiki.
+    "ai-knowledge": (
+        '<path d="M3.25 12.5 V3.5 A1.5 1.5 0 0 1 4.75 2 H12.75 V14 H4.75 '
+        'A1.5 1.5 0 0 1 3.25 12.5 Z"/>'
+        '<path d="M3.25 12.5 A1.5 1.5 0 0 1 4.75 11 H12.75"/>'
+        '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5 '
+        'C8.787 6.725 8.225 7.287 8 8.75 C7.775 7.287 7.213 6.725 '
+        '5.75 6.5 C7.213 6.275 7.775 5.713 8 4.25 Z"/>'
+    ),
+    "check": '<path d="M2.75 8.5 L6.25 12 L13.25 4.5"/>',
+    "close": (
+        '<line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>'
+        '<line x1="12.25" y1="3.75" x2="3.75" y2="12.25"/>'
+    ),
 }
 
 
@@ -206,3 +224,18 @@ def svg_icon(name: str) -> str:
         'stroke="currentColor" stroke-width="1" stroke-linecap="round" '
         f'stroke-linejoin="round" aria-hidden="true">{_ICON_PATHS[name]}</svg>'
     )
+
+
+def brand_mark() -> str:
+    """Return the memit brand mark: IconMCP ``ai-knowledge`` on the accent tile."""
+    return f'<span class="brand-mark" aria-hidden="true">{svg_icon("ai-knowledge")}</span>'
+
+
+def favicon_link() -> str:
+    """Return an inline SVG favicon using the same IconMCP brand mark."""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" '
+        'fill="none" stroke="#2f4bd7" stroke-width="1" '
+        f'stroke-linecap="round" stroke-linejoin="round">{_ICON_PATHS["ai-knowledge"]}</svg>'
+    )
+    return f'<link rel="icon" href="data:image/svg+xml,{quote(svg, safe="")}">'

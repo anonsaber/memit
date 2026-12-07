@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import html
 
-from wiki.page_style import PAGE_STYLE, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
 
 _PAGE_STYLE = PAGE_STYLE + """
 body{
@@ -48,6 +48,7 @@ button.submit{width:100%;min-height:48px;margin-top:28px;font-size:1rem}
   width:56px;height:56px;margin-top:28px;border-radius:50%;
   font-size:1.625rem;line-height:1;font-weight:650;
 }
+.status-icon svg{display:block;width:28px;height:28px}
 .status-icon.ok{background:var(--ok-bg);color:var(--ok-text)}
 .status-icon.fail{background:var(--err-bg);color:var(--err-text)}
 .status-icon+h1{margin-top:20px}
@@ -85,12 +86,13 @@ _RESET_FORM_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Reset your memit password.">
 <title>Reset your memit password</title>
+__FAVICON__
 <style>__STYLE__</style>
 </head>
 <body>
 <main class="wrap card">
 <header class="top">
-<span class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit</span>
+<span class="wordmark">__BRAND_MARK__memit</span>
 <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
 </header>
 <h1 data-i18n="heading">Reset your memit password</h1>
@@ -206,12 +208,13 @@ _VERIFIED_TEMPLATE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>__TITLE__</title>
+__FAVICON__
 <style>__STYLE__</style>
 </head>
 <body>
 <main class="wrap card">
 <header class="top">
-<span class="wordmark"><span class="brand-mark" aria-hidden="true">m</span>memit</span>
+<span class="wordmark">__BRAND_MARK__memit</span>
 <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
 </header>
 <div class="status-icon __RESULT__" aria-hidden="true">__MARK__</div>
@@ -279,6 +282,8 @@ def build_password_reset_form_html(token: str) -> str:
     )
     return (
         _RESET_FORM_TEMPLATE.replace("__STYLE__", _PAGE_STYLE)
+        .replace("__FAVICON__", favicon_link())
+        .replace("__BRAND_MARK__", brand_mark())
         .replace("__NOTE__", note)
         .replace("__TOKEN__", html.escape(token, quote=True))
         .replace("__GLOBE_ICON__", svg_icon("globe"))
@@ -292,10 +297,12 @@ def build_email_verified_html(ok: bool, message: str) -> str:
     heading = "Your email is verified." if ok else "This link did not work."
     return (
         _VERIFIED_TEMPLATE.replace("__STYLE__", _PAGE_STYLE)
+        .replace("__FAVICON__", favicon_link())
+        .replace("__BRAND_MARK__", brand_mark())
         .replace("__TITLE__", title)
         .replace("__HEADING__", heading)
         .replace("__RESULT__", "ok" if ok else "fail")
-        .replace("__MARK__", "✓" if ok else "✗")
+        .replace("__MARK__", svg_icon("check" if ok else "close"))
         .replace("__MESSAGE__", html.escape(message))
         .replace("__GLOBE_ICON__", svg_icon("globe"))
         .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)

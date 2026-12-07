@@ -174,6 +174,12 @@ async def test_health_serves_html_page_to_browsers_and_json_to_api_clients() -> 
             assert "--accent:#2f4bd7" in body
             assert "status-card" in body
             assert "facts-card" in body
+            # Brand and status marks are IconMCP icons, not text glyphs.
+            assert '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5' in body  # ai-knowledge brand
+            assert '<path d="M2.75 8.5 L6.25 12 L13.25 4.5"/>' in body  # check
+            assert '<link rel="icon" href="data:image/svg+xml,' in body
+            assert ">m</span>" not in body
+            assert "✓" not in body and "✗" not in body
 
             zh_resp = await client.get(
                 "/v1/health",
@@ -455,6 +461,9 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
             # Language toggle uses the IconMCP globe icon (16-unit grid).
             assert 'viewBox="0 0 16 16"' in en_body
             assert '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>' in en_body
+            assert '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5' in en_body  # ai-knowledge brand
+            assert '<link rel="icon" href="data:image/svg+xml,' in en_body
+            assert ">m</span>" not in en_body
             en_ld_match = re.search(
                 r'<script type="application/ld\+json">(.*?)</script>', en_body, re.DOTALL
             )

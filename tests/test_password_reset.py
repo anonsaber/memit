@@ -324,10 +324,14 @@ async def test_verify_email_marks_verified_and_renders_pages() -> None:
             again = await client.get(f"/api/v1/auth/verify-email?token={token}")
             assert again.status_code == 200
             assert "Your email is verified." in again.text
+            assert '<path d="M2.75 8.5 L6.25 12 L13.25 4.5"/>' in again.text  # check
+            assert "✓" not in again.text and "✗" not in again.text
 
             bad = await client.get("/api/v1/auth/verify-email?token=not-a-token")
             assert bad.status_code == 401
             assert "This link did not work." in bad.text
+            assert '<line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>' in bad.text  # close
+            assert "✓" not in bad.text and "✗" not in bad.text
 
 
 @pytest.mark.asyncio
@@ -346,6 +350,9 @@ async def test_reset_form_page_is_bilingual_single_language() -> None:
             # Language toggle uses the IconMCP globe icon (16-unit grid).
             assert 'viewBox="0 0 16 16"' in body
             assert '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>' in body
+            assert '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5' in body  # ai-knowledge brand
+            assert '<link rel="icon" href="data:image/svg+xml,' in body
+            assert ">m</span>" not in body
             assert ">中文</button>" not in body
             assert 'localStorage.getItem("memit-lang")' in body
             assert "Asia/Singapore" in body

@@ -17,7 +17,7 @@ from __future__ import annotations
 import html
 from typing import Literal
 
-from wiki.page_style import PAGE_STYLE, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
 
 Lang = Literal["en", "zh"]
 
@@ -74,6 +74,7 @@ header.top{
   display:flex;align-items:center;justify-content:center;flex-shrink:0;
   width:52px;height:52px;border-radius:50%;font-size:1.5rem;line-height:1;font-weight:650;
 }
+.status .mark svg{display:block;width:28px;height:28px}
 .status.ok .mark{background:var(--ok-bg);color:var(--ok-text)}
 .status.bad .mark{background:var(--err-bg);color:var(--err-text)}
 .status h1{margin:0;font-size:1.625rem;line-height:1.25;font-weight:650;letter-spacing:-.01em}
@@ -122,7 +123,7 @@ def build_health_html(
     """
     t = _STRINGS[lang]
     ok = contract_self_check == "pass" and status == "ok"
-    mark = "✓" if ok else "✗"
+    mark = svg_icon("check" if ok else "close")
     state = "ok" if ok else "bad"
     status_text = t["status_ok"] if ok else t["status_bad"]
     explain = t["explain_ok"] if ok else t["explain_bad"]
@@ -149,12 +150,13 @@ def build_health_html(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{html.escape(t["title"])}</title>
+{favicon_link()}
 <style>{_HEALTH_CSS}</style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <span class="brand"><span class="brand-mark" aria-hidden="true">m</span>{html.escape(t["title"])}</span>
+    <span class="brand">{brand_mark()}{html.escape(t["title"])}</span>
     <a class="icon-btn" href="/" aria-label="{html.escape(t["back_home"])}" title="{html.escape(t["back_home"])}">{svg_icon("home")}</a>
   </header>
   <section class="card status-card">

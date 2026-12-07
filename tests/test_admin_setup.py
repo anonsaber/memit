@@ -78,6 +78,7 @@ def test_settings_precedence_db_beats_env_and_secret() -> None:
         allow_self_registration=True,
         email_allowed_senders=(),
         public_base_url="",
+        bootstrap_admin_emails=("env-owner@example.com",),
     )
     db_settings = {
         "llm_base_url": "https://api.deepseek.com/v1",
@@ -86,6 +87,8 @@ def test_settings_precedence_db_beats_env_and_secret() -> None:
         "allow_self_registration": "false",
         "email_allowed_senders": "@motofans.club, admin@example.com",
         "public_base_url": "https://wiki.example.com/",
+        # Legacy/web-saved bootstrap admins must never override the operator.
+        "bootstrap_admin_emails": "attacker@example.com",
     }
     resolved = resolve_runtime_config(env_defaults, db_settings)
     assert resolved.llm_api_key == "sk-db-9999"
@@ -95,6 +98,7 @@ def test_settings_precedence_db_beats_env_and_secret() -> None:
     assert resolved.allow_self_registration is False
     assert resolved.email_allowed_senders == ("@motofans.club", "admin@example.com")
     assert resolved.public_base_url == "https://wiki.example.com"
+    assert resolved.bootstrap_admin_emails == ("env-owner@example.com",)
 
 
 def test_settings_precedence_falls_back_to_secret_when_db_empty() -> None:
@@ -129,6 +133,7 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         allow_self_registration=True,
         email_allowed_senders=(),
         public_base_url="",
+        bootstrap_admin_emails=("env-owner@example.com",),
     )
     holder = RuntimeConfigHolder(env_defaults, settings_store)
     poster = _StubPoster()
@@ -217,6 +222,14 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         # The whole OIDC block is optional as a feature and says so.
         assert "整个留空" in page_zh.text
         assert "leave this whole section alone" in page_en.text
+        # Section descriptions are separate lines under the heading,
+        # above the first field, not squeezed inside the form.
+        assert '<p class="sec-desc">只有用身份提供方登录时才需要，不用就可以整个留空。</p>' in page_zh.text
+        assert page_zh.text.index("登录（OIDC）") < page_zh.text.index("只有用身份提供方登录时才需要")
+        assert page_zh.text.index("只有用身份提供方登录时才需要") < page_zh.text.index('id="oidcIssuer"')
+        assert page_zh.text.index("用来发验证邮件和密码重置邮件。") < page_zh.text.index('id="jmapUrl"')
+        assert ".sec-head{display:flex;gap:14px;align-items:center" in page_zh.text
+        assert ".sec-desc{margin:0 0 24px" in page_zh.text
         # Visual redesign: section rail, short labels.
         assert 'id="sideNav"' in page_zh.text
         assert 'href="#section-oidc"' in page_zh.text
@@ -228,6 +241,16 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert "当前使用这里保存的，可填写新的覆盖。" in page_zh.text
         assert "Currently using the Cloudflare Secret value. Fill in to override." in page_en.text
         assert "Currently using the value saved here." in page_en.text
+        # Status sentence sits between the label and its input, not below it.
+        for status_id, input_id in (
+            ("keyStatus", "llmApiKey"),
+            ("jmapPassStatus", "jmapPass"),
+            ("emailSecretStatus", "emailTokenSecret"),
+        ):
+            assert page_zh.text.index(f'id="{status_id}"') < page_zh.text.index(
+                f'id="{input_id}"'
+            )
+        assert ".status-note{margin:0 0 8px}" in page_zh.text
         assert 'class="badge' not in page_zh.text
         assert "已通过 Cloudflare Secret 配置（D1 未覆盖时生效）" not in page_zh.text
         assert "接口地址 (LLM_BASE_URL)" not in page_zh.text
@@ -271,6 +294,12 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert ">返回首页</a>" not in page_zh.text
         assert ">退出登录</button>" not in page_zh.text
         assert page_zh.text.count('class="icon-btn') >= 3
+        # Header actions stay in the top-right on the title row on mobile,
+        # rather than dropping onto a row of their own.
+        assert "header.top{flex-direction:column" not in page_zh.text
+        assert ".top-actions{flex-wrap:nowrap}" in page_zh.text
+        assert ".top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}" in page_zh.text
+        assert "text-overflow:ellipsis" in page_zh.text
         # Header and section icons are IconMCP outline icons (16-unit
         # grid), not the old hand-drawn 24-unit set.
         assert 'viewBox="0 0 16 16"' in page_zh.text
@@ -279,6 +308,22 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>' in page_zh.text  # globe
         assert '<line x1="6.75" y1="8" x2="13.5" y2="8"/>' in page_zh.text  # log-out
         assert '<rect x="2" y="3.25" width="12" height="9.5" rx="2"/>' in page_zh.text  # mail
+        # memit brand mark is the IconMCP ai-knowledge icon, also the favicon.
+        assert '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5' in page_zh.text
+        assert '<circle cx="8" cy="8" r="1.75"/>' not in page_zh.text
+        assert '<link rel="icon" href="data:image/svg+xml,' in page_zh.text
+        assert '>m</span>' not in page_zh.text
+        # Signed-in identity welcome line, fed by the existing profile endpoint.
+        assert 'id="welcomeLine" class="welcome hidden"' in page_zh.text
+        assert '"welcome": "欢迎你，"' in page_zh.text
+        assert '"welcome": "Welcome, "' in page_en.text
+        assert 'api("/api/v1/users/me")' in page_zh.text
+        assert "state.isAdmin && state.identity" in page_zh.text
+        # Bootstrap admins are operator-only: no web field in either language.
+        assert "预设管理员邮箱" not in page_zh.text
+        assert "Bootstrap Admin Emails" not in page_en.text
+        assert 'id="bootstrapAdmins"' not in page_zh.text
+        assert "bootstrap_admin_emails" not in page_zh.text
 
         boot = await client.get("/api/v1/admin/bootstrap-status")
         assert boot.status_code == 200
@@ -312,6 +357,10 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert second_setup.status_code == 403
 
         admin_headers = {"Authorization": f"Bearer {admin_token}"}
+        me_resp = await client.get("/api/v1/users/me", headers=admin_headers)
+        assert me_resp.status_code == 200
+        assert me_resp.json()["email"] == "owner@example.com"
+        assert me_resp.json()["display_name"] == "Site Owner"
         test_llm = await client.post(
             "/api/v1/admin/settings/test-llm",
             headers=admin_headers,
@@ -414,7 +463,7 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
                 "jmap_password": "jmap-app-password-secret",
                 "jmap_from_email": "noreply@example.com",
                 "password_min_length": "16",
-                "bootstrap_admin_emails": "owner@example.com",
+                "bootstrap_admin_emails": "attacker@example.com",
                 "force_https_redirect": False,
                 "oidc_issuer": "https://dex.example.com",
                 "oidc_audience": "memit-cli",
@@ -430,3 +479,24 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert adv_json["oidc_issuer"] == "https://dex.example.com"
         assert "xyz987" not in str(adv_json)
         assert "jmap-app-password-secret" not in str(adv_json)
+        # Crafted bootstrap-admin writes are ignored and never exposed back.
+        assert "bootstrap_admin_emails" not in adv_json
+        assert "attacker@example.com" not in str(adv_json)
+        assert (await holder.get()).bootstrap_admin_emails == ("env-owner@example.com",)
+
+        # The env bootstrap list still grants admin; the web-planted one does not.
+        for email, expected_admin in (
+            ("env-owner@example.com", True),
+            ("attacker@example.com", False),
+        ):
+            reg = await client.post(
+                "/api/v1/auth/register",
+                json={"email": email, "password": "CorrectHorseBatteryStaple99!"},
+            )
+            assert reg.status_code == 200
+            login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": email, "password": "CorrectHorseBatteryStaple99!"},
+            )
+            assert login.status_code == 200
+            assert login.json()["is_admin"] is expected_admin
