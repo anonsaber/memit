@@ -17,6 +17,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.tools.base import Tool
+from mcp.types import Icon, ToolAnnotations
 
 from wiki.auth import (
     Action,
@@ -53,6 +54,7 @@ from wiki.email_ingest import (
     submit_from_pending_email,
 )
 from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
+from wiki.page_style import brand_icon_data_uri
 from wiki.review import ContentReviewer
 from wiki.search_graph import (
     analyze_page_impact,
@@ -83,6 +85,31 @@ POLICY_ADMIN_RESOURCE = PageAccessContext(
     categories=frozenset({"__system__"}),
     tags=frozenset({"__permissions__"}),
     read_restricted=True,
+)
+
+_READ_ONLY_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
+)
+_WRITE_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=False,
+)
+_WRITE_IDEMPOTENT_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
+)
+_DESTRUCTIVE_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 
 VALIDATE_TOOL_DESCRIPTION = (
@@ -262,6 +289,7 @@ def build_wiki_tools(
         name="validate_wiki_page",
         title=f"Validate {FIELD_COUNT}-Field Flat {API_VERSION} Wiki Version",
         description=VALIDATE_TOOL_DESCRIPTION,
+        annotations=_READ_ONLY_ANNOTATIONS,
     ).model_copy(update={"parameters": build_validate_page_input_schema()})
 
     async def submit_wiki_page_handler(
@@ -288,6 +316,7 @@ def build_wiki_tools(
         name="submit_wiki_page",
         title=f"Submit {FIELD_COUNT}-Field Flat {API_VERSION} Formal Wiki Version",
         description=SUBMIT_TOOL_DESCRIPTION,
+        annotations=_WRITE_ANNOTATIONS,
     ).model_copy(update={"parameters": build_submit_page_input_schema()})
 
     async def read_wiki_page_handler(
@@ -565,6 +594,7 @@ def build_wiki_tools(
         description=(
             f"{SUBMIT_TOOL_DESCRIPTION} Idempotent on idempotency_key; failed reviews retain pending."
         ),
+        annotations=_WRITE_IDEMPOTENT_ANNOTATIONS,
     ).model_copy(update={"parameters": build_submit_pending_input_schema()})
 
     async def clear_pending_email_handler(email_id: str) -> dict[str, Any]:
@@ -777,6 +807,7 @@ def build_wiki_tools(
             name="get_wiki_contract",
             title="Get Complete Wiki Version Contract",
             description=CONTRACT_TOOL_DESCRIPTION,
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             read_wiki_page_handler,
@@ -787,6 +818,7 @@ def build_wiki_tools(
                 "top-level field projection (fields=['title','summary','tags','review_by']) to save "
                 "context tokens while enforcing read permissions and resolving fragment references."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             diff_wiki_revisions_handler,
@@ -796,12 +828,14 @@ def build_wiki_tools(
                 "Return flat top-level field changes, added/removed tags, and added/modified/removed "
                 "block IDs between two revisions of a readable Wiki page."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             list_wiki_revisions_handler,
             name="list_wiki_revisions",
             title="List Wiki Page Revisions",
             description="List timeline revision summaries and change rationales for a page.",
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             search_wiki_handler,
@@ -811,6 +845,7 @@ def build_wiki_tools(
                 "Retrieve readable records by symptoms, error text, or task descriptions and "
                 "indicate similar existing pages while enforcing read permissions."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             find_similar_pages_handler,
@@ -820,6 +855,7 @@ def build_wiki_tools(
                 "Surface similar readable pages and matching reasons so an agent can decide "
                 "whether to amend an existing page or create a new one."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             find_pages_by_tags_handler,
@@ -830,6 +866,7 @@ def build_wiki_tools(
                 "tag(s) (e.g. ['jenkins'] or ['jenkins', 'jdk'], match='all'|'any') and return "
                 "co-occurring related_tags while enforcing read permissions."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             list_wiki_tags_handler,
@@ -839,6 +876,7 @@ def build_wiki_tools(
                 "List canonical tags and usage counts across readable pages so agents can discover "
                 "and reuse existing tags before inventing new ones."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             find_pages_by_source_handler,
@@ -848,6 +886,7 @@ def build_wiki_tools(
                 "Find every readable Wiki page citing a given source_ref (PDF asset_id, URL, etc.) "
                 "and optional locator_prefix (e.g. 'page 7') via the indexed page_sources table."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             analyze_page_impact_handler,
@@ -857,6 +896,7 @@ def build_wiki_tools(
                 "Given a page_id, report all impacted readable pages across four dimensions: "
                 "citing inclusion_blocks, inbound relations, shared tags, and shared sources."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             get_wiki_graph_handler,
@@ -866,6 +906,7 @@ def build_wiki_tools(
                 "Traverse readable Wiki pages via explicit relations and shared_tag links up to a "
                 "bounded depth."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             inspect_wiki_health_handler,
@@ -875,6 +916,7 @@ def build_wiki_tools(
                 "Identify pages past review_by, broken/conflicting fragment anchors, isolated "
                 "nodes, inconsistent tag casings, and open conflicts."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             backfill_vector_index_handler,
@@ -885,12 +927,14 @@ def build_wiki_tools(
                 "Use for the initial load or after an embedding-model change. "
                 "Requires authentication."
             ),
+            annotations=_WRITE_IDEMPOTENT_ANNOTATIONS,
         ),
         Tool.from_function(
             list_maintenance_runs_handler,
             name="list_maintenance_runs",
             title="List Scheduled Maintenance Runs",
             description="List persisted unattended health-scan run summaries.",
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             run_maintenance_update_handler,
@@ -900,36 +944,42 @@ def build_wiki_tools(
                 "Update content, tags, or relations unattended. Factual changes require new "
                 "evidence and automated LLM review; visibility changes require manage_permissions."
             ),
+            annotations=_WRITE_ANNOTATIONS,
         ),
         Tool.from_function(
             lock_wiki_page_handler,
             name="lock_wiki_page",
             title="Lock Wiki Page",
             description="Lock a Wiki page against edits. Requires independent lock permission.",
+            annotations=_WRITE_IDEMPOTENT_ANNOTATIONS,
         ),
         Tool.from_function(
             unlock_wiki_page_handler,
             name="unlock_wiki_page",
             title="Unlock Wiki Page",
             description="Unlock a Wiki page. Requires independent unlock permission.",
+            annotations=_WRITE_IDEMPOTENT_ANNOTATIONS,
         ),
         Tool.from_function(
             delete_wiki_page_handler,
             name="delete_wiki_page",
             title="Delete Wiki Page",
             description="Soft-delete a Wiki page while preserving timeline history. Requires delete permission.",
+            annotations=_DESTRUCTIVE_ANNOTATIONS,
         ),
         Tool.from_function(
             list_pending_emails_handler,
             name="list_pending_emails",
             title="List Pending Emails",
             description="List raw emails and attachments preserved in pending for authorized agents.",
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             claim_pending_email_handler,
             name="claim_pending_email",
             title="Claim Pending Email",
             description="Idempotently claim a pending email for organization and formal submission.",
+            annotations=_WRITE_IDEMPOTENT_ANNOTATIONS,
         ),
         Tool.from_function(
             clear_pending_email_handler,
@@ -939,6 +989,7 @@ def build_wiki_tools(
                 "Clear pending email after formal version save and verification that cited "
                 "originals remain independently retrievable."
             ),
+            annotations=_DESTRUCTIVE_ANNOTATIONS,
         ),
         Tool.from_function(
             get_original_asset_handler,
@@ -948,12 +999,14 @@ def build_wiki_tools(
                 "Retrieve an immutable retained original email or PDF attachment (with locator) "
                 "enforcing read permissions on the citing page or pending queue."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             whoami_handler,
             name="whoami",
             title="Inspect Authenticated Caller Context",
             description="Return authenticated actor identity, roles, provider, and trusted source IP.",
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             check_access_handler,
@@ -963,12 +1016,14 @@ def build_wiki_tools(
                 "Evaluate independent action authorization (read, write, modify, delete, create, "
                 "lock, unlock, manage_permissions) for the current caller and trusted source IP."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             list_access_rules_handler,
             name="list_access_rules",
             title="List Authorization Rules",
             description="List persisted authorization rules. Requires manage_permissions.",
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
         Tool.from_function(
             upsert_access_rule_handler,
@@ -978,12 +1033,14 @@ def build_wiki_tools(
                 "Create or update a conditional rule combining page_ids, categories, tags, "
                 "actor_ids, roles, IP/CIDRs, and actions. Requires manage_permissions."
             ),
+            annotations=_WRITE_IDEMPOTENT_ANNOTATIONS,
         ),
         Tool.from_function(
             delete_access_rule_handler,
             name="delete_access_rule",
             title="Delete Authorization Rule",
             description="Delete an authorization rule by ID. Requires manage_permissions.",
+            annotations=_DESTRUCTIVE_ANNOTATIONS,
         ),
         Tool.from_function(
             set_page_readers_handler,
@@ -993,6 +1050,7 @@ def build_wiki_tools(
                 "Set who may read a page by naming reader emails. "
                 "Page owner or manage_permissions. An empty list clears the reader list."
             ),
+            annotations=_WRITE_IDEMPOTENT_ANNOTATIONS,
         ),
         Tool.from_function(
             set_page_owner_handler,
@@ -1003,6 +1061,7 @@ def build_wiki_tools(
                 "Requires manage_permissions. The previous owner loses read and modify "
                 "access unless named as a reader."
             ),
+            annotations=_DESTRUCTIVE_ANNOTATIONS,
         ),
         Tool.from_function(
             check_registration_status_handler,
@@ -1012,6 +1071,7 @@ def build_wiki_tools(
                 "Check whether this Memit instance allows open self-registration "
                 "(allow_self_registration), OIDC login, or email verification."
             ),
+            annotations=_READ_ONLY_ANNOTATIONS,
         ),
     ]
 
@@ -1030,6 +1090,14 @@ def create_wiki_mcp_server(
     """Create the stateless official MCP SDK server with all Wiki tools."""
     return MCPServer(
         name="memit",
+        title="Memit",
+        description=(
+            "AI-agent-oriented structured wiki on Cloudflare Workers with flat v1 contract, "
+            "hybrid search, and automated review."
+        ),
+        website_url="https://memit.motofans.club",
+        icons=[Icon(src=brand_icon_data_uri(), mime_type="image/svg+xml")],
+        version=API_VERSION,
         instructions=MCP_CONTRACT_INSTRUCTIONS,
         tools=build_wiki_tools(
             storage,

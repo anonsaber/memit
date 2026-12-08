@@ -250,11 +250,16 @@ def brand_mark() -> str:
     return f'<span class="brand-mark" aria-hidden="true">{svg_icon("ai-knowledge")}</span>'
 
 
-def favicon_link() -> str:
-    """Return an inline SVG favicon using the same IconMCP brand mark."""
+def brand_icon_data_uri() -> str:
+    """Return a data:image/svg+xml URI for the IconMCP brand mark."""
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" '
         'fill="none" stroke="#2f4bd7" stroke-width="1" '
         f'stroke-linecap="round" stroke-linejoin="round">{_ICON_PATHS["ai-knowledge"]}</svg>'
     )
-    return f'<link rel="icon" href="data:image/svg+xml,{quote(svg, safe="")}">'
+    return f"data:image/svg+xml,{quote(svg, safe='')}"
+
+
+def favicon_link() -> str:
+    """Return an inline SVG favicon using the same IconMCP brand mark."""
+    return f'<link rel="icon" href="{brand_icon_data_uri()}">'
