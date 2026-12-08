@@ -11,17 +11,19 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import time
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from workers import WorkerEntrypoint, asgi
 
 from wiki.admin_page import build_admin_html
@@ -44,6 +46,7 @@ from wiki.auth import (
 from wiki.blobs import BlobStore, MemoryBlobStore, R2BlobStore
 from wiki.build_info import BUILD_INFO
 from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION, validate_page
+from wiki.dash_page import build_dash_html
 from wiki.email_ingest import (
     MAX_RAW_EMAIL_BYTES,
     EmailIngestionRejectedError,
@@ -61,6 +64,13 @@ from wiki.jmap_mail import (
 from wiki.landing_page import build_landing_html, server_lang_from_accept_language
 from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
+from wiki.oauth_pages import build_oauth_authorize_html, build_oauth_error_html
+from wiki.oauth_service import (
+    authorize_with_credentials,
+    exchange_authorization_code,
+    register_dynamic_oauth_client,
+    validate_authorize_request,
+)
 from wiki.password_breach import PasswordBreachChecker, WorkersFetchTextGetter
 from wiki.review import (
     ContentReviewer,
@@ -531,6 +541,220 @@ def build_asgi_app(
             build_admin_html(lang),  # type: ignore[arg-type]
             headers=_LANDING_HTML_HEADERS,
         )
+
+    def _resolve_ui_lang(request: Request) -> str:
+        raw_lang = request.query_params.get("lang", "").strip().lower()
+        if raw_lang in {"en", "zh"}:
+            return raw_lang
+        return server_lang_from_accept_language(request.headers.get("accept-language", ""))
+
+    async def _resolve_oauth_origin(request: Request) -> str:
+        if runtime_config_holder is not None:
+            cfg_base = (await runtime_config_holder.get()).public_base_url.strip().rstrip("/")
+            if cfg_base:
+                return cfg_base
+        if public_base_url.strip():
+            return public_base_url.strip().rstrip("/")
+        return str(request.base_url).rstrip("/")
+
+    @mcp_server.custom_route("/dash", methods=["GET"])
+    async def dash_page_handler(request: Request) -> Response:
+        """Serve the lightweight zero-build /dash user self-service dashboard."""
+        lang = _resolve_ui_lang(request)
+        return HTMLResponse(
+            build_dash_html(lang),  # type: ignore[arg-type]
+            headers=_LANDING_HTML_HEADERS,
+        )
+
+    @mcp_server.custom_route("/.well-known/oauth-protected-resource", methods=["GET"])
+    async def oauth_protected_resource_handler(request: Request) -> Response:
+        """Serve RFC 9728 OAuth 2.0 Protected Resource Metadata for /mcp."""
+        origin = await _resolve_oauth_origin(request)
+        return JSONResponse(
+            {
+                "resource": f"{origin}/mcp",
+                "authorization_servers": [origin],
+                "bearer_methods_supported": ["header"],
+                "scopes_supported": ["mcp"],
+            }
+        )
+
+    @mcp_server.custom_route("/.well-known/oauth-authorization-server", methods=["GET"])
+    async def oauth_authorization_server_handler(request: Request) -> Response:
+        """Serve RFC 8414 OAuth 2.0 Authorization Server Metadata."""
+        origin = await _resolve_oauth_origin(request)
+        return JSONResponse(
+            {
+                "issuer": origin,
+                "authorization_endpoint": f"{origin}/oauth/authorize",
+                "token_endpoint": f"{origin}/oauth/token",
+                "registration_endpoint": f"{origin}/oauth/register",
+                "response_types_supported": ["code"],
+                "grant_types_supported": ["authorization_code"],
+                "token_endpoint_auth_methods_supported": [
+                    "client_secret_post",
+                    "client_secret_basic",
+                    "none",
+                ],
+                "code_challenge_methods_supported": ["S256"],
+                "scopes_supported": ["mcp"],
+            }
+        )
+
+    @mcp_server.custom_route("/oauth/authorize", methods=["GET", "POST"])
+    async def oauth_authorize_handler(request: Request) -> Response:
+        """Serve and process the OAuth 2.0 login and authorization consent page."""
+        lang = _resolve_ui_lang(request)
+        if user_store is None:
+            return HTMLResponse(
+                build_oauth_error_html(lang, "User store is not configured."),  # type: ignore[arg-type]
+                status_code=503,
+            )
+        if request.method == "GET":
+            params = request.query_params
+            client_id = params.get("client_id", "")
+            redirect_uri = params.get("redirect_uri", "")
+            response_type = params.get("response_type", "")
+            state = params.get("state", "")
+            scope = params.get("scope", "mcp")
+            code_challenge = params.get("code_challenge", "")
+            code_challenge_method = params.get("code_challenge_method", "")
+            client, err = await validate_authorize_request(
+                user_store, client_id, redirect_uri, response_type, code_challenge, code_challenge_method
+            )
+            if client is None:
+                return HTMLResponse(
+                    build_oauth_error_html(lang, err or "Invalid OAuth request."),  # type: ignore[arg-type]
+                    status_code=400,
+                    headers=_LANDING_HTML_HEADERS,
+                )
+            return HTMLResponse(
+                build_oauth_authorize_html(
+                    lang=lang,  # type: ignore[arg-type]
+                    client_id=client.client_id,
+                    client_name=client.client_name,
+                    redirect_uri=redirect_uri,
+                    response_type=response_type,
+                    state=state,
+                    scope=scope,
+                    code_challenge=code_challenge,
+                    code_challenge_method=code_challenge_method,
+                ),
+                headers=_LANDING_HTML_HEADERS,
+            )
+
+        form = await request.form()
+        client_id = str(form.get("client_id") or "")
+        redirect_uri = str(form.get("redirect_uri") or "")
+        response_type = str(form.get("response_type") or "")
+        state = str(form.get("state") or "")
+        scope = str(form.get("scope") or "mcp")
+        code_challenge = str(form.get("code_challenge") or "")
+        code_challenge_method = str(form.get("code_challenge_method") or "")
+        email = str(form.get("email") or "")
+        password = str(form.get("password") or "")
+        client, err = await validate_authorize_request(
+            user_store, client_id, redirect_uri, response_type, code_challenge, code_challenge_method
+        )
+        if client is None:
+            return HTMLResponse(
+                build_oauth_error_html(lang, err or "Invalid OAuth request."),  # type: ignore[arg-type]
+                status_code=400,
+                headers=_LANDING_HTML_HEADERS,
+            )
+        code, auth_err = await authorize_with_credentials(
+            user_store=user_store,
+            client=client,
+            email=email,
+            password=password,
+            redirect_uri=redirect_uri,
+            scope=scope,
+            code_challenge=code_challenge,
+            code_challenge_method=code_challenge_method,
+        )
+        if code is None:
+            return HTMLResponse(
+                build_oauth_authorize_html(
+                    lang=lang,  # type: ignore[arg-type]
+                    client_id=client.client_id,
+                    client_name=client.client_name,
+                    redirect_uri=redirect_uri,
+                    response_type=response_type,
+                    state=state,
+                    scope=scope,
+                    code_challenge=code_challenge,
+                    code_challenge_method=code_challenge_method,
+                    error_message=auth_err or "Invalid credentials.",
+                ),
+                status_code=401,
+                headers=_LANDING_HTML_HEADERS,
+            )
+        parsed = urlparse(redirect_uri)
+        query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        query_pairs.append(("code", code))
+        if state:
+            query_pairs.append(("state", state))
+        target = urlunparse(parsed._replace(query=urlencode(query_pairs)))
+        return RedirectResponse(url=target, status_code=302)
+
+    @mcp_server.custom_route("/oauth/token", methods=["POST"])
+    async def oauth_token_handler(request: Request) -> Response:
+        """Exchange an OAuth 2.0 authorization code for a personal MCP Bearer token."""
+        if user_store is None:
+            return JSONResponse({"error": "server_error"}, status_code=503)
+        ctype = (request.headers.get("content-type") or "").lower()
+        if "application/json" in ctype:
+            raw_data = await request.json()
+            params = dict(raw_data) if isinstance(raw_data, dict) else {}
+        else:
+            form = await request.form()
+            params = {str(k): str(v) for k, v in form.items()}
+        client_id = str(params.get("client_id") or "")
+        client_secret = str(params.get("client_secret") or "")
+        auth_header = request.headers.get("authorization") or ""
+        if auth_header.lower().startswith("basic "):
+            try:
+                decoded = base64.b64decode(auth_header[6:].strip()).decode("utf-8")
+                if ":" in decoded:
+                    basic_id, basic_secret = decoded.split(":", 1)
+                    client_id = client_id or basic_id
+                    client_secret = client_secret or basic_secret
+            except (ValueError, UnicodeDecodeError):
+                pass
+        payload, status = await exchange_authorization_code(
+            user_store=user_store,
+            grant_type=str(params.get("grant_type") or ""),
+            code=str(params.get("code") or ""),
+            redirect_uri=str(params.get("redirect_uri") or ""),
+            client_id=client_id,
+            client_secret=client_secret,
+            code_verifier=str(params.get("code_verifier") or ""),
+        )
+        return JSONResponse(
+            payload,
+            status_code=status,
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+
+    @mcp_server.custom_route("/oauth/register", methods=["POST"])
+    async def oauth_register_handler(request: Request) -> Response:
+        """Register a dynamic public PKCE OAuth 2.0 client (RFC 7591)."""
+        if user_store is None:
+            return JSONResponse({"error": "server_error"}, status_code=503)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_client_metadata"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "invalid_client_metadata"}, status_code=400)
+        raw_uris = body.get("redirect_uris")
+        uris = [str(u) for u in raw_uris] if isinstance(raw_uris, list) else []
+        payload, status = await register_dynamic_oauth_client(
+            user_store=user_store,
+            client_name=str(body.get("client_name") or "MCP Client"),
+            redirect_uris=uris,
+        )
+        return JSONResponse(payload, status_code=status)
 
     @mcp_server.custom_route("/download/skill.zip", methods=["GET"])
     async def skill_zip_handler(request: Request) -> Response:

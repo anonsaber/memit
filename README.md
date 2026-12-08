@@ -53,7 +53,7 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 
 ## Writing & Managing Your Own Instance
 
-1. **Account, Email Verification & Personal MCP Token**: Register (`POST /api/v1/auth/register` when self-registration is enabled; first user becomes admin when `BOOTSTRAP_ADMIN_EMAILS` is unset), open the verification link sent to your inbox (`GET /api/v1/auth/verify-email?token=...` when outbound JMAP is configured), log in (`POST /api/v1/auth/login`), and mint a personal MCP token (`POST /api/v1/users/me/tokens`). Unverified accounts can log in and read, while MCP writes, password changes, and password resets require a verified email. OIDC users with verified emails bind automatically.
+1. **Account, `/dash` User Portal & Personal MCP Token**: Open `/dash` in your browser (or use the REST API: `POST /api/v1/auth/register` when self-registration is enabled, `GET /api/v1/auth/verify-email?token=...`, `POST /api/v1/auth/login`, `POST /api/v1/users/me/tokens`) to create personal MCP tokens (`memit_mcp_*`) or OAuth 2.0 clients (`Client ID` + `Client Secret` for Cloud MCP such as Gemini). Unverified accounts can log in and read, while MCP writes, password changes, and password resets require a verified email. OIDC users with verified emails bind automatically.
 2. **Write via MCP**: Add `Authorization: Bearer <your-mcp-token>` to your MCP client, then let your AI **search before writing** (`search_wiki` / `find_similar_pages`) and submit verified notes (`submit_wiki_page`).
 
 ## Documentation

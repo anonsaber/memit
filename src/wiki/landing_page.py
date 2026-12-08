@@ -76,6 +76,7 @@ header.top{
 }
 .wordmark{display:inline-flex;align-items:center;gap:10px;font-size:1.25rem;font-weight:650;letter-spacing:-.01em}
 .wordmark .dot{color:var(--accent)}
+.top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .hero{padding-top:3rem}
 .hero h1{
   margin:0;max-width:42.5rem;font-size:2.125rem;line-height:1.22;
@@ -161,7 +162,10 @@ footer.foot a:hover{color:var(--accent)}
 <div class="wrap">
   <header class="top">
     <div class="wordmark">__BRAND_MARK__memit<span class="dot">.</span></div>
-    <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
+    <div class="top-actions">
+      <a class="icon-btn" id="dashLink" href="/dash" aria-label="Sign in" title="Sign in">__LOGIN_ICON__</a>
+      <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
+    </div>
   </header>
 
   <main>
@@ -459,6 +463,11 @@ def _apply_server_lang(rendered: str, lang: str) -> str:
 
     out = _I18N_TEXT_RE.sub(_replace_i18n, out)
     out = out.replace(
+        'aria-label="Sign in" title="Sign in"',
+        'aria-label="登录" title="登录"',
+        1,
+    )
+    out = out.replace(
         'aria-label="Switch language" title="Switch language"',
         f'aria-label="{html.escape(_LANDING_ZH["toggle_label"])}" '
         f'title="{html.escape(_LANDING_ZH["toggle_label"])}"',
@@ -479,6 +488,7 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     rendered = _LANDING_TEMPLATE.replace("__PAGE_STYLE__", PAGE_STYLE)
     rendered = rendered.replace("__FAVICON__", favicon_link())
     rendered = rendered.replace("__BRAND_MARK__", brand_mark())
+    rendered = rendered.replace("__LOGIN_ICON__", svg_icon("login"))
     rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
     rendered = rendered.replace("__LANDING_ART__", LANDING_ART_DATA_URI)
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)

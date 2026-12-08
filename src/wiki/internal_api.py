@@ -37,6 +37,11 @@ from wiki.email_ingest import (
 )
 from wiki.jmap_mail import JmapMailError, JmapMailSender, JmapTransport, build_jmap_mail_sender
 from wiki.maintenance import backfill_vector_index, inspect_wiki_health, run_maintenance_update
+from wiki.oauth_service import (
+    create_my_oauth_client,
+    list_my_oauth_clients,
+    revoke_my_oauth_client,
+)
 from wiki.password_breach import PasswordBreachChecker
 from wiki.review import ContentReviewer, HttpJsonPoster, test_openai_connection
 from wiki.search_graph import (
@@ -929,6 +934,40 @@ def build_internal_api_routes(
         result = await revoke_my_token(user_store, sec.principal, token_id)
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
+    async def users_me_create_oauth_client_handler(request: Request) -> JSONResponse:
+        """Create an OAuth 2.0 client owned by the authenticated user."""
+        if user_store is None:
+            return _no_user_store_resp()
+        body = await _read_json_dict(request)
+        if isinstance(body, JSONResponse):
+            return body
+        sec = get_current_security_state()
+        result = await create_my_oauth_client(
+            user_store=user_store,
+            principal=sec.principal,
+            client_name=str(body.get("client_name") or "Cloud MCP"),
+            redirect_uris_text=str(body.get("redirect_uris_text") or ""),
+        )
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def users_me_list_oauth_clients_handler(request: Request) -> JSONResponse:
+        """List OAuth 2.0 clients owned by the authenticated user."""
+        if user_store is None:
+            return _no_user_store_resp()
+        include_revoked = request.query_params.get("include_revoked", "false").lower() == "true"
+        sec = get_current_security_state()
+        result = await list_my_oauth_clients(user_store, sec.principal, include_revoked)
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+    async def users_me_revoke_oauth_client_handler(request: Request) -> JSONResponse:
+        """Revoke an OAuth 2.0 client owned by the authenticated user."""
+        if user_store is None:
+            return _no_user_store_resp()
+        client_id = request.path_params["client_id"]
+        sec = get_current_security_state()
+        result = await revoke_my_oauth_client(user_store, sec.principal, client_id)
+        return JSONResponse(result.to_dict(), status_code=result.http_status)
+
     async def admin_list_users_handler(request: Request) -> JSONResponse:
         """List all platform users (admin only)."""
         if user_store is None:
@@ -1180,6 +1219,21 @@ def build_internal_api_routes(
         Route("/api/v1/users/me/tokens", users_me_create_token_handler, methods=["POST"]),
         Route("/api/v1/users/me/tokens", users_me_list_tokens_handler, methods=["GET"]),
         Route("/api/v1/users/me/tokens/{token_id}", users_me_revoke_token_handler, methods=["DELETE"]),
+        Route(
+            "/api/v1/users/me/oauth-clients",
+            users_me_create_oauth_client_handler,
+            methods=["POST"],
+        ),
+        Route(
+            "/api/v1/users/me/oauth-clients",
+            users_me_list_oauth_clients_handler,
+            methods=["GET"],
+        ),
+        Route(
+            "/api/v1/users/me/oauth-clients/{client_id}",
+            users_me_revoke_oauth_client_handler,
+            methods=["DELETE"],
+        ),
         Route("/api/v1/admin/users", admin_list_users_handler, methods=["GET"]),
         Route("/api/v1/admin/users", admin_create_user_handler, methods=["POST"]),
         Route("/api/v1/admin/users/{user_id}", admin_update_user_handler, methods=["PATCH"]),

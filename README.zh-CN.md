@@ -51,7 +51,7 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 
 ## 写入与管理自己的实例
 
-1. **账号、邮箱验证与个人 MCP Token**：注册（开启自助注册时调用 `POST /api/v1/auth/register`；未配置 `BOOTSTRAP_ADMIN_EMAILS` 时首位用户自动成为管理员）、点击收件箱中的验证链接完成邮箱验证（`GET /api/v1/auth/verify-email?token=...`，启用 JMAP 发信时）、登录（`POST /api/v1/auth/login`）并生成个人 MCP Token（`POST /api/v1/users/me/tokens`）。未验证邮箱前仅允许登录与读取，MCP 写入、修改密码与重置密码均需先完成邮箱验证；启用 OIDC 时已验证邮箱会自动绑定。
+1. **账号、`/dash` 用户中心与个人 MCP Token**：在浏览器打开 `/dash`（或调用接口 `POST /api/v1/auth/register`、`GET /api/v1/auth/verify-email?token=...`、`POST /api/v1/auth/login`、`POST /api/v1/users/me/tokens`），即可生成个人 MCP Token（`memit_mcp_*`）或创建 Cloud MCP（如 Gemini）所需的 OAuth 客户端（`Client ID` + `Client Secret`）。未验证邮箱前仅允许登录与读取，MCP 写入、修改密码与重置密码均需先完成邮箱验证；启用 OIDC 时已验证邮箱会自动绑定。
 2. **通过 MCP 写入**：在 MCP 客户端配置 `Authorization: Bearer <你的 MCP Token>`，遵循“先查后写”（`search_wiki` / `find_similar_pages` -> `submit_wiki_page`）即可沉淀已验证知识。
 
 ## 相关文档

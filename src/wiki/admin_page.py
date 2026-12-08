@@ -177,24 +177,16 @@ def _icon(name: str) -> str:
     return f'<span class="sec-icon" aria-hidden="true">{svg_icon(name)}</span>'
 
 
-_ADMIN_CSS = """
-.wrap{max-width:1060px;margin:0 auto;padding:32px 24px 64px}
+ADMIN_CSS = """
+.wrap{max-width:780px;margin:0 auto;padding:32px 24px 64px}
 header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}
 .brand{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
 .brand>div{min-width:0}
 h1{margin:0;font-size:1.375rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .welcome{margin:-12px 0 24px;color:var(--muted);font-size:.9375rem;line-height:1.45;word-break:break-word}
 .top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}
-.layout{display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;align-items:start}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
 .layout.solo{grid-template-columns:minmax(0,540px);justify-content:center}
-nav.side{position:sticky;top:24px;display:flex;flex-direction:column;gap:2px}
-nav.side a{
-  padding:9px 12px;border-radius:10px;color:var(--muted);
-  font-size:.9375rem;line-height:1.4;font-weight:550;white-space:nowrap;
-  transition:background-color 150ms ease-out,color 150ms ease-out;
-}
-nav.side a:hover{background:var(--surface-2);color:var(--text);text-decoration:none}
-nav.side a.active{background:var(--accent-soft);color:var(--accent)}
 .content{min-width:0;display:flex;flex-direction:column;gap:20px}
 section.card{padding:28px;scroll-margin-block-start:88px}
 .sec-head{display:flex;gap:14px;align-items:center;margin-bottom:24px}
@@ -277,8 +269,6 @@ pre{
   .brand{gap:10px}
   .top-actions{flex-wrap:nowrap}
   .layout{grid-template-columns:minmax(0,1fr);gap:16px}
-  /* No section nav on mobile: cards simply stack and the page scrolls. */
-  nav.side{display:none}
   section.card{padding:20px;scroll-margin-block-start:20px}
   .sec-head{margin-bottom:20px}
   section.card.has-desc .sec-head{margin-bottom:10px}
@@ -326,7 +316,6 @@ function renderSections() {
   document.getElementById("section-setup").classList.toggle("hidden", !showSetup);
   document.getElementById("section-login").classList.toggle("hidden", !showLogin);
   document.getElementById("settings").classList.toggle("hidden", !state.isAdmin);
-  document.getElementById("sideNav").classList.toggle("hidden", !state.isAdmin);
   document.getElementById("layout").classList.toggle("solo", !state.isAdmin);
   document.getElementById("btnSignOut").classList.toggle("hidden", !getToken());
   const welcome = document.getElementById("welcomeLine");
@@ -441,20 +430,6 @@ document.addEventListener("keydown", e => {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 });
-const navLinks = Array.from(document.querySelectorAll("nav.side a"));
-function setActiveNav(id) {
-  navLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + id));
-}
-navLinks.forEach(a => a.addEventListener("click", () => setActiveNav(a.getAttribute("href").slice(1))));
-if ("IntersectionObserver" in window) {
-  const spy = new IntersectionObserver(entries => {
-    entries.forEach(e => { if (e.isIntersecting) setActiveNav(e.target.id); });
-  }, { rootMargin: "-30% 0px -60% 0px" });
-  navLinks.forEach(a => {
-    const target = document.querySelector(a.getAttribute("href"));
-    if (target) spy.observe(target);
-  });
-}
 document.getElementById("btnSignOut").addEventListener("click", () => { setToken(""); state.isAdmin = false; state.settings = null; state.identity = ""; refresh(); });
 document.getElementById("formLogin").addEventListener("submit", async e => {
   e.preventDefault();
@@ -546,6 +521,69 @@ refresh();
 """
 
 
+def render_input(
+    fid: str,
+    kind: str = "text",
+    ph: str = "",
+    value: str = "",
+    mono: bool = False,
+    extra: str = "",
+) -> str:
+    """Render a form input matching the shared /admin & /dash style."""
+    esc = html.escape
+    cls = ' class="mono"' if mono else ""
+    ph_attr = f' placeholder="{esc(ph)}"' if ph else ""
+    val_attr = f' value="{esc(value)}"' if value else ""
+    return f'<input id="{fid}" type="{kind}"{cls}{ph_attr}{val_attr}{extra}>'
+
+
+def render_field(
+    fid: str,
+    label: str,
+    control: str,
+    optional_label: str = "",
+    status: str = "",
+    hint: str = "",
+) -> str:
+    """Render a labeled field block matching the shared /admin & /dash style."""
+    esc = html.escape
+    opt = f'<span class="opt">{esc(optional_label)}</span>' if optional_label else ""
+    status_html = f'<p id="{status}" class="hint status-note" role="status"></p>' if status else ""
+    hint_html = f'<p class="hint">{esc(hint)}</p>' if hint else ""
+    return (
+        f'<div class="field"><div class="label-row">'
+        f'<label for="{fid}">{esc(label)}</label>{opt}</div>'
+        f"{status_html}{control}{hint_html}</div>"
+    )
+
+
+def render_section(
+    sid: str,
+    icon: str,
+    title: str,
+    desc: str,
+    body: str,
+    actions: str,
+    msg: str,
+    optional_label: str = "",
+    hidden: bool = False,
+) -> str:
+    """Render a card section matching the shared /admin & /dash style."""
+    esc = html.escape
+    opt = f'<span class="opt">{esc(optional_label)}</span>' if optional_label else ""
+    desc_html = f'<p class="sec-desc">{esc(desc)}</p>' if desc else ""
+    cls = "card has-desc" if desc else "card"
+    if hidden:
+        cls += " hidden"
+    return (
+        f'<section id="{sid}" class="{cls}"><div class="sec-head">{_icon(icon)}'
+        f"<h2>{esc(title)}{opt}</h2></div>"
+        f"{desc_html}{body}"
+        f'<div class="row-actions">{actions}</div>'
+        f'<div id="{msg}" class="msg" role="status"></div></section>'
+    )
+
+
 def build_admin_html(lang: Lang) -> str:
     """Render the self-contained /admin settings page."""
     t = _STRINGS[lang]
@@ -554,20 +592,10 @@ def build_admin_html(lang: Lang) -> str:
     esc = html.escape
 
     def inp(fid, kind="text", ph="", value="", mono=False, extra=""):
-        cls = ' class="mono"' if mono else ""
-        ph = f' placeholder="{esc(ph)}"' if ph else ""
-        val = f' value="{esc(value)}"' if value else ""
-        return f'<input id="{fid}" type="{kind}"{cls}{ph}{val}{extra}>'
+        return render_input(fid, kind, ph, value, mono, extra)
 
     def field(fid, label, control, optional=False, status="", hint=""):
-        opt = f'<span class="opt">{esc(t["optional"])}</span>' if optional else ""
-        status_html = f'<p id="{status}" class="hint status-note" role="status"></p>' if status else ""
-        hint_html = f'<p class="hint">{esc(hint)}</p>' if hint else ""
-        return (
-            f'<div class="field"><div class="label-row">'
-            f'<label for="{fid}">{esc(label)}</label>{opt}</div>'
-            f"{status_html}{control}{hint_html}</div>"
-        )
+        return render_field(fid, label, control, t["optional"] if optional else "", status, hint)
 
     def switch(fid, title, desc=""):
         desc_html = f'<span class="switch-desc">{esc(desc)}</span>' if desc else ""
@@ -580,17 +608,8 @@ def build_admin_html(lang: Lang) -> str:
         )
 
     def section(sid, icon, title, desc, body, actions, msg, optional=False, hidden=False):
-        opt = f'<span class="opt">{esc(t["optional"])}</span>' if optional else ""
-        desc_html = f'<p class="sec-desc">{esc(desc)}</p>' if desc else ""
-        cls = "card has-desc" if desc else "card"
-        if hidden:
-            cls += " hidden"
-        return (
-            f'<section id="{sid}" class="{cls}"><div class="sec-head">{_icon(icon)}'
-            f"<h2>{esc(title)}{opt}</h2></div>"
-            f"{desc_html}{body}"
-            f'<div class="row-actions">{actions}</div>'
-            f'<div id="{msg}" class="msg" role="status"></div></section>'
+        return render_section(
+            sid, icon, title, desc, body, actions, msg, t["optional"] if optional else "", hidden
         )
 
     def save(bid):
@@ -686,10 +705,6 @@ def build_admin_html(lang: Lang) -> str:
          f'<button id="btnGenToken" class="btn" type="button">{esc(t["gen_token"])}</button>',
          "msg-connect", False),
     ]
-    nav_html = "".join(
-        f'<a href="#{sid}"{" class=\"active\"" if i == 0 else ""}>{esc(t[title])}</a>'
-        for i, (sid, _icon_name, title, *_rest) in enumerate(sections)
-    )
     settings_html = "".join(
         section(sid, icon, t[title], t[desc] if desc else "", body, actions, msg, optional=optional)
         for sid, icon, title, desc, body, actions, msg, optional in sections
@@ -712,7 +727,7 @@ def build_admin_html(lang: Lang) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{esc(t["title"])}</title>
 {favicon_link()}
-<style>{PAGE_STYLE}{_ADMIN_CSS}</style>
+<style>{PAGE_STYLE}{ADMIN_CSS}</style>
 </head>
 <body>
 <div class="wrap">
@@ -729,7 +744,6 @@ def build_admin_html(lang: Lang) -> str:
   </header>
   <p id="welcomeLine" class="welcome hidden" role="status"></p>
   <div id="layout" class="layout solo">
-    <nav id="sideNav" class="side hidden" aria-label="{esc(t["title"])}">{nav_html}</nav>
     <main class="content">
       {setup}
       {login}

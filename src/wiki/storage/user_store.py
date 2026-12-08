@@ -51,6 +51,36 @@ class UserTokenRecord:
     created_at: str
 
 
+@dataclass(frozen=True)
+class OAuthClientRecord:
+    """Flat domain record representing an OAuth 2.0 client for Cloud MCP."""
+
+    client_id: str
+    owner_user_id: str | None
+    client_name: str
+    client_secret_prefix: str
+    client_secret_hash: str
+    redirect_uris_text: str
+    revoked_at: str | None
+    created_at: str
+
+
+@dataclass(frozen=True)
+class OAuthCodeRecord:
+    """Flat domain record representing a single-use OAuth 2.0 authorization code."""
+
+    code_hash: str
+    client_id: str
+    user_id: str
+    redirect_uri: str
+    scope: str
+    code_challenge: str
+    code_challenge_method: str
+    expires_at: str
+    used_at: str | None
+    created_at: str
+
+
 class DuplicateEmailError(RuntimeError):
     """Raised when attempting to create a user with an already-registered email."""
 
@@ -82,6 +112,34 @@ def _row_to_token(row: dict[str, Any]) -> UserTokenRecord:
         expires_at=str(row["expires_at"]) if row.get("expires_at") is not None else None,
         last_used_at=str(row["last_used_at"]) if row.get("last_used_at") is not None else None,
         revoked_at=str(row["revoked_at"]) if row.get("revoked_at") is not None else None,
+        created_at=str(row["created_at"]),
+    )
+
+
+def _row_to_oauth_client(row: dict[str, Any]) -> OAuthClientRecord:
+    return OAuthClientRecord(
+        client_id=str(row["client_id"]),
+        owner_user_id=str(row["owner_user_id"]) if row.get("owner_user_id") is not None else None,
+        client_name=str(row["client_name"]),
+        client_secret_prefix=str(row["client_secret_prefix"]),
+        client_secret_hash=str(row["client_secret_hash"]),
+        redirect_uris_text=str(row["redirect_uris_text"]),
+        revoked_at=str(row["revoked_at"]) if row.get("revoked_at") is not None else None,
+        created_at=str(row["created_at"]),
+    )
+
+
+def _row_to_oauth_code(row: dict[str, Any]) -> OAuthCodeRecord:
+    return OAuthCodeRecord(
+        code_hash=str(row["code_hash"]),
+        client_id=str(row["client_id"]),
+        user_id=str(row["user_id"]),
+        redirect_uri=str(row["redirect_uri"]),
+        scope=str(row["scope"]),
+        code_challenge=str(row["code_challenge"]),
+        code_challenge_method=str(row["code_challenge_method"]),
+        expires_at=str(row["expires_at"]),
+        used_at=str(row["used_at"]) if row.get("used_at") is not None else None,
         created_at=str(row["created_at"]),
     )
 
@@ -168,6 +226,34 @@ class UserStore(Protocol):
 
     async def purge_expired_tokens(self, now_iso: str) -> int:
         """Delete expired or long-revoked tokens from storage."""
+        ...
+
+    async def create_oauth_client(self, client: OAuthClientRecord) -> OAuthClientRecord:
+        """Persist a new OAuth 2.0 client."""
+        ...
+
+    async def get_oauth_client(self, client_id: str) -> OAuthClientRecord | None:
+        """Load an OAuth 2.0 client by client_id."""
+        ...
+
+    async def list_oauth_clients_for_user(
+        self, owner_user_id: str, include_revoked: bool
+    ) -> list[OAuthClientRecord]:
+        """List OAuth 2.0 clients owned by owner_user_id."""
+        ...
+
+    async def revoke_oauth_client(
+        self, client_id: str, owner_user_id: str | None, revoked_at: str
+    ) -> bool:
+        """Revoke an OAuth 2.0 client (restricted to owner_user_id when provided)."""
+        ...
+
+    async def create_oauth_code(self, code: OAuthCodeRecord) -> OAuthCodeRecord:
+        """Persist a short-lived single-use OAuth 2.0 authorization code."""
+        ...
+
+    async def consume_oauth_code(self, code_hash: str, now_iso: str) -> OAuthCodeRecord | None:
+        """Atomically mark an active authorization code used and return it, or None."""
         ...
 
 
@@ -433,6 +519,118 @@ class SqliteUserStore:
             )
         return int(cursor.rowcount)
 
+    async def create_oauth_client(self, client: OAuthClientRecord) -> OAuthClientRecord:
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO oauth_clients (
+                    client_id, owner_user_id, client_name,
+                    client_secret_prefix, client_secret_hash, redirect_uris_text,
+                    revoked_at, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    client.client_id,
+                    client.owner_user_id,
+                    client.client_name,
+                    client.client_secret_prefix,
+                    client.client_secret_hash,
+                    client.redirect_uris_text,
+                    client.revoked_at,
+                    client.created_at,
+                ),
+            )
+        return client
+
+    async def get_oauth_client(self, client_id: str) -> OAuthClientRecord | None:
+        row = self._conn.execute(
+            "SELECT * FROM oauth_clients WHERE client_id = ?",
+            (client_id,),
+        ).fetchone()
+        return _row_to_oauth_client(dict(row)) if row is not None else None
+
+    async def list_oauth_clients_for_user(
+        self, owner_user_id: str, include_revoked: bool
+    ) -> list[OAuthClientRecord]:
+        if include_revoked:
+            rows = self._conn.execute(
+                "SELECT * FROM oauth_clients WHERE owner_user_id = ? ORDER BY created_at DESC",
+                (owner_user_id,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM oauth_clients
+                WHERE owner_user_id = ? AND revoked_at IS NULL
+                ORDER BY created_at DESC
+                """,
+                (owner_user_id,),
+            ).fetchall()
+        return [_row_to_oauth_client(dict(row)) for row in rows]
+
+    async def revoke_oauth_client(
+        self, client_id: str, owner_user_id: str | None, revoked_at: str
+    ) -> bool:
+        with self._conn:
+            if owner_user_id is None:
+                cursor = self._conn.execute(
+                    "UPDATE oauth_clients SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL",
+                    (revoked_at, client_id),
+                )
+            else:
+                cursor = self._conn.execute(
+                    """
+                    UPDATE oauth_clients SET revoked_at = ?
+                    WHERE client_id = ? AND owner_user_id = ? AND revoked_at IS NULL
+                    """,
+                    (revoked_at, client_id, owner_user_id),
+                )
+        return cursor.rowcount == 1
+
+    async def create_oauth_code(self, code: OAuthCodeRecord) -> OAuthCodeRecord:
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO oauth_codes (
+                    code_hash, client_id, user_id, redirect_uri, scope,
+                    code_challenge, code_challenge_method, expires_at, used_at, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    code.code_hash,
+                    code.client_id,
+                    code.user_id,
+                    code.redirect_uri,
+                    code.scope,
+                    code.code_challenge,
+                    code.code_challenge_method,
+                    code.expires_at,
+                    code.used_at,
+                    code.created_at,
+                ),
+            )
+        return code
+
+    async def consume_oauth_code(self, code_hash: str, now_iso: str) -> OAuthCodeRecord | None:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE oauth_codes
+                SET used_at = ?
+                WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
+                """,
+                (now_iso, code_hash, now_iso),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = self._conn.execute(
+                "SELECT * FROM oauth_codes WHERE code_hash = ?",
+                (code_hash,),
+            ).fetchone()
+        return _row_to_oauth_code(dict(row)) if row is not None else None
+
 
 class D1UserStore:
     """Cloudflare D1 UserStore for unified users and personal MCP tokens."""
@@ -692,3 +890,114 @@ class D1UserStore:
             """
         ).bind(now_iso, now_iso).run()
         return _extract_changes(res)
+
+    async def create_oauth_client(self, client: OAuthClientRecord) -> OAuthClientRecord:
+        await self._db.prepare(
+            """
+            INSERT INTO oauth_clients (
+                client_id, owner_user_id, client_name,
+                client_secret_prefix, client_secret_hash, redirect_uris_text,
+                revoked_at, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """
+        ).bind(
+            client.client_id,
+            client.owner_user_id,
+            client.client_name,
+            client.client_secret_prefix,
+            client.client_secret_hash,
+            client.redirect_uris_text,
+            client.revoked_at,
+            client.created_at,
+        ).run()
+        return client
+
+    async def get_oauth_client(self, client_id: str) -> OAuthClientRecord | None:
+        row = _to_py(
+            await self._db.prepare("SELECT * FROM oauth_clients WHERE client_id = ?")
+            .bind(client_id)
+            .first()
+        )
+        return _row_to_oauth_client(row) if isinstance(row, dict) else None
+
+    async def list_oauth_clients_for_user(
+        self, owner_user_id: str, include_revoked: bool
+    ) -> list[OAuthClientRecord]:
+        if include_revoked:
+            rows = _extract_rows(
+                await self._db.prepare(
+                    "SELECT * FROM oauth_clients WHERE owner_user_id = ? ORDER BY created_at DESC"
+                )
+                .bind(owner_user_id)
+                .all()
+            )
+        else:
+            rows = _extract_rows(
+                await self._db.prepare(
+                    """
+                    SELECT * FROM oauth_clients
+                    WHERE owner_user_id = ? AND revoked_at IS NULL
+                    ORDER BY created_at DESC
+                    """
+                )
+                .bind(owner_user_id)
+                .all()
+            )
+        return [_row_to_oauth_client(row) for row in rows]
+
+    async def revoke_oauth_client(
+        self, client_id: str, owner_user_id: str | None, revoked_at: str
+    ) -> bool:
+        if owner_user_id is None:
+            res = await self._db.prepare(
+                "UPDATE oauth_clients SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL"
+            ).bind(revoked_at, client_id).run()
+        else:
+            res = await self._db.prepare(
+                """
+                UPDATE oauth_clients SET revoked_at = ?
+                WHERE client_id = ? AND owner_user_id = ? AND revoked_at IS NULL
+                """
+            ).bind(revoked_at, client_id, owner_user_id).run()
+        return _extract_changes(res) == 1
+
+    async def create_oauth_code(self, code: OAuthCodeRecord) -> OAuthCodeRecord:
+        await self._db.prepare(
+            """
+            INSERT INTO oauth_codes (
+                code_hash, client_id, user_id, redirect_uri, scope,
+                code_challenge, code_challenge_method, expires_at, used_at, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+        ).bind(
+            code.code_hash,
+            code.client_id,
+            code.user_id,
+            code.redirect_uri,
+            code.scope,
+            code.code_challenge,
+            code.code_challenge_method,
+            code.expires_at,
+            code.used_at,
+            code.created_at,
+        ).run()
+        return code
+
+    async def consume_oauth_code(self, code_hash: str, now_iso: str) -> OAuthCodeRecord | None:
+        res = await self._db.prepare(
+            """
+            UPDATE oauth_codes
+            SET used_at = ?
+            WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
+            """
+        ).bind(now_iso, code_hash, now_iso).run()
+        if _extract_changes(res) != 1:
+            return None
+        row = _to_py(
+            await self._db.prepare("SELECT * FROM oauth_codes WHERE code_hash = ?")
+            .bind(code_hash)
+            .first()
+        )
+        return _row_to_oauth_code(row) if isinstance(row, dict) else None
