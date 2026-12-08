@@ -42,7 +42,7 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 2. 点击下方 **Deploy to Cloudflare** 按钮，并按如下说明填写/留空向导参数：
    - **Vectorize 索引（`memit-vectors`）**：手动填入 **`dimensions = 1024`**、**`metric = cosine`**（对应 `@cf/baai/bge-m3` 向量模型，留空或填错会导致语义搜索失效）。
    - **Build command（构建命令）**：**明确留空**（保持默认的 Deploy command `npx wrangler deploy` 即可，会自动处理 `python_workers` 依赖打包）。
-   - **`BOOTSTRAP_ADMIN_EMAILS`**：个人使用**直接留空**（首位 `/admin` 注册者自动成为管理员）；团队部署可填写逗号分隔的邮箱来限制谁能初始化 `/admin`。
+   - **`BOOTSTRAP_ADMIN_EMAILS`**：填写你的管理员邮箱（多个邮箱用英文逗号分隔）——Cloudflare 一键部署向导中该项为必填，只有列表中的邮箱才能初始化 `/admin`。
    - 部署阶段无需填写任何 LLM Key 或其他环境变量。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)

@@ -7,6 +7,9 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["python_workers"],
   "workers_dev": true,
+  "build": {
+    "command": "uv run --no-sync pywrangler sync"
+  },
   "triggers": {
     "crons": ["0 3 * * *"]
   },

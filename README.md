@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+[![anonsaber/memit MCP server](https://glama.ai/mcp/servers/@anonsaber/memit/badges/score.svg)](https://glama.ai/mcp/servers/@anonsaber/memit)
+
 **A structured, evidence-backed knowledge base built for AI agents first — and for the humans who rely on their memory.**
 
 AI assistants solve problems well, but forget what worked last month. **Memit** turns scattered chats, emails, PDFs, and troubleshooting logs into verified, searchable, long-lived knowledge pages with clear sources and shelf-life dates.
@@ -42,7 +44,7 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 2. Click **Deploy to Cloudflare** below and configure the wizard fields as follows:
    - **Vectorize index (`memit-vectors`)**: enter **`dimensions = 1024`** and **`metric = cosine`** (required for `@cf/baai/bge-m3`).
    - **Build command**: **leave blank** (keep Deploy command as `npx wrangler deploy`, which handles `python_workers` automatically).
-   - **`BOOTSTRAP_ADMIN_EMAILS`**: **leave blank** for solo use so the first `/admin` user becomes admin, or enter comma-separated emails to lock initial setup to those addresses.
+   - **`BOOTSTRAP_ADMIN_EMAILS`**: enter your admin email (or comma-separated emails) — Cloudflare's Deploy wizard requires a value here, and only those addresses can initialize `/admin`.
    - No LLM keys or other environment variables are needed during deployment.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
