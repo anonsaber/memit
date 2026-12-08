@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![anonsaber/memit MCP server](https://glama.ai/mcp/servers/@anonsaber/memit/badges/score.svg)](https://glama.ai/mcp/servers/@anonsaber/memit)
+[![anonsaber/memit MCP server](https://glama.ai/mcp/servers/@anonsaber/memit/badges/score.svg)](https://glama.ai/mcp/servers/@anonsaber/memit) [![mcptry](https://mcptry.com/badge/io.github.anonsaber/memit)](https://mcptry.com/servers/io.github.anonsaber/memit)
 
 **A structured, evidence-backed knowledge base built for AI agents first — and for the humans who rely on their memory.**
 
