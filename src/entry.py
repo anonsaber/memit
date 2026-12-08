@@ -208,8 +208,26 @@ class HttpsRedirectMiddleware:
         await self._app(scope, receive, send)
 
 
+def _origin_from_scope(scope: dict[str, Any]) -> str:
+    scheme = str(scope.get("scheme") or "https")
+    host = ""
+    for k, v in scope.get("headers") or ():
+        kl = k.lower()
+        if kl == b"x-forwarded-proto":
+            proto = v.decode("latin-1").split(",")[0].strip()
+            if proto in {"http", "https"}:
+                scheme = proto
+        elif kl == b"host" and not host:
+            host = v.decode("latin-1").strip()
+    if not host:
+        server = scope.get("server")
+        if isinstance(server, (tuple, list)) and len(server) >= 2:
+            host = f"{server[0]}:{server[1]}"
+    return f"{scheme}://{host}" if host else ""
+
+
 class ApiVersionHeaderMiddleware:
-    """Inject explicit X-Memit-API-Version and X-Memit-Schema-Version headers on HTTP responses."""
+    """Inject explicit X-Memit-API-Version, X-Memit-Schema-Version, and 401 RFC 9728 headers."""
 
     def __init__(self, app: Any) -> None:
         self._app = app
@@ -224,6 +242,21 @@ class ApiVersionHeaderMiddleware:
                 headers = list(message.get("headers") or [])
                 headers.append((b"x-memit-api-version", API_VERSION.encode("ascii")))
                 headers.append((b"x-memit-schema-version", str(SCHEMA_VERSION).encode("ascii")))
+                if message.get("status") == 401 and not any(
+                    k.lower() == b"www-authenticate" for k, _ in headers
+                ):
+                    origin = _origin_from_scope(scope)
+                    meta_url = (
+                        f"{origin}/.well-known/oauth-protected-resource"
+                        if origin
+                        else "/.well-known/oauth-protected-resource"
+                    )
+                    headers.append(
+                        (
+                            b"www-authenticate",
+                            f'Bearer resource_metadata="{meta_url}"'.encode("ascii"),
+                        )
+                    )
                 message = {**message, "headers": headers}
             await send(message)
 
