@@ -93,7 +93,18 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "token_name": "Token Name",
         "gen_token": "Generate Personal MCP Token",
         "copy_cfg": "Copy MCP Client Config",
+        "copy": "Copy",
         "copied": "Copied!",
+        "revoke": "Revoke",
+        "oauth_title": "Cloud MCP OAuth Clients",
+        "oauth_desc": "Create Client ID & Client Secret for Cloud MCP clients such as Gemini.",
+        "client_name": "Client Name",
+        "redirect_uris": "Redirect URI(s)",
+        "redirect_hint": "Paste the Redirect URI from Gemini / Cloud MCP (one per line or comma-separated).",
+        "create_oauth": "Create OAuth Client",
+        "client_id": "Client ID",
+        "client_secret": "Client Secret (shown once)",
+        "no_oauth": "No active OAuth clients.",
         "back_home": "Back to Home",
     },
     "zh": {
@@ -167,7 +178,18 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "token_name": "Token 名称",
         "gen_token": "生成个人 MCP Token",
         "copy_cfg": "复制 MCP 客户端配置",
+        "copy": "复制",
         "copied": "已复制！",
+        "revoke": "吊销",
+        "oauth_title": "Cloud MCP OAuth 客户端",
+        "oauth_desc": "为 Gemini 等支持 OAuth 的 Cloud MCP 客户端生成独立的 Client ID 与 Client Secret。",
+        "client_name": "客户端名称",
+        "redirect_uris": "重定向网址（Redirect URI）",
+        "redirect_hint": "粘贴 Gemini 等客户端复制出来的重定向网址（支持换行或逗号分隔多个）。",
+        "create_oauth": "创建 OAuth 客户端",
+        "client_id": "客户端 ID（Client ID）",
+        "client_secret": "客户端密钥（Client Secret，仅展示一次）",
+        "no_oauth": "暂无有效 OAuth 客户端。",
         "back_home": "返回首页",
     },
 }
@@ -256,6 +278,22 @@ pre{
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
 .modal-actions .btn,.modal-actions .btn-sec{min-height:44px}
 .btn:disabled,.btn-sec:disabled{opacity:.55;cursor:not-allowed}
+textarea.mono{
+  width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line-strong);
+  background:var(--surface);color:var(--text);font-size:.875rem;line-height:1.5;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;
+}
+.item-list{margin-top:16px}
+.item-row{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 0;border-top:1px solid var(--line);font-size:.875rem;
+}
+.item-row:first-child{border-top:0}
+.item-meta{min-width:0;overflow-wrap:anywhere}
+.btn-danger{
+  padding:6px 12px;border:1px solid var(--err-text);border-radius:8px;flex-shrink:0;
+  background:transparent;color:var(--err-text);cursor:pointer;font-size:.8125rem;font-weight:600;
+}
 .spin{
   display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;
   border:2px solid currentColor;border-right-color:transparent;border-radius:50%;
@@ -364,6 +402,7 @@ async function refresh() {
   if (state.isAdmin) {
     await loadSettings();
     await loadIdentity();
+    await loadOauthClients();
   } else {
     state.identity = "";
   }
@@ -517,7 +556,59 @@ document.getElementById("btnCopyCfg").addEventListener("click", async () => {
   await navigator.clipboard.writeText(document.getElementById("mcpSnippet").textContent);
   document.getElementById("btnCopyCfg").textContent = T.copied;
 });
+__OAUTH_JS__
 refresh();
+"""
+
+OAUTH_CLIENTS_JS = """
+function escHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
+}
+function copyText(id, btn) {
+  navigator.clipboard.writeText(document.getElementById(id).textContent);
+  const old = btn.textContent;
+  btn.textContent = T.copied;
+  setTimeout(() => { btn.textContent = old; }, 1500);
+}
+async function loadOauthClients() {
+  const res = await api("/api/v1/users/me/oauth-clients");
+  const box = document.getElementById("oauthList");
+  const items = (res.clients || []).filter(x => !x.revoked_at);
+  if (!items.length) { box.innerHTML = '<p class="hint">' + escHtml(T.no_oauth) + '</p>'; return; }
+  box.innerHTML = "";
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "item-row";
+    const info = document.createElement("div");
+    info.className = "item-meta";
+    info.innerHTML = "<strong>" + escHtml(item.client_name) + "</strong> · <code>" + escHtml(item.client_id) + "</code><br><span class='hint'>" + escHtml(item.redirect_uris_text) + "</span>";
+    const btn = document.createElement("button");
+    btn.className = "btn-danger";
+    btn.type = "button";
+    btn.textContent = T.revoke;
+    btn.onclick = async () => {
+      await api("/api/v1/users/me/oauth-clients/" + encodeURIComponent(item.client_id), { method: "DELETE" });
+      await loadOauthClients();
+    };
+    row.append(info, btn);
+    box.appendChild(row);
+  }
+}
+document.getElementById("formOauth").addEventListener("submit", async e => {
+  e.preventDefault();
+  try {
+    const r = await api("/api/v1/users/me/oauth-clients", { method: "POST", body: JSON.stringify({
+      client_name: val("oauthName"), redirect_uris_text: val("oauthUris")
+    }) });
+    document.getElementById("newClientId").textContent = r.client_id;
+    document.getElementById("newClientSecret").textContent = r.client_secret;
+    document.getElementById("oauthSnippet").classList.remove("hidden");
+    document.getElementById("oauthName").value = "";
+    document.getElementById("oauthUris").value = "";
+    showMsg("msg-oauth", true, r.message || "OK");
+    await loadOauthClients();
+  } catch (err) { showMsg("msg-oauth", false, err.message); }
+});
 """
 
 
@@ -584,11 +675,50 @@ def render_section(
     )
 
 
+def render_oauth_clients_section(t: dict[str, str]) -> str:
+    """Render the shared Cloud MCP OAuth Clients card for /admin and /dash."""
+    esc = html.escape
+    oauth_body = (
+        '<form id="formOauth">'
+        + render_field(
+            "oauthName",
+            t["client_name"],
+            render_input("oauthName", ph="Gemini Cloud MCP", extra=" required"),
+        )
+        + render_field(
+            "oauthUris",
+            t["redirect_uris"],
+            '<textarea id="oauthUris" class="mono" rows="2" '
+            'placeholder="https://oauth-redirect.googleusercontent.com/r/..." required></textarea>',
+            hint=t["redirect_hint"],
+        )
+        + "</form>"
+        + '<div id="oauthSnippet" class="hidden">'
+        + f'<div class="endpoint"><span class="ep-label">{esc(t["client_id"])}</span>'
+        + f'<code id="newClientId"></code><button class="btn-sec" type="button" onclick="copyText(\'newClientId\', this)">{esc(t["copy"])}</button></div>'
+        + f'<div class="endpoint"><span class="ep-label">{esc(t["client_secret"])}</span>'
+        + f'<code id="newClientSecret"></code><button class="btn-sec" type="button" onclick="copyText(\'newClientSecret\', this)">{esc(t["copy"])}</button></div>'
+        + "</div>"
+        + '<div id="oauthList" class="item-list"></div>'
+    )
+    return render_section(
+        "section-oauth",
+        "key",
+        t["oauth_title"],
+        t["oauth_desc"],
+        oauth_body,
+        f'<button class="btn" type="submit" form="formOauth">{esc(t["create_oauth"])}</button>',
+        "msg-oauth",
+    )
+
+
 def build_admin_html(lang: Lang) -> str:
     """Render the self-contained /admin settings page."""
     t = _STRINGS[lang]
     alt_lang = "zh" if lang == "en" else "en"
-    js = _ADMIN_JS.replace("__STRINGS_JSON__", json.dumps(t, ensure_ascii=False))
+    js = _ADMIN_JS.replace("__OAUTH_JS__", OAUTH_CLIENTS_JS).replace(
+        "__STRINGS_JSON__", json.dumps(t, ensure_ascii=False)
+    )
     esc = html.escape
 
     def inp(fid, kind="text", ph="", value="", mono=False, extra=""):
@@ -708,7 +838,7 @@ def build_admin_html(lang: Lang) -> str:
     settings_html = "".join(
         section(sid, icon, t[title], t[desc] if desc else "", body, actions, msg, optional=optional)
         for sid, icon, title, desc, body, actions, msg, optional in sections
-    )
+    ) + render_oauth_clients_section(t)
     setup = section(
         "section-setup", "user", t["setup_title"], t["setup_desc"], setup_body,
         f'<button class="btn" type="submit" form="formSetupAdmin">{esc(t["create_admin"])}</button>',

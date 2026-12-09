@@ -106,6 +106,13 @@ async def test_dash_and_oauth_metadata_endpoints() -> None:
         admin_en = await client.get("/admin?lang=en")
         assert admin_en.status_code == 200
         assert "sideNav" not in admin_en.text
+        assert 'id="section-oauth"' in admin_en.text
+        assert "Cloud MCP OAuth Clients" in admin_en.text
+
+        admin_zh = await client.get("/admin?lang=zh")
+        assert admin_zh.status_code == 200
+        assert 'id="section-oauth"' in admin_zh.text
+        assert "Cloud MCP OAuth 客户端" in admin_zh.text
 
         landing = await client.get("/", headers={"Accept": "text/html"})
         assert landing.status_code == 200

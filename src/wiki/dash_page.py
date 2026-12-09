@@ -13,7 +13,14 @@ import html
 import json
 from typing import Literal
 
-from wiki.admin_page import ADMIN_CSS, render_field, render_input, render_section
+from wiki.admin_page import (
+    ADMIN_CSS,
+    OAUTH_CLIENTS_JS,
+    render_field,
+    render_input,
+    render_oauth_clients_section,
+    render_section,
+)
 from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
 
 Lang = Literal["en", "zh"]
@@ -109,25 +116,6 @@ _STRINGS: dict[Lang, dict[str, str]] = {
     },
 }
 
-_DASH_EXTRA_CSS = """
-textarea.mono{
-  width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line-strong);
-  background:var(--surface);color:var(--text);font-size:.875rem;line-height:1.5;
-  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;
-}
-.item-list{margin-top:16px}
-.item-row{
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:12px 0;border-top:1px solid var(--line);font-size:.875rem;
-}
-.item-row:first-child{border-top:0}
-.item-meta{min-width:0;overflow-wrap:anywhere}
-.btn-danger{
-  padding:6px 12px;border:1px solid var(--err-text);border-radius:8px;flex-shrink:0;
-  background:transparent;color:var(--err-text);cursor:pointer;font-size:.8125rem;font-weight:600;
-}
-"""
-
 _DASH_JS = """
 const T = __STRINGS_JSON__;
 const TOKEN_KEY = "memit_dash_token";
@@ -148,15 +136,7 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(data.message || data.detail || data.error || ("HTTP " + res.status));
   return data;
 }
-function escHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
-}
-function copyText(id, btn) {
-  navigator.clipboard.writeText(document.getElementById(id).textContent);
-  const old = btn.textContent;
-  btn.textContent = T.copied;
-  setTimeout(() => { btn.textContent = old; }, 1500);
-}
+__OAUTH_JS__
 async function refreshDash() {
   const tok = getToken();
   if (!tok) {
@@ -221,30 +201,6 @@ async function loadTokens() {
     box.appendChild(row);
   }
 }
-async function loadOauthClients() {
-  const res = await api("/api/v1/users/me/oauth-clients");
-  const box = document.getElementById("oauthList");
-  const items = (res.clients || []).filter(x => !x.revoked_at);
-  if (!items.length) { box.innerHTML = '<p class="hint">' + escHtml(T.no_oauth) + '</p>'; return; }
-  box.innerHTML = "";
-  for (const item of items) {
-    const row = document.createElement("div");
-    row.className = "item-row";
-    const info = document.createElement("div");
-    info.className = "item-meta";
-    info.innerHTML = "<strong>" + escHtml(item.client_name) + "</strong> · <code>" + escHtml(item.client_id) + "</code><br><span class='hint'>" + escHtml(item.redirect_uris_text) + "</span>";
-    const btn = document.createElement("button");
-    btn.className = "btn-danger";
-    btn.type = "button";
-    btn.textContent = T.revoke;
-    btn.onclick = async () => {
-      await api("/api/v1/users/me/oauth-clients/" + encodeURIComponent(item.client_id), { method: "DELETE" });
-      await loadOauthClients();
-    };
-    row.append(info, btn);
-    box.appendChild(row);
-  }
-}
 document.getElementById("formLogin").addEventListener("submit", async e => {
   e.preventDefault();
   try {
@@ -299,21 +255,6 @@ document.getElementById("btnCopyCfg").addEventListener("click", async () => {
   document.getElementById("btnCopyCfg").textContent = T.copied;
   setTimeout(() => { document.getElementById("btnCopyCfg").textContent = T.copy_cfg; }, 1500);
 });
-document.getElementById("formOauth").addEventListener("submit", async e => {
-  e.preventDefault();
-  try {
-    const r = await api("/api/v1/users/me/oauth-clients", { method: "POST", body: JSON.stringify({
-      client_name: val("oauthName"), redirect_uris_text: val("oauthUris")
-    }) });
-    document.getElementById("newClientId").textContent = r.client_id;
-    document.getElementById("newClientSecret").textContent = r.client_secret;
-    document.getElementById("oauthSnippet").classList.remove("hidden");
-    document.getElementById("oauthName").value = "";
-    document.getElementById("oauthUris").value = "";
-    showMsg("msg-oauth", true, r.message || "OK");
-    await loadOauthClients();
-  } catch (err) { showMsg("msg-oauth", false, err.message); }
-});
 document.getElementById("btnSignOut").addEventListener("click", () => { setToken(""); refreshDash(); });
 refreshDash();
 """
@@ -323,7 +264,9 @@ def build_dash_html(lang: Lang) -> str:
     """Render the self-contained /dash user dashboard matching /admin's frontend."""
     t = _STRINGS[lang]
     alt_lang = "zh" if lang == "en" else "en"
-    js = _DASH_JS.replace("__STRINGS_JSON__", json.dumps(t, ensure_ascii=False))
+    js = _DASH_JS.replace("__OAUTH_JS__", OAUTH_CLIENTS_JS).replace(
+        "__STRINGS_JSON__", json.dumps(t, ensure_ascii=False)
+    )
     esc = html.escape
 
     login_body = (
@@ -414,38 +357,7 @@ def build_dash_html(lang: Lang) -> str:
         "msg-connect",
     )
 
-    oauth_body = (
-        '<form id="formOauth">'
-        + render_field(
-            "oauthName",
-            t["client_name"],
-            render_input("oauthName", ph="Gemini Cloud MCP", extra=" required"),
-        )
-        + render_field(
-            "oauthUris",
-            t["redirect_uris"],
-            '<textarea id="oauthUris" class="mono" rows="2" '
-            'placeholder="https://oauth-redirect.googleusercontent.com/r/..." required></textarea>',
-            hint=t["redirect_hint"],
-        )
-        + "</form>"
-        + '<div id="oauthSnippet" class="hidden">'
-        + f'<div class="endpoint"><span class="ep-label">{esc(t["client_id"])}</span>'
-        + f'<code id="newClientId"></code><button class="btn-sec" type="button" onclick="copyText(\'newClientId\', this)">{esc(t["copy"])}</button></div>'
-        + f'<div class="endpoint"><span class="ep-label">{esc(t["client_secret"])}</span>'
-        + f'<code id="newClientSecret"></code><button class="btn-sec" type="button" onclick="copyText(\'newClientSecret\', this)">{esc(t["copy"])}</button></div>'
-        + "</div>"
-        + '<div id="oauthList" class="item-list"></div>'
-    )
-    oauth_sec = render_section(
-        "section-oauth",
-        "key",
-        t["oauth_title"],
-        t["oauth_desc"],
-        oauth_body,
-        f'<button class="btn" type="submit" form="formOauth">{esc(t["create_oauth"])}</button>',
-        "msg-oauth",
-    )
+    oauth_sec = render_oauth_clients_section(t)
 
     return f"""<!doctype html>
 <html lang="{esc(lang)}">
@@ -454,7 +366,7 @@ def build_dash_html(lang: Lang) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{esc(t["title"])}</title>
 {favicon_link()}
-<style>{PAGE_STYLE}{ADMIN_CSS}{_DASH_EXTRA_CSS}</style>
+<style>{PAGE_STYLE}{ADMIN_CSS}</style>
 </head>
 <body>
 <div class="wrap">
