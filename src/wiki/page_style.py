@@ -137,6 +137,18 @@ input:focus,select:focus{
   .icon-btn:hover{color:var(--text);border-color:var(--line-strong);background:var(--surface-2);text-decoration:none}
 }
 .hidden{display:none!important}
+.site-foot{
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  margin-top:48px;padding:24px 16px calc(24px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);
+  color:var(--faint);font-size:.8125rem;line-height:1.5;
+}
+.site-foot a{
+  display:inline-flex;align-items:center;gap:6px;
+  color:var(--muted);font-weight:500;
+}
+.site-foot a:hover{color:var(--accent);text-decoration:none}
+.site-foot svg{display:block;width:16px;height:16px;color:var(--accent)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
 }
@@ -264,6 +276,15 @@ def brand_icon_data_uri() -> str:
         f'stroke-linecap="round" stroke-linejoin="round">{_ICON_PATHS["logo"]}</svg>'
     )
     return f"data:image/svg+xml,{quote(svg, safe='')}"
+
+
+def page_footer() -> str:
+    """Return the shared site footer: logo mark + Powered by memit."""
+    return (
+        '<footer class="site-foot">Powered by '
+        '<a href="https://github.com/anonsaber/memit" target="_blank" '
+        f'rel="noopener">{svg_icon("logo")}memit</a></footer>'
+    )
 
 
 def favicon_link() -> str:

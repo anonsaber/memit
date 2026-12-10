@@ -21,7 +21,7 @@ from wiki.admin_page import (
     render_oauth_clients_section,
     render_section,
 )
-from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, page_footer, svg_icon
 
 Lang = Literal["en", "zh"]
 
@@ -390,6 +390,7 @@ def build_dash_html(lang: Lang) -> str:
       </div>
     </main>
   </div>
+  {page_footer()}
 </div>
 <script>{js}</script>
 </body>

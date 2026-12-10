@@ -17,7 +17,7 @@ import html
 import json
 from typing import Literal
 
-from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, page_footer, svg_icon
 
 Lang = Literal["en", "zh"]
 
@@ -200,7 +200,7 @@ def _icon(name: str) -> str:
 
 
 ADMIN_CSS = """
-.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px;min-height:100dvh;display:flex;flex-direction:column}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 0;min-height:100dvh;display:flex;flex-direction:column}
 header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:8px}
 .brand{display:flex;align-items:center;gap:16px;min-width:0;flex:1}
 .brand>div{min-width:0}
@@ -915,6 +915,7 @@ def build_admin_html(lang: Lang) -> str:
       <div id="settings" class="hidden" style="display:contents">{settings_html}</div>
     </main>
   </div>
+  {page_footer()}
 </div>
 <div id="confirmModal" class="modal-backdrop hidden">
   <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">

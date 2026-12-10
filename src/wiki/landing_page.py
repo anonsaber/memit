@@ -101,6 +101,11 @@ footer.foot{
 }
 footer.foot a{color:var(--muted)}
 footer.foot a:hover{color:var(--accent)}
+footer.foot .foot-powered{
+  display:inline-flex;align-items:center;gap:6px;margin-right:auto;color:var(--faint);
+}
+footer.foot .foot-powered svg{display:block;width:16px;height:16px;color:var(--accent)}
+footer.foot .foot-powered a{font-weight:500}
 .modal-backdrop{
   position:fixed;inset:0;background:rgba(11,13,20,.5);z-index:50;
   display:none;align-items:flex-start;justify-content:center;padding:4rem 1rem 1rem;
@@ -334,6 +339,7 @@ footer.foot a:hover{color:var(--accent)}
   </main>
 
   <footer class="foot">
+    <span class="foot-powered">Powered by <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">__ICON_LOGO__memit</a></span>
     <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
     <a href="/v1/health" data-i18n="foot_health">Health</a>
     <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>

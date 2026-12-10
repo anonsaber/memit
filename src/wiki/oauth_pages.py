@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 from typing import Literal
 
-from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, page_footer
 
 Lang = Literal["en", "zh"]
 
@@ -40,10 +40,11 @@ _STRINGS: dict[Lang, dict[str, str]] = {
 
 _AUTHORIZE_STYLE = PAGE_STYLE + """
 body{
-  min-height:100dvh;display:flex;align-items:center;justify-content:center;
-  padding:24px 16px;
+  min-height:100dvh;display:flex;flex-direction:column;align-items:center;
+  padding:24px 16px 0;
 }
-.wrap{width:100%;max-width:460px;padding:32px}
+.wrap{width:100%;max-width:460px;padding:32px;margin:auto 0}
+.site-foot{align-self:stretch;margin-top:24px}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding-bottom:20px;border-bottom:1px solid var(--line);
@@ -127,7 +128,7 @@ def build_oauth_authorize_html(
         f'<button class="submit" type="submit">{esc(t["approve"])}</button>'
         f"</form>"
         f'<p class="back"><a href="/">{esc(t["back_home"])}</a></p>'
-        f"</main></body></html>"
+        f"</main>{page_footer()}</body></html>"
     )
 
 
@@ -145,5 +146,5 @@ def build_oauth_error_html(lang: Lang, error_message: str) -> str:
         f"<h1>{esc(t['invalid_title'])}</h1>"
         f'<div class="err">{esc(error_message)}</div>'
         f'<p class="back"><a href="/">{esc(t["back_home"])}</a></p>'
-        f"</main></body></html>"
+        f"</main>{page_footer()}</body></html>"
     )

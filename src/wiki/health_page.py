@@ -17,7 +17,7 @@ from __future__ import annotations
 import html
 from typing import Literal
 
-from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, page_footer, svg_icon
 
 Lang = Literal["en", "zh"]
 
@@ -63,7 +63,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
 }
 
 _HEALTH_CSS = PAGE_STYLE + """
-.wrap{width:100%;max-width:680px;margin:0 auto;padding:32px 20px 56px}
+.wrap{width:100%;max-width:680px;margin:0 auto;padding:32px 20px 0}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px;
 }
@@ -92,7 +92,7 @@ header.top{
   text-align:right;overflow-wrap:anywhere;min-width:0;
 }
 @media(max-width:560px){
-  .wrap{padding:20px 16px 40px}
+  .wrap{padding:20px 16px 0}
   .status-card{padding:22px 20px}
   .facts-card{padding:4px 20px}
   .facts .row{gap:16px;padding:12px 0}
@@ -169,6 +169,7 @@ def build_health_html(
   <section class="card facts-card">
     <dl class="facts">{rows_html}</dl>
   </section>
+  {page_footer()}
 </div>
 </body>
 </html>"""

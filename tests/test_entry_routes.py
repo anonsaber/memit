@@ -541,3 +541,35 @@ async def test_force_https_redirect_defaults_on_and_can_be_disabled() -> None:
     ) as client:
         ok_resp = await client.get("/v1/health")
         assert ok_resp.status_code == 200
+
+
+def test_every_page_carries_powered_by_memit_footer() -> None:
+    """All self-contained HTML pages share the Powered by memit footer."""
+    from wiki.admin_page import build_admin_html
+    from wiki.auth_pages import build_email_verified_html, build_password_reset_form_html
+    from wiki.dash_page import build_dash_html
+    from wiki.health_page import build_health_html
+    from wiki.landing_page import build_landing_html
+    from wiki.oauth_pages import build_oauth_authorize_html, build_oauth_error_html
+
+    pages = [
+        build_landing_html({"commit": "abc"}, 36, "en"),
+        build_admin_html("en"),
+        build_dash_html("en"),
+        build_health_html(
+            status="ok", service="memit", api_version="1", schema_version=1,
+            commit_short="abc", runtime="py", field_count=36,
+            probe_error_count=0, probe_expected_error_count=0,
+            contract_self_check="pass", probe_ms=1.0, lang="en",
+        ),
+        build_password_reset_form_html("token"),
+        build_email_verified_html(True, "ok"),
+        build_oauth_authorize_html(
+            "en", "cid", "Client", "https://example.com/cb", "code", "s",
+            "read", "challenge", "S256",
+        ),
+        build_oauth_error_html("en", "bad"),
+    ]
+    for page in pages:
+        assert page.count("Powered by") == 1
+        assert "https://github.com/anonsaber/memit" in page

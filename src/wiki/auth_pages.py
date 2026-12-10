@@ -12,14 +12,15 @@ from __future__ import annotations
 
 import html
 
-from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, page_footer, svg_icon
 
 _PAGE_STYLE = PAGE_STYLE + """
 body{
-  min-height:100dvh;display:flex;align-items:center;justify-content:center;
-  padding:24px 16px;
+  min-height:100dvh;display:flex;flex-direction:column;align-items:center;
+  padding:24px 16px 0;
 }
-.wrap{width:100%;max-width:440px;padding:32px}
+.wrap{width:100%;max-width:440px;padding:32px;margin:auto 0}
+.site-foot{align-self:stretch;margin-top:24px}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding-bottom:20px;border-bottom:1px solid var(--line);
@@ -53,7 +54,7 @@ button.submit{width:100%;min-height:48px;margin-top:28px;font-size:1rem}
 .status-icon.fail{background:var(--err-bg);color:var(--err-text)}
 .status-icon+h1{margin-top:20px}
 @media(max-width:480px){
-  body{align-items:flex-start;padding:16px 12px 32px}
+  body{padding:16px 12px 0}
   .wrap{padding:24px 20px}
 }
 """
@@ -198,6 +199,7 @@ __LANG_SCRIPT__
 })();
 </script>
 </main>
+__FOOTER__
 </body>
 </html>
 """
@@ -268,6 +270,7 @@ __LANG_SCRIPT__
 })();
 </script>
 </main>
+__FOOTER__
 </body>
 </html>
 """
@@ -288,6 +291,7 @@ def build_password_reset_form_html(token: str) -> str:
         .replace("__TOKEN__", html.escape(token, quote=True))
         .replace("__GLOBE_ICON__", svg_icon("globe"))
         .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)
+        .replace("__FOOTER__", page_footer())
     )
 
 
@@ -306,4 +310,5 @@ def build_email_verified_html(ok: bool, message: str) -> str:
         .replace("__MESSAGE__", html.escape(message))
         .replace("__GLOBE_ICON__", svg_icon("globe"))
         .replace("__LANG_SCRIPT__", _LANG_DETECT_JS)
+        .replace("__FOOTER__", page_footer())
     )
