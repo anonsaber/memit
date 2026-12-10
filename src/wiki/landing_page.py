@@ -29,7 +29,6 @@ import json
 import re
 from collections.abc import Mapping
 
-from wiki.landing_art import LANDING_ART_DATA_URI
 from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
 
 _LANDING_TEMPLATE = """<!DOCTYPE html>
@@ -58,53 +57,60 @@ __PAGE_STYLE__
 html{-webkit-text-size-adjust:100%}
 .page-shell{
   min-height:100dvh;display:grid;
-  grid-template-columns:minmax(0,46%) minmax(0,54%);
+  grid-template-columns:minmax(0,44%) minmax(0,56%);
 }
+/* Left panel: logo and the flow, on a clean ledger surface. No art
+   behind the cards; readability first. */
 .side-art{
   position:sticky;top:0;height:100dvh;overflow:hidden;
-  border-right:1px solid var(--line);background:#e9eff2;
+  border-right:1px solid var(--line);background:var(--surface-2);
 }
-.side-art-img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}
-@media (prefers-color-scheme:dark){
-  .side-art{background:#16222f}
-  .side-art-img{filter:brightness(.86) contrast(1.04)}
-}
-.wrap{width:100%;max-width:44rem;margin:0 auto;padding:0 3rem 4rem;min-width:0}
+.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem 4rem;min-width:0}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding:20px 0;border-bottom:1px solid var(--line);
+  padding:24px 0;border-bottom:1px solid var(--line);
 }
 .wordmark{display:inline-flex;align-items:center;gap:12px;font-size:1.25rem;font-weight:600;letter-spacing:-.01em}
 .wordmark .dot{color:var(--accent)}
 .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.hero{padding-top:3rem}
+.hero{padding-top:4rem}
 .hero h1{
-  margin:0;max-width:42.5rem;font-size:2.125rem;line-height:1.22;
-  font-weight:600;letter-spacing:-.015em;text-wrap:balance;
+  margin:0;max-width:40rem;font-size:2.5rem;line-height:1.2;
+  font-weight:600;letter-spacing:-.02em;text-wrap:balance;
 }
 .hero .sub{
-  margin:1.25rem 0 0;max-width:38rem;font-size:1.125rem;line-height:1.6;
+  margin:1.5rem 0 0;max-width:36rem;font-size:1.125rem;line-height:1.65;
   color:var(--muted);text-wrap:pretty;
 }
-.cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:1.75rem}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:2rem}
 .btn-primary{background:var(--accent);color:var(--on-accent);border:1px solid transparent}
-.hero .btn{min-height:48px;padding:12px 24px;border-radius:12px;font-size:1rem}
-section.block{margin-top:3.5rem}
+.btn-primary:hover{background:var(--accent-hover)}
+.hero .btn{min-height:52px;padding:14px 28px;border-radius:12px;font-size:1rem;font-weight:600}
+section.block{margin-top:4rem;padding-top:2.5rem;border-top:1px solid var(--line)}
+section.block:first-of-type{border-top:none;padding-top:0}
 section.block h2{
-  margin:0 0 1rem;max-width:42.5rem;font-size:1.5rem;line-height:1.3;
+  margin:0 0 1rem;max-width:40rem;font-size:1.625rem;line-height:1.3;
   font-weight:600;letter-spacing:-.01em;text-wrap:balance;
 }
-.plain{margin:0 0 1rem;max-width:38rem;line-height:1.65;text-wrap:pretty}
+.plain{margin:0 0 1rem;max-width:38rem;font-size:1.0625rem;line-height:1.7;text-wrap:pretty}
 .plain:last-child{margin-bottom:0}
-.benefits{display:grid;gap:16px}
+.benefits{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .benefit{
   background:var(--surface);border:1px solid var(--line);border-radius:16px;
-  box-shadow:var(--shadow);padding:24px;
+  box-shadow:var(--shadow);padding:28px;
 }
-.benefit h3{margin:0 0 8px;font-size:1.0625rem;line-height:1.4;font-weight:600}
-.benefit p{margin:0;line-height:1.6;color:var(--muted)}
+.benefit::before{
+  content:"";display:block;width:32px;height:4px;border-radius:2px;
+  margin-bottom:20px;background:var(--accent);
+}
+.benefit:nth-child(2)::before{background:#0e7490}
+@media (prefers-color-scheme:dark){
+  .benefit:nth-child(2)::before{background:#67e8f9}
+}
+.benefit h3{margin:0 0 8px;font-size:1.125rem;line-height:1.4;font-weight:600}
+.benefit p{margin:0;line-height:1.65;color:var(--muted)}
 footer.foot{
-  margin-top:3.5rem;padding-top:1.5rem;border-top:1px solid var(--line);
+  margin-top:4rem;padding-top:1.5rem;border-top:1px solid var(--line);
   color:var(--muted);font-size:.875rem;
   display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;
 }
@@ -113,14 +119,14 @@ footer.foot a:hover{color:var(--accent)}
 .reveal{opacity:0;transform:translateY(.75rem);transition:opacity .6s var(--ease-out),transform .6s var(--ease-out)}
 .reveal.in{opacity:1;transform:translateY(0)}
 .modal-backdrop{
-  position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;
+  position:fixed;inset:0;background:rgba(11,13,20,.5);z-index:50;
   display:none;align-items:flex-start;justify-content:center;padding:4rem 1rem 1rem;
 }
 .modal-backdrop.open{display:flex}
 .modal{
   width:100%;max-width:36rem;background:var(--surface);color:var(--text);
-  border:1px solid var(--line);border-radius:16px;padding:28px;
-  box-shadow:0 24px 48px rgba(0,0,0,.25);
+  border:1px solid var(--line);border-radius:16px;padding:32px;
+  box-shadow:0 24px 48px rgba(17,24,39,.18);
 }
 .modal h2{margin:0 0 .5rem;font-size:1.25rem;line-height:1.4;font-weight:600}
 .modal p{margin:0 0 1rem;color:var(--muted)}
@@ -133,9 +139,9 @@ footer.foot a:hover{color:var(--accent)}
 .modal textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .modal .cta-row{margin-top:1.25rem}
 
-/* Flow animation over the constellation art: how a page gets in.
-   Pure CSS, ambient loop; the art stays as the backdrop. */
-
+/* Flow animation: how a page gets in. Pure CSS, ambient loop.
+   Cards are opaque on a clean surface; each step carries one color,
+   the same chip colors as /admin. */
 .flow-brand{
   position:absolute;top:40px;left:40px;display:flex;align-items:center;gap:16px;
   font-size:1.75rem;font-weight:600;letter-spacing:-.01em;color:var(--text);
@@ -145,34 +151,47 @@ footer.foot a:hover{color:var(--accent)}
 .flow-brand .dot{color:var(--accent)}
 .flow{
   position:absolute;inset:0;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:0;padding:48px 32px;
+  align-items:center;justify-content:center;gap:0;padding:112px 32px 48px;
 }
 .flow-card{
-  width:min(320px,100%);padding:16px 20px;border-radius:14px;
-  background:color-mix(in srgb,var(--surface) 88%,transparent);
-  border:1px solid var(--line);box-shadow:0 8px 24px rgba(17,24,39,.08);
-  backdrop-filter:blur(6px);
-  font-size:.9375rem;font-weight:500;line-height:1.45;color:var(--text);
-  opacity:.45;animation:flow-on 14s var(--ease-out) infinite;
+  width:min(340px,100%);padding:16px 20px 16px 24px;border-radius:14px;
+  background:var(--surface);
+  border:1px solid var(--line-strong);
+  border-left:4px solid var(--accent);
+  box-shadow:0 4px 16px rgba(17,24,39,.07);
+  font-size:.9375rem;font-weight:600;line-height:1.45;color:var(--text);
+  opacity:.82;animation:flow-on 14s var(--ease-out) infinite;
+}
+.flow-card.c2{border-left-color:#0e7490}
+.flow-card.c3{border-left-color:#b45309}
+.flow-card.c4{border-left-color:#15803d}
+.flow-card.c5{border-left-color:#db2777}
+@media (prefers-color-scheme:dark){
+  .flow-card{box-shadow:none}
+  .flow-card.c2{border-left-color:#67e8f9}
+  .flow-card.c3{border-left-color:#fbbf24}
+  .flow-card.c4{border-left-color:#4ade80}
+  .flow-card.c5{border-left-color:#f472b6}
 }
 .flow-card small{display:block;margin-top:4px;font-size:.8125rem;font-weight:400;color:var(--muted)}
-.flow-link{width:2px;height:24px;background:var(--line-strong);opacity:.6}
+.flow-link{width:2px;height:24px;background:var(--line-strong)}
 .flow-link.back{
-  width:120px;height:24px;background:none;opacity:.9;
+  width:120px;height:24px;background:none;
   border-left:2px dashed var(--warn-text);border-bottom:2px dashed var(--warn-text);
-  border-bottom-left-radius:12px;margin-right:200px;
+  border-bottom-left-radius:12px;margin-right:220px;
 }
 .flow-bar{height:6px;margin-top:12px;border-radius:3px;background:var(--surface-2);overflow:hidden}
-.flow-bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--accent);animation:flow-fill 14s var(--ease-out) infinite}
+.flow-bar i{display:block;height:100%;width:0;border-radius:3px;background:#0e7490;animation:flow-fill 14s var(--ease-out) infinite}
+@media (prefers-color-scheme:dark){.flow-bar i{background:#67e8f9}}
 .flow-pct{float:right;font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600}
 .flow-pct::after{content:"62%";animation:flow-pct 14s steps(1) infinite}
 .flow-card.c1{animation-delay:0s}.flow-card.c2{animation-delay:2.2s}
 .flow-card.c3{animation-delay:4.6s}.flow-card.c4{animation-delay:7s}
 .flow-card.c5{animation-delay:9.4s}
 @keyframes flow-on{
-  0%,4%{opacity:.45;transform:none}
-  8%,20%{opacity:1;transform:translateY(-2px);border-color:var(--accent)}
-  26%,100%{opacity:.45;transform:none}
+  0%,4%{opacity:.82;transform:none}
+  8%,20%{opacity:1;transform:translateY(-2px);box-shadow:0 10px 28px rgba(17,24,39,.13)}
+  26%,100%{opacity:.82;transform:none}
 }
 @keyframes flow-fill{
   0%,16%{width:62%} 24%,58%{width:62%}
@@ -197,22 +216,24 @@ footer.foot a:hover{color:var(--accent)}
   .flow-card{opacity:1}
   .flow-bar i{width:100%}
   .flow-pct::after{content:"100%"}
+  .flow-graph i{opacity:1}
 }
 @media (max-width:59.99rem){
   .page-shell{display:block}
-  /* The illustration is for PC / large displays only; on mobile the
-     page is copy-first with no image block. */
+  /* The flow panel is for PC / large displays only; on mobile the
+     page is copy-first. */
   .side-art{display:none}
   .wrap{max-width:56rem;padding:0 1.25rem 4rem}
-  .hero{padding-top:2rem}
+  .hero{padding-top:2.5rem}
 }
 @media (max-width:40rem){
-  .hero h1{font-size:1.75rem}
+  .hero h1{font-size:1.875rem}
   .hero .sub{font-size:1.0625rem}
-  section.block{margin-top:2.75rem}
-  section.block h2{font-size:1.25rem}
-  .benefit{padding:20px}
-  .modal{padding:22px 20px}
+  section.block{margin-top:3rem;padding-top:2rem}
+  section.block h2{font-size:1.375rem}
+  .benefits{grid-template-columns:1fr}
+  .benefit{padding:24px}
+  .modal{padding:24px 20px}
   .modal-backdrop{padding-top:2rem}
 }
 @media (prefers-reduced-motion:reduce){
@@ -223,7 +244,6 @@ footer.foot a:hover{color:var(--accent)}
 <body>
 <div class="page-shell">
   <aside class="side-art" aria-hidden="true">
-    <img class="side-art-img" src="__LANDING_ART__" alt="" />
     <div class="flow-brand">__BRAND_MARK__memit<span class="dot">.</span></div>
     <div class="flow">
       <div class="flow-card c1"><span data-i18n="flow_1">An agent submits a page</span><small data-i18n="flow_1s">Over MCP, like any other tool call</small></div>
@@ -598,6 +618,5 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     rendered = rendered.replace("__BRAND_MARK__", brand_mark())
     rendered = rendered.replace("__LOGIN_ICON__", svg_icon("login"))
     rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
-    rendered = rendered.replace("__LANDING_ART__", LANDING_ART_DATA_URI)
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)
     return _apply_server_lang(rendered, lang)

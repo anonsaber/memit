@@ -230,13 +230,13 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert html_resp.headers["x-memit-api-version"] == API_VERSION
             body = html_resp.text
             assert "memit" in body
-            # Landing keeps the two-column shell with the image on the
-            # left on PC / large displays; on mobile the image is hidden
-            # entirely (copy-first, no banner).
+            # Landing keeps the two-column shell with the logo and flow
+            # panel on the left on PC / large displays; on mobile the
+            # panel is hidden entirely (copy-first, no banner).
             assert "page-shell" in body
             assert "side-art" in body
             assert "--accent:#2f4bd7" in body
-            assert "grid-template-columns:minmax(0,46%) minmax(0,54%)" in body
+            assert "grid-template-columns:minmax(0,44%) minmax(0,56%)" in body
             assert ".side-art{display:none}" in body
             assert "Every time I dig through old notes, I can't find the one I want." in body
             assert "每次翻旧笔记，都找不到要找的那篇" in body
@@ -300,7 +300,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'class="btn btn-primary fab"' not in body
             assert "updateFab" not in body
             assert "background-clip: text" not in body
-            assert "font-size:2.125rem" in body
+            assert "font-size:2.5rem" in body
             assert "/download/skill.zip" in body
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" not in body
@@ -335,8 +335,9 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "personal wiki on Cloudflare" not in body
             assert 'class="page-shell"' in body
             assert 'class="side-art"' in body
-            assert "data:image/webp;base64," in body
-            # Mobile hides the art entirely; no banner treatment remains.
+            # No background art behind the flow cards; readability first.
+            assert "side-art-img" not in body
+            # Mobile hides the panel entirely; no banner treatment remains.
             assert ".side-art{display:none}" in body
             assert "38dvh" not in body
             assert 'rel="canonical" href="https://memit.motofans.club/"' in body
