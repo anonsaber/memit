@@ -573,3 +573,6 @@ def test_every_page_carries_powered_by_memit_footer() -> None:
     for page in pages:
         assert page.count("Powered by") == 1
         assert "https://github.com/anonsaber/memit" in page
+    # Landing footer: one GitHub link only (icon), Powered by is plain text.
+    assert pages[0].count("https://github.com/anonsaber/memit") == 1
+    assert 'aria-label="GitHub"' in pages[0]

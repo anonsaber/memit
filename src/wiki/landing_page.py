@@ -97,7 +97,7 @@ header.top{
 footer.foot{
   margin-top:4rem;padding-top:1.5rem;border-top:1px solid var(--line);
   color:var(--muted);font-size:.875rem;
-  display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;
+  display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.5rem;
 }
 footer.foot a{color:var(--muted)}
 footer.foot a:hover{color:var(--accent)}
@@ -105,7 +105,9 @@ footer.foot .foot-powered{
   display:inline-flex;align-items:center;gap:6px;margin-right:auto;color:var(--faint);
 }
 footer.foot .foot-powered svg{display:block;width:16px;height:16px;color:var(--accent)}
-footer.foot .foot-powered a{font-weight:500}
+footer.foot .foot-name{font-weight:500;color:var(--muted)}
+footer.foot .foot-github{display:inline-flex;align-items:center}
+footer.foot .foot-github svg{display:block;width:18px;height:18px}
 .modal-backdrop{
   position:fixed;inset:0;background:rgba(11,13,20,.5);z-index:50;
   display:none;align-items:flex-start;justify-content:center;padding:4rem 1rem 1rem;
@@ -339,10 +341,10 @@ footer.foot .foot-powered a{font-weight:500}
   </main>
 
   <footer class="foot">
-    <span class="foot-powered">Powered by <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">__ICON_LOGO__memit</a></span>
+    <span class="foot-powered">Powered by __ICON_LOGO__<span class="foot-name">memit</span></span>
     <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
     <a href="/v1/health" data-i18n="foot_health">Health</a>
-    <a href="https://github.com/anonsaber/memit" target="_blank" rel="noopener">GitHub</a>
+    <a class="foot-github" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">__ICON_GITHUB__</a>
   </footer>
 </div>
 </div>
@@ -639,6 +641,7 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     rendered = rendered.replace("__ICON_CHECK__", svg_icon("check"))
     rendered = rendered.replace("__ICON_SHIELD__", svg_icon("shield"))
     rendered = rendered.replace("__ICON_LOGO__", svg_icon("logo"))
+    rendered = rendered.replace("__ICON_GITHUB__", svg_icon("github"))
     rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)
     return _apply_server_lang(rendered, lang)
