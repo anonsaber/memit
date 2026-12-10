@@ -645,6 +645,7 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     cached = _LANDING_HTML_CACHE.get(lang)
     if cached is None:
         cached = _render_landing_html(build_info, field_count, lang)
+        _LANDING_HTML_CACHE.clear()  # single-entry: keep only the latest language resident
         _LANDING_HTML_CACHE[lang] = cached
     return cached
 

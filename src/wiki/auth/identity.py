@@ -16,8 +16,6 @@ from dataclasses import dataclass
 from http import HTTPMethod
 from typing import Any, Protocol
 
-import jwt
-
 logger = logging.getLogger("memit.auth.identity")
 
 
@@ -205,6 +203,9 @@ class OidcJwtIdentityAdapter:
         token = parse_bearer_token(context.authorization_header)
         if token is None:
             return None
+        # Lazy: PyJWT pulls cryptography (~21MB RSS); only OIDC requests pay.
+        import jwt
+
         try:
             header = jwt.get_unverified_header(token)
             signing_key = self._key_resolver(header)
@@ -290,6 +291,8 @@ class OidcJwksIdentityAdapter:
         if not isinstance(raw_keys, list) or not raw_keys:
             raise RuntimeError(f"JWKS endpoint {jwks_url} returned no keys")
 
+        import jwt  # Lazy: see authenticate() — avoids cryptography at startup.
+
         keys_by_kid: dict[str, Any] = {}
         all_keys: list[Any] = []
         for jwk_dict in raw_keys:
@@ -332,6 +335,7 @@ class OidcJwksIdentityAdapter:
         token = parse_bearer_token(context.authorization_header)
         if token is None:
             return None
+        import jwt  # Lazy: see authenticate() — avoids cryptography at startup.
 
         try:
             header = jwt.get_unverified_header(token)

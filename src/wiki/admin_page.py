@@ -755,6 +755,7 @@ def build_admin_html(lang: Lang) -> str:
     cached = _ADMIN_HTML_CACHE.get(lang)
     if cached is None:
         cached = _render_admin_html(lang)
+        _ADMIN_HTML_CACHE.clear()  # single-entry: keep only the latest language resident
         _ADMIN_HTML_CACHE[lang] = cached
     return cached
 

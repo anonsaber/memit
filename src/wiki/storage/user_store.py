@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:  # sqlite3 loads only for local/SQLite paths, not D1 Workers.
+    import sqlite3
 
 from wiki.storage.bootstrap import ensure_d1_oauth_schema
 from wiki.storage.d1_store import _extract_changes, _extract_rows, _to_py
@@ -283,6 +285,8 @@ class SqliteUserStore:
         return _row_to_user(dict(row)) if row is not None else None
 
     async def create_user(self, user: UserRecord) -> UserRecord:
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         roles_json = json.dumps(sorted(user.roles), ensure_ascii=False)
         try:
             with self._conn:
@@ -359,6 +363,8 @@ class SqliteUserStore:
         return await self.get_user_by_id(user_id)
 
     async def mark_email_verified(self, user_id: str) -> bool:
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         try:
             with self._conn:
                 cursor = self._conn.execute(

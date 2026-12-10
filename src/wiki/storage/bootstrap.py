@@ -9,8 +9,10 @@ Ensures first-time 1-click deployments work immediately on /admin even before
 
 from __future__ import annotations
 
-import sqlite3
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # sqlite3 loads only for local/SQLite paths, not D1 Workers.
+    import sqlite3
 
 OAUTH_BOOTSTRAP_STATEMENTS: tuple[str, ...] = (
     """CREATE TABLE IF NOT EXISTS oauth_clients (

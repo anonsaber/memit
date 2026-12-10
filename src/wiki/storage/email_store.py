@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:  # sqlite3 loads only for local/SQLite paths, not D1 Workers.
+    import sqlite3
 
 from wiki.storage.d1_store import _extract_changes, _extract_rows, _to_py
 
@@ -159,6 +161,8 @@ class SqliteEmailAssetStore:
 
     async def save_asset(self, asset: StoredAsset) -> StoredAsset:
         """Insert asset metadata idempotently by sha256."""
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         existing = self._conn.execute(
             "SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?",
             (asset.sha256, asset.asset_id),
@@ -202,6 +206,8 @@ class SqliteEmailAssetStore:
 
     async def save_pending_email(self, record: PendingEmailRecord) -> PendingEmailRecord:
         """Idempotently store a pending email keyed by Message-ID."""
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         existing = self._conn.execute(
             "SELECT * FROM pending_emails WHERE message_id = ?",
             (record.message_id,),

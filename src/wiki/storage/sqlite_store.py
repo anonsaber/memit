@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # sqlite3 loads only for local/SQLite paths, not D1 Workers.
+    import sqlite3
 
 from wiki.auth import AccessRule, deserialize_rule, serialize_rule
 from wiki.contract import extract_all_relations, iter_all_blocks
@@ -48,6 +50,8 @@ class SqliteWikiStorage:
     """ACID SQLite storage adapter sharing the exact D1 migration schema."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         self._conn = conn
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON;")
@@ -60,6 +64,8 @@ class SqliteWikiStorage:
     @classmethod
     def in_memory(cls) -> SqliteWikiStorage:
         """Create a fresh in-memory SQLite database initialized with all migrations."""
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         conn = sqlite3.connect(":memory:")
         storage = cls(conn)
         storage.apply_migrations()
@@ -132,6 +138,8 @@ class SqliteWikiStorage:
         author_rule: AccessRule | None = None,
     ) -> StoredPageState:
         """Atomically save a formal version with optimistic concurrency protection."""
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         page_id = str(page["page_id"])
         revision = int(page["revision"])
         payload_json = json.dumps(page, ensure_ascii=False, sort_keys=True)

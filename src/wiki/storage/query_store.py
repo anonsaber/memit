@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:  # sqlite3 loads only for local/SQLite paths, not D1 Workers.
+    import sqlite3
 
 from wiki.storage.base import StoredPageState
 from wiki.storage.d1_store import _extract_rows
@@ -255,6 +257,8 @@ class SqliteQueryStore:
 
     async def search_active_pages_fts(self, raw_query: str, limit: int) -> list[StoredPageState]:
         """Use pages_fts MATCH for scalable candidate retrieval in SQLite."""
+        import sqlite3  # lazy: D1 Workers never load sqlite3
+
         fts_query = build_safe_fts_query(raw_query)
         if not fts_query:
             return []

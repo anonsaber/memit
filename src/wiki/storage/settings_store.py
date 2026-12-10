@@ -9,9 +9,11 @@ Cloudflare Secrets precedence for LLM_API_KEY.
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:  # sqlite3 loads only for local/SQLite paths, not D1 Workers.
+    import sqlite3
 
 from wiki.auth import resolve_min_password_length
 from wiki.storage.bootstrap import ensure_d1_schema, ensure_sqlite_schema
