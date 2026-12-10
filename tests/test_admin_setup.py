@@ -314,7 +314,7 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert ".top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}" in page_zh.text
         # Narrow screens shrink the title and let it wrap; no ellipsis eating it.
         assert "text-overflow:ellipsis" not in page_zh.text
-        assert "h1{font-size:1.375rem}" in page_zh.text
+        assert "header.top .brand{font-size:1.25rem}" in page_zh.text
         # Header and section icons are IconMCP outline icons (16-unit
         # grid), not the old hand-drawn 24-unit set.
         assert 'viewBox="0 0 16 16"' in page_zh.text

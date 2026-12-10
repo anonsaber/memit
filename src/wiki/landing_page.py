@@ -77,7 +77,7 @@ header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding:24px 0;border-bottom:1px solid var(--line);
 }
-.wordmark{display:inline-flex;align-items:center;gap:12px;font-size:1.25rem;font-weight:600;letter-spacing:-.01em}
+.wordmark{display:inline-flex;align-items:center;gap:12px}
 .wordmark .dot{color:var(--accent)}
 .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .hero{padding-top:4rem}

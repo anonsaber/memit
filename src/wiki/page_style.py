@@ -59,6 +59,14 @@ a:hover{text-decoration:underline}
   font-size:1.125rem;font-weight:600;line-height:1;
 }
 .brand-mark svg{display:block;width:24px;height:24px}
+/* One header title size site-wide: landing wordmark, admin/dash h1,
+   health brand, auth/oauth wordmark all share it, narrow screens too. */
+header.top h1,header.top .wordmark,header.top .brand{
+  font-size:1.5rem;font-weight:600;letter-spacing:-.01em;line-height:1.25;
+}
+@media(max-width:820px){
+  header.top h1,header.top .wordmark,header.top .brand{font-size:1.25rem}
+}
 .card{
   background:var(--surface);border:1px solid var(--line);border-radius:16px;
   box-shadow:var(--shadow);

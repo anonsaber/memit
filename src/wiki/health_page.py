@@ -67,17 +67,17 @@ _HEALTH_CSS = PAGE_STYLE + """
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px;
 }
-.brand{display:inline-flex;align-items:center;gap:10px;font-size:1.0625rem;font-weight:650;letter-spacing:-.01em}
+.brand{display:inline-flex;align-items:center;gap:12px}
 .status-card{padding:28px}
 .status{display:flex;align-items:center;gap:16px}
 .status .mark{
   display:flex;align-items:center;justify-content:center;flex-shrink:0;
-  width:52px;height:52px;border-radius:50%;font-size:1.5rem;line-height:1;font-weight:650;
+  width:52px;height:52px;border-radius:50%;font-size:1.5rem;line-height:1;font-weight:600;
 }
 .status .mark svg{display:block;width:28px;height:28px}
 .status.ok .mark{background:var(--ok-bg);color:var(--ok-text)}
 .status.bad .mark{background:var(--err-bg);color:var(--err-text)}
-.status h1{margin:0;font-size:1.625rem;line-height:1.25;font-weight:650;letter-spacing:-.01em}
+.status h1{margin:0;font-size:1.625rem;line-height:1.25;font-weight:600;letter-spacing:-.01em}
 .explain{margin:16px 0 0;color:var(--muted);max-width:38rem;text-wrap:pretty}
 .facts-card{margin-top:20px;padding:8px 28px}
 .facts{margin:0}

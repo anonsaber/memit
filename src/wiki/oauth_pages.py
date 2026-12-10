@@ -49,8 +49,8 @@ header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding-bottom:20px;border-bottom:1px solid var(--line);
 }
-.wordmark{display:inline-flex;align-items:center;gap:10px;font-size:1.125rem;font-weight:650}
-h1{margin:24px 0 8px;font-size:1.35rem;line-height:1.3;font-weight:650}
+.wordmark{display:inline-flex;align-items:center;gap:12px}
+h1{margin:24px 0 8px;font-size:1.35rem;line-height:1.3;font-weight:600}
 .muted{color:var(--muted);margin:0 0 18px}
 .meta{
   padding:12px 14px;border-radius:10px;background:var(--surface-2);

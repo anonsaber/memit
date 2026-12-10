@@ -573,6 +573,12 @@ def test_every_page_carries_powered_by_memit_footer() -> None:
     for page in pages:
         assert page.count("Powered by") == 1
         assert "https://github.com/anonsaber/memit" in page
+        # One header title size/weight site-wide, one narrow rule,
+        # one 40px brand mark.
+        assert "header.top h1,header.top .wordmark,header.top .brand{" in page
+        assert "font-size:1.5rem;font-weight:600" in page
+        assert "header.top .brand{font-size:1.25rem}" in page
+        assert "width:40px;height:40px;border-radius:12px" in page
     # Landing footer: one GitHub link only (icon), on the same line as
     # Powered by Memit (capital M), after the skill/health links line.
     assert pages[0].count("https://github.com/anonsaber/memit") == 1

@@ -25,8 +25,8 @@ header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding-bottom:20px;border-bottom:1px solid var(--line);
 }
-.wordmark{display:inline-flex;align-items:center;gap:10px;font-size:1.125rem;font-weight:650;letter-spacing:-.01em}
-h1{margin:28px 0 8px;font-size:1.5rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
+.wordmark{display:inline-flex;align-items:center;gap:12px}
+h1{margin:28px 0 8px;font-size:1.5rem;line-height:1.3;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 p{margin:0 0 16px}
 .muted{color:var(--muted)}
 form{margin-top:24px}
@@ -47,7 +47,7 @@ button.submit{width:100%;min-height:48px;margin-top:28px;font-size:1rem}
 .status-icon{
   display:flex;align-items:center;justify-content:center;
   width:56px;height:56px;margin-top:28px;border-radius:50%;
-  font-size:1.625rem;line-height:1;font-weight:650;
+  font-size:1.625rem;line-height:1;font-weight:600;
 }
 .status-icon svg{display:block;width:28px;height:28px}
 .status-icon.ok{background:var(--ok-bg);color:var(--ok-text)}
