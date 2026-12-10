@@ -204,7 +204,7 @@ ADMIN_CSS = """
 header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:8px}
 .brand{display:flex;align-items:center;gap:16px;min-width:0;flex:1}
 .brand>div{min-width:0}
-h1{margin:0;font-size:1.75rem;line-height:1.25;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+h1{margin:0;font-size:1.75rem;line-height:1.25;font-weight:600;letter-spacing:-.01em;text-wrap:balance;overflow-wrap:anywhere}
 .welcome{margin:0 0 32px;color:var(--muted);font-size:.9375rem;line-height:1.53;word-break:break-word}
 .welcome.hidden{margin:0}
 .top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}
@@ -335,8 +335,9 @@ textarea.mono:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px
 @media(max-width:820px){
   .wrap{padding:24px 16px 64px}
   header.top{gap:12px}
-  .welcome{margin-bottom:24px}
+  h1{font-size:1.375rem}
   .brand{gap:12px}
+  .welcome{margin-bottom:24px}
   .top-actions{flex-wrap:nowrap}
   .layout{gap:16px;margin-top:24px}
   .content{gap:16px}

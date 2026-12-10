@@ -7,11 +7,9 @@ This is a promo page, not a manual. It assumes the visitor knows
 nothing about memit, wikis, or MCP. Structure follows the
 landing-page-design skill, Part A first: headline (a complaint in the
 visitor's own voice, not an outcome slogan), subheadline (what and
-who), one primary CTA, a positioning paragraph that states how memit
-differs (built for AI, one page with 30+ elements, linked in every
-direction), problem as a second complaint, two concrete benefits, and a floating CTA
-that appears in the bottom-right corner once the hero CTA has
-scrolled away. Every technical detail (field names, field count,
+who), one primary CTA, and the footer entry points. Explanatory sections
+were removed at the owner's request: headline, one core sentence,
+CTA, necessary links, nothing else. Every technical detail (field names, field count,
 stack, endpoints) lives behind the install button or in the footer,
 the way Apple and Google defer specs to a deeper page. Copy follows
 stop-slop-zh: plain sentences, concrete, no slogans, nothing
@@ -86,29 +84,8 @@ header.top{
 .btn-primary{background:var(--accent);color:var(--on-accent);border:1px solid transparent}
 .btn-primary:hover{background:var(--accent-hover)}
 .hero .btn{min-height:52px;padding:14px 28px;border-radius:12px;font-size:1rem;font-weight:600}
-section.block{margin-top:4rem;padding-top:2.5rem;border-top:1px solid var(--line)}
-section.block:first-of-type{border-top:none;padding-top:0}
-section.block h2{
-  margin:0 0 1rem;max-width:40rem;font-size:1.625rem;line-height:1.3;
-  font-weight:600;letter-spacing:-.01em;text-wrap:balance;
-}
-.plain{margin:0 0 1rem;max-width:38rem;font-size:1.0625rem;line-height:1.7;text-wrap:pretty}
-.plain:last-child{margin-bottom:0}
-.benefits{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.benefit{
-  background:var(--surface);border:1px solid var(--line);border-radius:16px;
-  box-shadow:var(--shadow);padding:28px;
-}
-.benefit::before{
-  content:"";display:block;width:32px;height:4px;border-radius:2px;
-  margin-bottom:20px;background:var(--accent);
-}
-.benefit:nth-child(2)::before{background:#0e7490}
 @media (prefers-color-scheme:dark){
-  .benefit:nth-child(2)::before{background:#67e8f9}
-}
-.benefit h3{margin:0 0 8px;font-size:1.125rem;line-height:1.4;font-weight:600}
-.benefit p{margin:0;line-height:1.65;color:var(--muted)}
+  }
 footer.foot{
   margin-top:4rem;padding-top:1.5rem;border-top:1px solid var(--line);
   color:var(--muted);font-size:.875rem;
@@ -116,8 +93,6 @@ footer.foot{
 }
 footer.foot a{color:var(--muted)}
 footer.foot a:hover{color:var(--accent)}
-.reveal{opacity:0;transform:translateY(.75rem);transition:opacity .6s var(--ease-out),transform .6s var(--ease-out)}
-.reveal.in{opacity:1;transform:translateY(0)}
 .modal-backdrop{
   position:fixed;inset:0;background:rgba(11,13,20,.5);z-index:50;
   display:none;align-items:flex-start;justify-content:center;padding:4rem 1rem 1rem;
@@ -229,16 +204,11 @@ footer.foot a:hover{color:var(--accent)}
 @media (max-width:40rem){
   .hero h1{font-size:1.875rem}
   .hero .sub{font-size:1.0625rem}
-  section.block{margin-top:3rem;padding-top:2rem}
-  section.block h2{font-size:1.375rem}
-  .benefits{grid-template-columns:1fr}
-  .benefit{padding:24px}
-  .modal{padding:24px 20px}
+          .modal{padding:24px 20px}
   .modal-backdrop{padding-top:2rem}
 }
 @media (prefers-reduced-motion:reduce){
-  .reveal{opacity:1;transform:none;transition:none}
-}
+  }
 </style>
 </head>
 <body>
@@ -275,22 +245,6 @@ footer.foot a:hover{color:var(--accent)}
       </div>
     </div>
 
-    <section class="block reveal">
-      <p class="plain" data-i18n="positioning">Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together.</p>
-    </section>
-
-    <section class="block reveal">
-      <h2 data-i18n="prob_h2">Found it, but can't remember why.</h2>
-      <p class="plain" data-i18n="prob_scene">Copy something useful and paste it into a note. Three months later it turns up again, and what it is and why it was kept are a mystery.</p>
-    </section>
-
-    <section class="block reveal">
-      <div class="benefits">
-        <div class="benefit"><h3 data-i18n="b1_title">Find it back</h3><p data-i18n="b1_body">Can't remember the title? Search by the problem.</p></div>
-        <div class="benefit"><h3 data-i18n="b2_title">Why it was kept, right on the page</h3><p data-i18n="b2_body">Every page keeps why it was kept, what problem it solved, and where it came from.</p></div>
-      </div>
-    </section>
-
   </main>
 
   <footer class="foot">
@@ -324,13 +278,6 @@ footer.foot a:hover{color:var(--accent)}
       hero_headline: "Every time I dig through old notes, I can't find the one I want.",
       hero_sub: "Paste something in and memit keeps it. Three months later, it's still there.",
       cta_connect: "Connect memit to your AI",
-      positioning: "Unlike a regular wiki, memit isn't primarily for people to read. It's for AI to use. Paste something in and the AI sorts it into one page with 30+ elements. Horizontal-Vertical Weaving: everything you save is linked together.",
-      prob_h2: "Found it, but can't remember why.",
-      prob_scene: "Copy something useful and paste it into a note. Three months later it turns up again, and what it is and why it was kept are a mystery.",
-      b1_title: "Find it back",
-      b1_body: "Can't remember the title? Search by the problem.",
-      b2_title: "Why it was kept, right on the page",
-      b2_body: "Every page keeps why it was kept, what problem it solved, and where it came from.",
       flow_1: "An agent submits a page",
       flow_1s: "Over MCP, like any other tool call",
       flow_2: "Flat contract check",
@@ -349,6 +296,7 @@ footer.foot a:hover{color:var(--accent)}
       modal_download: "Download skill.zip",
       modal_close: "Close",
       copied: "Copied",
+      sign_in: "Sign in",
       toggle_label: "Switch language",
       prompt: "Install the memit skill (package: __ORIGIN__/download/skill.zip). Once installed, ask me first: 1) am I deploying my own memit instance, or 2) connecting to an existing instance (confirm I already have an account, or check whether open self-registration is enabled via GET /api/v1/auth/status or MCP check_registration_status first). Details are inside the package."
     },
@@ -357,13 +305,6 @@ footer.foot a:hover{color:var(--accent)}
       hero_headline: "每次翻旧笔记，都找不到要找的那篇",
       hero_sub: "东西粘进来，memit 记好。三个月后还找得到。",
       cta_connect: "把 memit 接进你的 AI",
-      positioning: "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的。",
-      prob_h2: "翻出来了，也想不起来为什么",
-      prob_scene: "复制了一段有用的东西，贴进笔记里。三个月后翻出来，想不起来它是什么、为什么留它。",
-      b1_title: "按问题搜",
-      b1_body: "标题想不起来也没关系。",
-      b2_title: "为什么留它，写在上面",
-      b2_body: "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
       flow_1: "执行器提交一页",
       flow_1s: "走 MCP，和调用别的工具一样",
       flow_2: "扁平契约校验",
@@ -382,6 +323,7 @@ footer.foot a:hover{color:var(--accent)}
       modal_download: "下载 skill.zip",
       modal_close: "关闭",
       copied: "已复制",
+      sign_in: "登录",
       toggle_label: "切换语言",
       prompt: "帮我装上 memit 技能（技能包：__ORIGIN__/download/skill.zip）。装好后请先问我：1）要自己部署一套新的 memit，还是 2）连接别人的已有实例（请确认我已有账号，或先通过 GET /api/v1/auth/status 或 MCP check_registration_status 检查对方是否开放自助注册）。细节都在技能包里。"
     }
@@ -414,6 +356,9 @@ footer.foot a:hover{color:var(--accent)}
       var key = nodes[i].getAttribute("data-i18n");
       if (dict[key] !== undefined) nodes[i].textContent = dict[key];
     }
+    var dash = document.getElementById("dashLink");
+    dash.setAttribute("aria-label", dict.sign_in);
+    dash.title = dict.sign_in;
     var toggle = document.getElementById("langToggle");
     toggle.setAttribute("aria-label", dict.toggle_label);
     toggle.title = dict.toggle_label;
@@ -475,22 +420,6 @@ footer.foot a:hover{color:var(--accent)}
     copyText(text, function () { showToast(I18N[lang].copied); });
   });
 
-  if ("IntersectionObserver" in window) {
-    var revealObserver = new IntersectionObserver(function (entries) {
-      for (var i = 0; i < entries.length; i++) {
-        if (entries[i].isIntersecting) {
-          entries[i].target.classList.add("in");
-          revealObserver.unobserve(entries[i].target);
-        }
-      }
-    }, { threshold: 0.15 });
-    var reveals = document.querySelectorAll(".reveal");
-    for (var r = 0; r < reveals.length; r++) revealObserver.observe(reveals[r]);
-  } else {
-    var fallbackReveals = document.querySelectorAll(".reveal");
-    for (var f = 0; f < fallbackReveals.length; f++) fallbackReveals[f].classList.add("in");
-  }
-
   applyLang(detectLang());
 })();
 </script>
@@ -508,13 +437,6 @@ _LANDING_ZH: dict[str, str] = {
     "hero_headline": "每次翻旧笔记，都找不到要找的那篇",
     "hero_sub": "东西粘进来，memit 记好。三个月后还找得到。",
     "cta_connect": "把 memit 接进你的 AI",
-    "positioning": "和普通 wiki 不一样，memit 不是主要给人看的，是给 AI 用的。东西粘进来，AI 帮你整理成一页，30 多个元素全在上面。连横合纵：存进来的东西都是连着的。",
-    "prob_h2": "翻出来了，也想不起来为什么",
-    "prob_scene": "复制了一段有用的东西，贴进笔记里。三个月后翻出来，想不起来它是什么、为什么留它。",
-    "b1_title": "按问题搜",
-    "b1_body": "标题想不起来也没关系。",
-    "b2_title": "为什么留它，写在上面",
-    "b2_body": "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
     "flow_1": "执行器提交一页",
     "flow_1s": "走 MCP，和调用别的工具一样",
     "flow_2": "扁平契约校验",
@@ -533,6 +455,7 @@ _LANDING_ZH: dict[str, str] = {
     "modal_download": "下载 skill.zip",
     "modal_close": "关闭",
     "toggle_label": "切换语言",
+    "sign_in": "登录",
 }
 
 _JSON_LD_EN_DESCRIPTION = (
@@ -543,7 +466,7 @@ _JSON_LD_EN_DESCRIPTION = (
 
 def _json_ld(lang: str) -> str:
     """Render the JSON-LD SoftwareApplication block for the requested language."""
-    description = _LANDING_ZH["positioning"] if lang == "zh" else _JSON_LD_EN_DESCRIPTION
+    description = _LANDING_ZH["hero_sub"] if lang == "zh" else _JSON_LD_EN_DESCRIPTION
     payload = {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
@@ -616,7 +539,7 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     rendered = _LANDING_TEMPLATE.replace("__PAGE_STYLE__", PAGE_STYLE)
     rendered = rendered.replace("__FAVICON__", favicon_link())
     rendered = rendered.replace("__BRAND_MARK__", brand_mark())
-    rendered = rendered.replace("__LOGIN_ICON__", svg_icon("login"))
+    rendered = rendered.replace("__LOGIN_ICON__", svg_icon("user"))
     rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)
     return _apply_server_lang(rendered, lang)

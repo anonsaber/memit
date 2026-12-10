@@ -210,8 +210,8 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
     """GET / with a browser Accept header returns the bilingual landing page HTML.
 
     The page is a promo page, not a manual: a complaint headline, a plain
-    subheadline, one primary CTA, a positioning paragraph, a problem
-    scene, and two benefits. It renders no
+    subheadline, one primary CTA, and footer entry points only
+    (explanatory sections removed). It renders no
     build metadata and no code details (no field names, no field count,
     no filenames). API clients (default Accept */*) keep receiving the
     JSON summary, so the deploy verify step and skill clients are
@@ -247,13 +247,13 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "Paste something in and memit keeps it. Three months later, it's still there." in body
             assert "东西粘进来，memit 记好。三个月后还找得到。" in body
             assert "按当时遇到的问题搜，三个月后" not in body
-            assert "和普通 wiki 不一样" in body
-            assert "Unlike a regular wiki" in body
-            assert "连横合纵" in body
-            assert "Horizontal-Vertical Weaving" in body
-            assert "30 多个元素" in body
-            assert "30+ elements" in body
-            assert "Found it, but can't remember why." in body
+            assert "和普通 wiki 不一样" not in body
+            assert "Unlike a regular wiki" not in body
+            assert "连横合纵" not in body
+            assert "Horizontal-Vertical Weaving" not in body
+            assert "30 多个元素" not in body
+            assert "30+ elements" not in body
+            assert "Found it, but can't remember why." not in body
             assert "Why memit" not in body
             assert "为什么用 memit" not in body
             assert 'data-i18n="ben_h2"' not in body
@@ -262,7 +262,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert 'data-i18n="prob_turn"' not in body
             assert "No matter where you start, you can find it." not in body
             assert "不管从哪儿想起，都能找到。" not in body
-            assert "标题想不起来也没关系。" in body
+            assert "标题想不起来也没关系。" not in body
             assert "按当时遇到的问题搜就行" not in body
             assert "Copy this to your AI." in body
             assert "复制给你的 AI 就行。" in body
@@ -445,7 +445,7 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
             assert zh_ld_match is not None
             zh_ld = json.loads(zh_ld_match.group(1))
             assert zh_ld["@type"] == "SoftwareApplication"
-            assert zh_ld["description"] == _LANDING_ZH["positioning"]
+            assert zh_ld["description"] == _LANDING_ZH["hero_sub"]
 
             en_resp = await client.get(
                 "/",
