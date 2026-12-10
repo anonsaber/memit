@@ -71,7 +71,7 @@ html{-webkit-text-size-adjust:100%}
 .side-nodes{position:absolute;color:var(--accent);opacity:.28;pointer-events:none}
 .side-nodes.tr{top:24px;right:24px}
 .side-nodes.bl{bottom:24px;left:24px;transform:rotate(180deg)}
-.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem 4rem;min-width:0}
+.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem 1.5rem;min-width:0}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding:24px 0;border-bottom:1px solid var(--line);
@@ -289,7 +289,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   /* The flow panel is for PC / large displays only; on mobile the
      page is copy-first. */
   .side-art{display:none}
-  .wrap{max-width:56rem;padding:0 1.25rem 4rem}
+  .wrap{max-width:56rem;padding:0 1.25rem 1.5rem}
   .hero{padding-top:2.5rem}
 }
 @media (max-width:40rem){

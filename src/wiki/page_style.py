@@ -139,7 +139,7 @@ input:focus,select:focus{
 .hidden{display:none!important}
 .site-foot{
   display:flex;align-items:center;justify-content:center;gap:6px;
-  margin-top:48px;padding:24px 16px calc(24px + env(safe-area-inset-bottom));
+  margin-top:48px;padding:20px 16px calc(16px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);
   color:var(--faint);font-size:.8125rem;line-height:1.5;
 }

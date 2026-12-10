@@ -583,3 +583,9 @@ def test_every_page_carries_powered_by_memit_footer() -> None:
     for page in pages[1:]:
         assert 'Powered by <a href="https://github.com/anonsaber/memit"' in page
         assert 'rel="noopener">memit</a>' in page
+    # Footer sits close to the page bottom: 16px below the shared
+    # footer text, 1.5rem below the landing footer.
+    for page in pages[1:]:
+        assert "padding:20px 16px calc(16px + env(safe-area-inset-bottom))" in page
+    assert "padding:0 3rem 1.5rem" in pages[0]
+    assert "padding:0 1.25rem 1.5rem" in pages[0]
