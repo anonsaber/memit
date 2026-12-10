@@ -1,12 +1,12 @@
 ---
 name: memit
-description: Use or self-host memit, an AI-agent-oriented structured wiki on Cloudflare Workers with MCP, email and HTTP API entry points. Use when the user wants to save, find, update or maintain structured knowledge in a memit instance; when they ask to set up, deploy, connect to, or troubleshoot a memit deployment; or when working inside the memit repository itself.
+description: Use or self-host Memit, an AI-agent-oriented structured wiki on Cloudflare Workers with MCP, email and HTTP API entry points. Use when the user wants to save, find, update or maintain structured knowledge in a Memit instance; when they ask to set up, deploy, connect to, or troubleshoot a Memit deployment; or when working inside the Memit repository itself.
 ---
 
-# memit
+# Memit
 
 Memit is a wiki built for AI agents first and humans second. An agent throws
-raw material at it (chat, email, API); memit forces the material into a
+raw material at it (chat, email, API); Memit forces the material into a
 strict, flat, fully-required page contract, with evidence citations, a
 shelf-life date, and version history. There is no full wiki web UI yet:
 entries are MCP, email, and the HTTP API (while browsers on `GET /`
@@ -31,12 +31,12 @@ truth, not this file):
 ## First step: Ask which mode the user wants
 
 **Always ask the user first** before connecting or registering:
-1. **Using your own deployed memit** (or deploying a new one)? -> Follow **Mode B** (Deploy to Cloudflare, open `/admin` to create the first admin account without email verification, configure LLM, and generate an MCP token).
-2. **Connecting to someone else's existing memit** (e.g. a team or public instance)? -> Follow **Mode A**: confirm whether the user already has an account/token, and if not, **check whether self-registration is open** (`GET /api/v1/auth/status` or MCP `check_registration_status`) before attempting `POST /api/v1/auth/register`. Note that the reference demo (`https://memit.motofans.club`) has self-registration closed (`allow_self_registration: false`) and is read-only for visitors without an existing account.
+1. **Using your own deployed Memit** (or deploying a new one)? -> Follow **Mode B** (Deploy to Cloudflare, open `/admin` to create the first admin account without email verification, configure LLM, and generate an MCP token).
+2. **Connecting to someone else's existing Memit** (e.g. a team or public instance)? -> Follow **Mode A**: confirm whether the user already has an account/token, and if not, **check whether self-registration is open** (`GET /api/v1/auth/status` or MCP `check_registration_status`) before attempting `POST /api/v1/auth/register`. Note that the reference demo (`https://memit.motofans.club`) has self-registration closed (`allow_self_registration: false`) and is read-only for visitors without an existing account.
 
 ## Two modes
 
-### A. Use an existing memit
+### A. Use an existing Memit
 
 1. Get the base URL of the deployment (e.g.
    `https://memit.<subdomain>.workers.dev`) and, if the deployment requires
@@ -71,7 +71,7 @@ truth, not this file):
 8. For email material, see the pending-email flow in
    `references/usage.md`.
 
-### B. Set up your own memit
+### B. Set up your own Memit
 
 Follow `references/setup.md`: clone the repo, `uv sync`, create the D1
 database and R2 bucket, apply migrations, configure the LLM endpoint and
@@ -102,7 +102,7 @@ submission that breaks them is rejected whole; no version is created.
   version-conflict detection.
 - **Shelf-life, not reminders.** Every page carries `review_by`
   (a `YYYY-MM-DD` date) and `review_basis`. The date is shown to readers;
-  memit never sends reminders about it.
+  Memit never sends reminders about it.
 - **Updates are versioned and concurrent-safe.** Pass `base_revision`
   (the revision you read) when updating; a stale base is rejected.
   Every update records `change_note` (what changed and on what basis) and
@@ -134,6 +134,6 @@ module and committing it with the change, which deploys like any other
 source file. The zip contains `skill.json` with the deployed commit,
 `schema_version`, and `field_count` it was built from. If the live
 `get_wiki_contract` disagrees with this skill, the live contract wins.
-When working inside the memit repository, keep this skill in sync: if a
+When working inside the Memit repository, keep this skill in sync: if a
 change alters the contract, the endpoints, or the setup steps, update the
 matching reference file in the same change.

@@ -4,7 +4,7 @@
 # [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
 
 This is a promo page, not a manual. It assumes the visitor knows
-nothing about memit, wikis, or MCP. Structure follows the
+nothing about Memit, wikis, or MCP. Structure follows the
 landing-page-design skill, Part A first: headline (a complaint in the
 visitor's own voice, not an outcome slogan), subheadline (what and
 who), one primary CTA, and the footer entry points. Explanatory sections
@@ -34,7 +34,7 @@ _LANDING_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Paste something in and memit keeps it. Three months later, it's still there.">
+<meta name="description" content="Paste something in and Memit keeps it. Three months later, it's still there.">
 <link rel="canonical" href="https://memit.motofans.club/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Memit">
@@ -71,7 +71,8 @@ html{-webkit-text-size-adjust:100%}
 .side-nodes{position:absolute;color:var(--accent);opacity:.28;pointer-events:none}
 .side-nodes.tr{top:24px;right:24px}
 .side-nodes.bl{bottom:24px;left:24px;transform:rotate(180deg)}
-.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem 1.5rem;min-width:0}
+.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem calc(16px + env(safe-area-inset-bottom));min-width:0;display:flex;flex-direction:column;min-height:100dvh}
+.wrap main{flex:1}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding:24px 0;border-bottom:1px solid var(--line);
@@ -104,7 +105,7 @@ footer.foot .foot-links{
 }
 footer.foot a{color:var(--muted)}
 footer.foot a:hover{color:var(--accent)}
-footer.foot .foot-powered{text-align:center;color:var(--faint)}
+footer.foot .foot-powered{display:flex;align-items:center;justify-content:center;gap:.5rem;color:var(--faint)}
 footer.foot .foot-name{font-weight:500;color:var(--muted)}
 footer.foot .foot-github{display:inline-flex;align-items:center}
 footer.foot .foot-github svg{display:block;width:18px;height:18px}
@@ -289,7 +290,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   /* The flow panel is for PC / large displays only; on mobile the
      page is copy-first. */
   .side-art{display:none}
-  .wrap{max-width:56rem;padding:0 1.25rem 1.5rem}
+  .wrap{max-width:56rem;padding:0 1.25rem calc(16px + env(safe-area-inset-bottom))}
   .hero{padding-top:2.5rem}
 }
 @media (max-width:40rem){
@@ -307,7 +308,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   <aside class="side-art" aria-hidden="true">
     <svg class="side-nodes tr" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 100 L60 55 L105 70 M60 55 L85 15" stroke-dasharray="3 5"/><circle cx="20" cy="100" r="4" fill="currentColor" stroke="none"/><circle cx="60" cy="55" r="5" fill="currentColor" stroke="none"/><circle cx="105" cy="70" r="4" fill="currentColor" stroke="none"/><circle cx="85" cy="15" r="3" fill="currentColor" stroke="none"/></svg>
     <svg class="side-nodes bl" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 100 L60 55 L105 70 M60 55 L85 15" stroke-dasharray="3 5"/><circle cx="20" cy="100" r="4" fill="currentColor" stroke="none"/><circle cx="60" cy="55" r="5" fill="currentColor" stroke="none"/><circle cx="105" cy="70" r="4" fill="currentColor" stroke="none"/><circle cx="85" cy="15" r="3" fill="currentColor" stroke="none"/></svg>
-    <div class="flow-brand">__BRAND_MARK__<span class="brand-text"><span class="brand-name">memit<span class="dot">.</span></span><span class="brand-tag" data-i18n="brand_tag">The AI wiki that refuses to store lies</span></span></div>
+    <div class="flow-brand">__BRAND_MARK__<span class="brand-text"><span class="brand-name">Memit<span class="dot">.</span></span><span class="brand-tag" data-i18n="brand_tag">The AI wiki that refuses to store lies</span></span></div>
     <div class="flow">
       <div class="flow-card c1"><span class="flow-chip">__ICON_CPU__</span><div class="flow-body"><div class="flow-head"><span class="flow-step">01</span><span class="flow-title" data-i18n="flow_1">An agent submits a page</span></div><small data-i18n="flow_1s">Over MCP, like any other tool call</small></div></div>
       <div class="flow-link l1"></div>
@@ -322,7 +323,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   </aside>
 <div class="wrap">
   <header class="top">
-    <div class="wordmark">__BRAND_MARK__memit<span class="dot">.</span></div>
+    <div class="wordmark">__BRAND_MARK__Memit<span class="dot">.</span></div>
     <div class="top-actions">
       <a class="icon-btn" id="dashLink" href="/dash" aria-label="Sign in" title="Sign in">__LOGIN_ICON__</a>
       <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
@@ -332,9 +333,9 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   <main>
     <div class="hero">
       <h1 data-i18n="hero_headline">Every time I dig through old notes, I can't find the one I want.</h1>
-      <p class="sub" data-i18n="hero_sub">Paste something in and memit keeps it. Three months later, it's still there.</p>
+      <p class="sub" data-i18n="hero_sub">Paste something in and Memit keeps it. Three months later, it's still there.</p>
       <div class="cta-row">
-        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">Connect memit to your AI</button>
+        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">Connect Memit to your AI</button>
       </div>
     </div>
 
@@ -344,9 +345,8 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
     <div class="foot-links">
       <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
       <a href="/v1/health" data-i18n="foot_health">Health</a>
-      <a class="foot-github" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">__ICON_GITHUB__</a>
     </div>
-    <div class="foot-powered">Powered by <span class="foot-name">memit</span></div>
+    <div class="foot-powered">Powered by <span class="foot-name">Memit</span><a class="foot-github" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">__ICON_GITHUB__</a></div>
   </footer>
 </div>
 </div>
@@ -354,7 +354,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
 
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <h2 id="modalTitle" data-i18n="modal_title">Connect memit to your AI</h2>
+    <h2 id="modalTitle" data-i18n="modal_title">Connect Memit to your AI</h2>
     <p data-i18n="modal_body">Copy this to your AI.</p>
     <textarea id="installPrompt" readonly></textarea>
     <div class="cta-row">
@@ -372,8 +372,8 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
     en: {
       title: "Memit",
       hero_headline: "Every time I dig through old notes, I can't find the one I want.",
-      hero_sub: "Paste something in and memit keeps it. Three months later, it's still there.",
-      cta_connect: "Connect memit to your AI",
+      hero_sub: "Paste something in and Memit keeps it. Three months later, it's still there.",
+      cta_connect: "Connect Memit to your AI",
       brand_tag: "The AI wiki that refuses to store lies",
       flow_1: "An agent submits a page",
       flow_1s: "Over MCP, like any other tool call",
@@ -387,7 +387,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
       flow_5s: "Linked in every direction, findable later",
       foot_skill: "Skill package",
       foot_health: "Health",
-      modal_title: "Connect memit to your AI",
+      modal_title: "Connect Memit to your AI",
       modal_body: "Copy this to your AI.",
       modal_copy: "Copy",
       modal_download: "Download skill.zip",
@@ -395,13 +395,13 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
       copied: "Copied",
       sign_in: "Sign in",
       toggle_label: "Switch language",
-      prompt: "Install the memit skill (package: __ORIGIN__/download/skill.zip). Once installed, ask me first: 1) am I deploying my own memit instance, or 2) connecting to an existing instance (confirm I already have an account, or check whether open self-registration is enabled via GET /api/v1/auth/status or MCP check_registration_status first). Details are inside the package."
+      prompt: "Install the Memit skill (package: __ORIGIN__/download/skill.zip). Once installed, ask me first: 1) am I deploying my own Memit instance, or 2) connecting to an existing instance (confirm I already have an account, or check whether open self-registration is enabled via GET /api/v1/auth/status or MCP check_registration_status first). Details are inside the package."
     },
     zh: {
       title: "Memit",
       hero_headline: "每次翻旧笔记，都找不到要找的那篇",
-      hero_sub: "东西粘进来，memit 记好。三个月后还找得到。",
-      cta_connect: "把 memit 接进你的 AI",
+      hero_sub: "东西粘进来，Memit 记好。三个月后还找得到。",
+      cta_connect: "把 Memit 接进你的 AI",
       brand_tag: "拒绝存假话的 AI wiki",
       flow_1: "执行器提交一页",
       flow_1s: "走 MCP，和调用别的工具一样",
@@ -415,7 +415,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
       flow_5s: "每个方向都连着，以后找得回来",
       foot_skill: "技能包",
       foot_health: "健康检查",
-      modal_title: "把 memit 接进你的 AI",
+      modal_title: "把 Memit 接进你的 AI",
       modal_body: "复制给你的 AI 就行。",
       modal_copy: "复制",
       modal_download: "下载 skill.zip",
@@ -423,7 +423,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
       copied: "已复制",
       sign_in: "登录",
       toggle_label: "切换语言",
-      prompt: "帮我装上 memit 技能（技能包：__ORIGIN__/download/skill.zip）。装好后请先问我：1）要自己部署一套新的 memit，还是 2）连接别人的已有实例（请确认我已有账号，或先通过 GET /api/v1/auth/status 或 MCP check_registration_status 检查对方是否开放自助注册）。细节都在技能包里。"
+      prompt: "帮我装上 Memit 技能（技能包：__ORIGIN__/download/skill.zip）。装好后请先问我：1）要自己部署一套新的 Memit，还是 2）连接别人的已有实例（请确认我已有账号，或先通过 GET /api/v1/auth/status 或 MCP check_registration_status 检查对方是否开放自助注册）。细节都在技能包里。"
     }
   };
   var ZH_TIMEZONES = ["Asia/Shanghai", "Asia/Taipei", "Asia/Hong_Kong", "Asia/Macau", "Asia/Singapore"];
@@ -533,8 +533,8 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
 # two copies cannot drift silently.
 _LANDING_ZH: dict[str, str] = {
     "hero_headline": "每次翻旧笔记，都找不到要找的那篇",
-    "hero_sub": "东西粘进来，memit 记好。三个月后还找得到。",
-    "cta_connect": "把 memit 接进你的 AI",
+    "hero_sub": "东西粘进来，Memit 记好。三个月后还找得到。",
+    "cta_connect": "把 Memit 接进你的 AI",
     "brand_tag": "拒绝存假话的 AI wiki",
     "flow_1": "执行器提交一页",
     "flow_1s": "走 MCP，和调用别的工具一样",
@@ -548,7 +548,7 @@ _LANDING_ZH: dict[str, str] = {
     "flow_5s": "每个方向都连着，以后找得回来",
     "foot_skill": "技能包",
     "foot_health": "健康检查",
-    "modal_title": "把 memit 接进你的 AI",
+    "modal_title": "把 Memit 接进你的 AI",
     "modal_body": "复制给你的 AI 就行。",
     "modal_copy": "复制",
     "modal_download": "下载 skill.zip",

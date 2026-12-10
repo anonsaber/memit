@@ -85,18 +85,18 @@ _RESET_FORM_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Reset your memit password.">
-<title>Reset your memit password</title>
+<meta name="description" content="Reset your Memit password.">
+<title>Reset your Memit password</title>
 __FAVICON__
 <style>__STYLE__</style>
 </head>
 <body>
 <main class="wrap card">
 <header class="top">
-<span class="wordmark">__BRAND_MARK__memit</span>
+<span class="wordmark">__BRAND_MARK__Memit</span>
 <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
 </header>
-<h1 data-i18n="heading">Reset your memit password</h1>
+<h1 data-i18n="heading">Reset your Memit password</h1>
 <p class="muted" data-i18n="hint">At least 12 characters.</p>
 __NOTE__
 <form id="reset-form">
@@ -112,13 +112,13 @@ __NOTE__
 <button class="btn submit" type="submit" data-i18n="submit">Set new password</button>
 </form>
 <p id="result" role="status"></p>
-<p class="back"><a href="/" data-i18n="back_link">Back to memit</a></p>
+<p class="back"><a href="/" data-i18n="back_link">Back to Memit</a></p>
 <script>
 (function () {
   var I18N = {
     en: {
-      title: "Reset your memit password",
-      heading: "Reset your memit password",
+      title: "Reset your Memit password",
+      heading: "Reset your Memit password",
       hint: "At least 12 characters.",
       pw_label: "New password",
       confirm_label: "Confirm new password",
@@ -127,12 +127,12 @@ __NOTE__
       mismatch: "The two passwords do not match.",
       setting: "Setting your new password…",
       network_error: "Network error. Please try again.",
-      back_link: "Back to memit",
+      back_link: "Back to Memit",
       toggle_label: "Switch language"
     },
     zh: {
-      title: "重置 memit 密码",
-      heading: "重置 memit 密码",
+      title: "重置 Memit 密码",
+      heading: "重置 Memit 密码",
       hint: "至少 12 个字符。",
       pw_label: "新密码",
       confirm_label: "确认新密码",
@@ -141,7 +141,7 @@ __NOTE__
       mismatch: "两次输入的密码不一致。",
       setting: "正在设置新密码…",
       network_error: "网络出错，请重试。",
-      back_link: "回到 memit",
+      back_link: "回到 Memit",
       toggle_label: "切换语言"
     }
   };
@@ -216,13 +216,13 @@ __FAVICON__
 <body>
 <main class="wrap card">
 <header class="top">
-<span class="wordmark">__BRAND_MARK__memit</span>
+<span class="wordmark">__BRAND_MARK__Memit</span>
 <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
 </header>
 <div class="status-icon __RESULT__" aria-hidden="true">__MARK__</div>
 <h1 data-result="__RESULT__">__HEADING__</h1>
 <p class="muted">__MESSAGE__</p>
-<p class="back"><a class="btn-sec" href="/" data-i18n="back_link">Back to memit</a></p>
+<p class="back"><a class="btn-sec" href="/" data-i18n="back_link">Back to Memit</a></p>
 <script>
 (function () {
   var I18N = {
@@ -231,7 +231,7 @@ __FAVICON__
       title_fail: "Verification failed",
       heading_ok: "Your email is verified.",
       heading_fail: "This link did not work.",
-      back_link: "Back to memit",
+      back_link: "Back to Memit",
       toggle_label: "Switch language"
     },
     zh: {
@@ -239,7 +239,7 @@ __FAVICON__
       title_fail: "验证失败",
       heading_ok: "邮箱验证好了。",
       heading_fail: "这个链接已经不能用了。",
-      back_link: "回到 memit",
+      back_link: "回到 Memit",
       toggle_label: "切换语言"
     }
   };

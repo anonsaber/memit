@@ -288,11 +288,11 @@ def brand_icon_data_uri() -> str:
 
 
 def page_footer() -> str:
-    """Return the shared site footer: Powered by memit on its own line."""
+    """Return the shared site footer: Powered by Memit on its own line."""
     return (
         '<footer class="site-foot">Powered by '
         '<a href="https://github.com/anonsaber/memit" target="_blank" '
-        'rel="noopener">memit</a></footer>'
+        'rel="noopener">Memit</a></footer>'
     )
 
 

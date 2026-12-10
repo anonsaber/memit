@@ -122,9 +122,9 @@ async def _send_mail_best_effort(
 def _verification_email_body(base_url: str, token: str) -> tuple[str, str]:
     """Subject + text body for the registration verification email."""
     link = f"{base_url}/api/v1/auth/verify-email?token={token}"
-    subject = "Verify your memit email address"
+    subject = "Verify your Memit email address"
     body = (
-        "Thanks for registering on memit.\n\n"
+        "Thanks for registering on Memit.\n\n"
         f"Please verify your email address by opening this link:\n{link}\n\n"
         "The link is valid for 24 hours. If you did not register, ignore this email.\n"
     )
@@ -134,9 +134,9 @@ def _verification_email_body(base_url: str, token: str) -> tuple[str, str]:
 def _password_reset_email_body(base_url: str, token: str) -> tuple[str, str]:
     """Subject + text body for the password-reset email."""
     link = f"{base_url}/api/v1/auth/password-reset/form?token={token}"
-    subject = "Reset your memit password"
+    subject = "Reset your Memit password"
     body = (
-        "Someone requested a password reset for your memit account.\n\n"
+        "Someone requested a password reset for your Memit account.\n\n"
         f"Open this link to set a new password:\n{link}\n\n"
         "The link is valid for 1 hour. If you did not request this, ignore this email.\n"
     )
@@ -145,9 +145,9 @@ def _password_reset_email_body(base_url: str, token: str) -> tuple[str, str]:
 
 def _already_registered_email_body(base_url: str, token: str | None) -> tuple[str, str]:
     """Subject + text body telling an existing user about a new registration attempt."""
-    subject = "You already have a memit account"
+    subject = "You already have a Memit account"
     lines = [
-        "Someone tried to register with this email address, but it already has a memit account.",
+        "Someone tried to register with this email address, but it already has a Memit account.",
         "",
         "If it was you, log in with your existing password.",
     ]

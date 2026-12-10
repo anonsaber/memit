@@ -240,12 +240,12 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert ".side-art{display:none}" in body
             assert "Every time I dig through old notes, I can't find the one I want." in body
             assert "每次翻旧笔记，都找不到要找的那篇" in body
-            assert "Connect memit to your AI" in body
-            assert "把 memit 接进你的 AI" in body
-            assert "Connect memit to AI" not in body
-            assert "把 memit 接进 AI" not in body
-            assert "Paste something in and memit keeps it. Three months later, it's still there." in body
-            assert "东西粘进来，memit 记好。三个月后还找得到。" in body
+            assert "Connect Memit to your AI" in body
+            assert "把 Memit 接进你的 AI" in body
+            assert "Connect Memit to AI" not in body
+            assert "把 Memit 接进 AI" not in body
+            assert "Paste something in and Memit keeps it. Three months later, it's still there." in body
+            assert "东西粘进来，Memit 记好。三个月后还找得到。" in body
             assert "按当时遇到的问题搜，三个月后" not in body
             assert "和普通 wiki 不一样" not in body
             assert "Unlike a regular wiki" not in body
@@ -254,11 +254,11 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "30 多个元素" not in body
             assert "30+ elements" not in body
             assert "Found it, but can't remember why." not in body
-            assert "Why memit" not in body
-            assert "为什么用 memit" not in body
+            assert "Why Memit" not in body
+            assert "为什么用 Memit" not in body
             assert 'data-i18n="ben_h2"' not in body
-            assert "That's what memit is for." not in body
-            assert "这就是 memit 要解决的事。" not in body
+            assert "That's what Memit is for." not in body
+            assert "这就是 Memit 要解决的事。" not in body
             assert 'data-i18n="prob_turn"' not in body
             assert "No matter where you start, you can find it." not in body
             assert "不管从哪儿想起，都能找到。" not in body
@@ -280,8 +280,8 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "How it works" not in body
             assert "怎么用" not in body
             assert 'class="steps"' not in body
-            assert "One memit page looks like this." not in body
-            assert "一页 memit 长这样。" not in body
+            assert "One Memit page looks like this." not in body
+            assert "一页 Memit 长这样。" not in body
             assert "Context is lost" not in body
             assert "记录失去上下文" not in body
             assert "上下文丢失" not in body
@@ -304,9 +304,9 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "/download/skill.zip" in body
             assert "github.com/anonsaber/memit" in body
             assert "/mcp" not in body
-            assert "帮我装上 memit 技能" in body
+            assert "帮我装上 Memit 技能" in body
             assert "细节都在技能包里" in body
-            assert "Install the memit skill (package:" in body
+            assert "Install the Memit skill (package:" in body
             assert "Details are inside the package." in body
             assert "check_registration_status" in body
             assert "解压后按 SKILL.md 操作" not in body
@@ -316,7 +316,7 @@ async def test_root_serves_landing_page_to_browsers_and_json_to_api_clients() ->
             assert "unzip it, and follow SKILL.md" not in body
             assert "The service is at" not in body
             assert "memit-lang" in body
-            assert 'memit<span class="dot">.</span>' in body
+            assert 'Memit<span class="dot">.</span>' in body
             assert "36 fields" not in body
             assert "36 个字段" not in body
             assert "PAIN_POINTS.md" not in body
@@ -436,7 +436,7 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
             assert '<html lang="zh-CN">' in zh_body
             assert 'data-i18n="hero_headline">每次翻旧笔记，都找不到要找的那篇<' in zh_body
             assert 'data-i18n="hero_headline">Every time I dig' not in zh_body
-            assert 'data-i18n="cta_connect">把 memit 接进你的 AI<' in zh_body
+            assert 'data-i18n="cta_connect">把 Memit 接进你的 AI<' in zh_body
             assert ">EN</button>" not in zh_body
             assert 'aria-label="切换语言" title="切换语言"' in zh_body
             zh_ld_match = re.search(
@@ -544,7 +544,7 @@ async def test_force_https_redirect_defaults_on_and_can_be_disabled() -> None:
 
 
 def test_every_page_carries_powered_by_memit_footer() -> None:
-    """All self-contained HTML pages share the Powered by memit footer."""
+    """All self-contained HTML pages share the Powered by Memit footer."""
     from wiki.admin_page import build_admin_html
     from wiki.auth_pages import build_email_verified_html, build_password_reset_form_html
     from wiki.dash_page import build_dash_html
@@ -573,19 +573,24 @@ def test_every_page_carries_powered_by_memit_footer() -> None:
     for page in pages:
         assert page.count("Powered by") == 1
         assert "https://github.com/anonsaber/memit" in page
-    # Landing footer: one GitHub link only (icon); Powered by memit is
-    # plain text without the logo icon, on its own line after the links.
+    # Landing footer: one GitHub link only (icon), on the same line as
+    # Powered by Memit (capital M), after the skill/health links line.
     assert pages[0].count("https://github.com/anonsaber/memit") == 1
     assert 'aria-label="GitHub"' in pages[0]
-    assert '<div class="foot-powered">Powered by <span class="foot-name">memit</span></div>' in pages[0]
+    assert 'Powered by <span class="foot-name">Memit</span><a class="foot-github"' in pages[0]
     assert pages[0].index('class="foot-links"') < pages[0].index('class="foot-powered"')
-    # Shared footer: Powered by memit alone, text link, no logo icon.
+    assert pages[0].index('class="foot-powered"') < pages[0].index('class="foot-github"')
+    # Shared footer: Powered by Memit alone, text link, no logo icon.
     for page in pages[1:]:
         assert 'Powered by <a href="https://github.com/anonsaber/memit"' in page
-        assert 'rel="noopener">memit</a>' in page
-    # Footer sits close to the page bottom: 16px below the shared
-    # footer text, 1.5rem below the landing footer.
+        assert 'rel="noopener">Memit</a>' in page
+    # Footer sits close to the page bottom: 16px (+ safe area) below
+    # the footer text on every page, landing included. The landing
+    # column stretches to the viewport so its footer sticks to the
+    # bottom like the inner pages instead of hugging the content.
     for page in pages[1:]:
         assert "padding:20px 16px calc(16px + env(safe-area-inset-bottom))" in page
-    assert "padding:0 3rem 1.5rem" in pages[0]
-    assert "padding:0 1.25rem 1.5rem" in pages[0]
+    assert "padding:0 3rem calc(16px + env(safe-area-inset-bottom))" in pages[0]
+    assert "padding:0 1.25rem calc(16px + env(safe-area-inset-bottom))" in pages[0]
+    assert "display:flex;flex-direction:column;min-height:100dvh" in pages[0]
+    assert ".wrap main{flex:1}" in pages[0]

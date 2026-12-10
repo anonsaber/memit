@@ -1,4 +1,4 @@
-# Self-hosting memit
+# Self-hosting Memit
 
 > Reference deployment: Cloudflare Python Workers + D1 + R2 + Vectorize,
 > free tier preferred. Content review uses an OpenAI-compatible LLM

@@ -316,7 +316,7 @@ async def test_verify_email_marks_verified_and_renders_pages() -> None:
             page = await client.get(f"/api/v1/auth/verify-email?token={token}")
             assert page.status_code == 200
             assert "Your email is verified." in page.text
-            assert "Back to memit" in page.text
+            assert "Back to Memit" in page.text
             rec = await user_store.get_user_by_email("carol@example.com")
             assert rec is not None and rec.email_verified is True
 
@@ -356,8 +356,8 @@ async def test_reset_form_page_is_bilingual_single_language() -> None:
             assert ">中文</button>" not in body
             assert 'localStorage.getItem("memit-lang")' in body
             assert "Asia/Singapore" in body
-            assert "Reset your memit password" in body
-            assert "重置 memit 密码" in body
+            assert "Reset your Memit password" in body
+            assert "重置 Memit 密码" in body
             assert "New password / 新密码" not in body
             assert 'data-i18n="pw_label"' in body
             assert 'value="test-token"' in body

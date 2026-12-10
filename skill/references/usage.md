@@ -1,4 +1,4 @@
-# Using an existing memit (MCP, HTTP API, email)
+# Using an existing Memit (MCP, HTTP API, email)
 
 > Base URL in the examples below is `https://memit.example.workers.dev`.
 > Replace it with the deployment's real URL. All MCP calls go to
@@ -55,7 +55,7 @@ HTTP equivalents exist under `/api/v1/`: `GET /pages/{id}`,
 
 Rule: **search before you create.** If `find_similar_pages` returns a
 close match, update that page (with `base_revision`) instead of creating
-a duplicate. Duplication is one of the pains memit exists to kill.
+a duplicate. Duplication is one of the pains Memit exists to kill.
 
 The server enforces this on submit: creating a page that strongly
 resembles an existing readable page is rejected with status

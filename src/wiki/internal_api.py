@@ -848,8 +848,8 @@ def build_internal_api_routes(
                 {"ok": False, "status": "validation_failed", "message": str(exc)},
                 status_code=422,
             )
-        subject = str(body.get("subject") or "memit test email")
-        text_body = str(body.get("body") or "This is a test email from memit.")
+        subject = str(body.get("subject") or "Memit test email")
+        text_body = str(body.get("body") or "This is a test email from Memit.")
         try:
             await active_mailer.send_mail(to, subject, text_body)
         except JmapMailError as exc:

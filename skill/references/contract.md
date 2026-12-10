@@ -1,6 +1,6 @@
-# memit v1 contract (condensed reference)
+# Memit v1 contract (condensed reference)
 
-> Mirror of `docs/default-en/STRUCTURED_DATA.md` in the memit repository
+> Mirror of `docs/default-en/STRUCTURED_DATA.md` in the Memit repository
 > (`schema_version = 1`, 36 fields). The live contract returned by the
 > `get_wiki_contract` MCP tool always wins over this file. If the field
 > count there is larger than 36, the contract has grown: read the new
