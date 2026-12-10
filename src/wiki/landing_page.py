@@ -57,12 +57,20 @@ html{-webkit-text-size-adjust:100%}
   min-height:100dvh;display:grid;
   grid-template-columns:minmax(0,44%) minmax(0,56%);
 }
-/* Left panel: logo and the flow, on a clean ledger surface. No art
-   behind the cards; readability first. */
+/* Left panel: logo and the flow on a ledger surface. Ruled lines and
+   sparse corner nodes carry the richness; nothing sits behind card
+   text, readability first. */
 .side-art{
   position:sticky;top:0;height:100dvh;overflow:hidden;
-  border-right:1px solid var(--line);background:var(--surface-2);
+  border-right:1px solid var(--line);background-color:var(--surface-2);
+  background-image:repeating-linear-gradient(to bottom,
+    transparent 0,transparent 31px,
+    color-mix(in srgb,var(--line) 55%,transparent) 31px,
+    color-mix(in srgb,var(--line) 55%,transparent) 32px);
 }
+.side-nodes{position:absolute;color:var(--accent);opacity:.28;pointer-events:none}
+.side-nodes.tr{top:24px;right:24px}
+.side-nodes.bl{bottom:24px;left:24px;transform:rotate(180deg)}
 .wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem 4rem;min-width:0}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
@@ -119,54 +127,123 @@ footer.foot a:hover{color:var(--accent)}
    the same chip colors as /admin. */
 .flow-brand{
   position:absolute;top:40px;left:40px;display:flex;align-items:center;gap:16px;
-  font-size:1.75rem;font-weight:600;letter-spacing:-.01em;color:var(--text);
+  color:var(--text);
 }
-.flow-brand .brand-mark{width:48px;height:48px;border-radius:14px}
-.flow-brand .brand-mark svg{width:30px;height:30px}
+.flow-brand .brand-mark{width:56px;height:56px;border-radius:16px}
+.flow-brand .brand-mark svg{width:36px;height:36px}
+.flow-brand .brand-text{display:flex;flex-direction:column;gap:2px}
+.flow-brand .brand-name{font-size:1.875rem;font-weight:600;letter-spacing:-.01em;line-height:1.15}
+.flow-brand .brand-tag{font-size:.875rem;color:var(--muted);line-height:1.4}
 .flow-brand .dot{color:var(--accent)}
 .flow{
   position:absolute;inset:0;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:0;padding:112px 32px 48px;
+  align-items:center;justify-content:center;gap:0;padding:128px 32px 48px;
 }
 .flow-card{
-  width:min(340px,100%);padding:16px 20px 16px 24px;border-radius:14px;
+  --step:var(--accent);
+  width:min(360px,100%);padding:16px 20px;border-radius:16px;
   background:var(--surface);
   border:1px solid var(--line-strong);
-  border-left:4px solid var(--accent);
   box-shadow:0 4px 16px rgba(17,24,39,.07);
-  font-size:.9375rem;font-weight:600;line-height:1.45;color:var(--text);
-  opacity:.82;animation:flow-on 14s var(--ease-out) infinite;
+  display:flex;gap:14px;align-items:flex-start;
+  font-size:.9375rem;line-height:1.45;color:var(--text);
+  opacity:.86;animation:flow-on 14s var(--ease-out) infinite;
 }
-.flow-card.c2{border-left-color:#0e7490}
-.flow-card.c3{border-left-color:#b45309}
-.flow-card.c4{border-left-color:#15803d}
-.flow-card.c5{border-left-color:#db2777}
+.flow-card.c2{--step:#0e7490}
+.flow-card.c3{--step:#b45309}
+.flow-card.c4{--step:#15803d}
+.flow-card.c5{--step:#db2777}
 @media (prefers-color-scheme:dark){
   .flow-card{box-shadow:none}
-  .flow-card.c2{border-left-color:#67e8f9}
-  .flow-card.c3{border-left-color:#fbbf24}
-  .flow-card.c4{border-left-color:#4ade80}
-  .flow-card.c5{border-left-color:#f472b6}
+  .flow-card.c2{--step:#67e8f9}
+  .flow-card.c3{--step:#fbbf24}
+  .flow-card.c4{--step:#4ade80}
+  .flow-card.c5{--step:#f472b6}
 }
-.flow-card small{display:block;margin-top:4px;font-size:.8125rem;font-weight:400;color:var(--muted)}
-.flow-link{width:2px;height:24px;background:var(--line-strong)}
+.flow-chip{
+  flex-shrink:0;width:40px;height:40px;border-radius:12px;
+  display:flex;align-items:center;justify-content:center;
+  color:var(--step);
+  background:color-mix(in srgb,var(--step) 13%,var(--surface));
+  animation:flow-chip 14s var(--ease-out) infinite;
+}
+.flow-chip svg{width:20px;height:20px}
+.flow-body{flex:1;min-width:0}
+.flow-head{display:flex;align-items:baseline;gap:8px}
+.flow-step{
+  font-size:.75rem;font-weight:600;color:var(--step);
+  font-variant-numeric:tabular-nums;letter-spacing:.04em;
+}
+.flow-title{font-weight:600}
+.flow-card small{display:block;margin-top:2px;font-size:.8125rem;font-weight:400;color:var(--muted)}
+.flow-link{position:relative;width:2px;height:28px;background:var(--line-strong)}
+.flow-link::after{
+  content:"";position:absolute;left:50%;top:0;width:6px;height:6px;
+  border-radius:50%;background:var(--accent);
+  transform:translate(-50%,0);opacity:0;
+  animation:flow-dot 14s var(--ease-out) infinite;
+}
+.flow-link.l1::after{animation-delay:1.8s}
+.flow-link.l2::after{animation-delay:4.2s}
+.flow-link.l4::after{animation-delay:9s}
 .flow-link.back{
-  width:120px;height:24px;background:none;
+  width:132px;height:28px;background:none;
   border-left:2px dashed var(--warn-text);border-bottom:2px dashed var(--warn-text);
-  border-bottom-left-radius:12px;margin-right:220px;
+  border-bottom-left-radius:14px;margin-right:228px;
+  animation:flow-back 14s linear infinite;
 }
-.flow-bar{height:6px;margin-top:12px;border-radius:3px;background:var(--surface-2);overflow:hidden}
-.flow-bar i{display:block;height:100%;width:0;border-radius:3px;background:#0e7490;animation:flow-fill 14s var(--ease-out) infinite}
+.flow-link.back::after{
+  content:"";position:absolute;left:-5px;top:-2px;width:0;height:0;
+  border-left:4px solid transparent;border-right:4px solid transparent;
+  border-bottom:7px solid var(--warn-text);background:none;border-radius:0;
+  transform:none;opacity:.55;animation:flow-back-head 14s var(--ease-out) infinite;
+}
+.flow-bar{
+  position:relative;height:8px;margin-top:12px;border-radius:4px;
+  background:var(--surface-2);overflow:hidden;
+}
+.flow-bar i{display:block;height:100%;width:0;border-radius:4px;background:#0e7490;animation:flow-fill 14s var(--ease-out) infinite}
 @media (prefers-color-scheme:dark){.flow-bar i{background:#67e8f9}}
-.flow-pct{float:right;font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600}
+.flow-bar::after{
+  content:"";position:absolute;inset:0;
+  background-image:repeating-linear-gradient(to right,
+    transparent 0,transparent calc(10% - 1px),
+    var(--surface) calc(10% - 1px),var(--surface) 10%);
+}
+.flow-pct{margin-left:auto;font-variant-numeric:tabular-nums;color:#0e7490;font-weight:600}
+@media (prefers-color-scheme:dark){.flow-pct{color:#67e8f9}}
 .flow-pct::after{content:"62%";animation:flow-pct 14s steps(1) infinite}
-.flow-card.c1{animation-delay:0s}.flow-card.c2{animation-delay:2.2s}
-.flow-card.c3{animation-delay:4.6s}.flow-card.c4{animation-delay:7s}
-.flow-card.c5{animation-delay:9.4s}
+.flow-card.c1,.flow-card.c1 .flow-chip{animation-delay:0s}
+.flow-card.c2,.flow-card.c2 .flow-chip{animation-delay:2.2s}
+.flow-card.c3,.flow-card.c3 .flow-chip{animation-delay:4.6s}
+.flow-card.c4,.flow-card.c4 .flow-chip{animation-delay:7s}
+.flow-card.c5,.flow-card.c5 .flow-chip{animation-delay:9.4s}
 @keyframes flow-on{
-  0%,4%{opacity:.82;transform:none}
-  8%,20%{opacity:1;transform:translateY(-2px);box-shadow:0 10px 28px rgba(17,24,39,.13)}
-  26%,100%{opacity:.82;transform:none}
+  0%,4%{opacity:.86;transform:none;border-color:var(--line-strong)}
+  8%,20%{opacity:1;transform:translateY(-2px);
+    border-color:color-mix(in srgb,var(--step) 55%,var(--line-strong));
+    box-shadow:0 12px 28px rgba(17,24,39,.13)}
+  26%,100%{opacity:.86;transform:none;border-color:var(--line-strong)}
+}
+@keyframes flow-chip{
+  0%,4%{background:color-mix(in srgb,var(--step) 13%,var(--surface));color:var(--step)}
+  8%,20%{background:var(--step);color:#ffffff}
+  26%,100%{background:color-mix(in srgb,var(--step) 13%,var(--surface));color:var(--step)}
+}
+@keyframes flow-dot{
+  0%,2%{opacity:0;transform:translate(-50%,0)}
+  5%{opacity:1}
+  11%,100%{opacity:0;transform:translate(-50%,22px)}
+}
+@keyframes flow-back{
+  0%,32%{opacity:.45}
+  38%,52%{opacity:1}
+  58%,100%{opacity:.45}
+}
+@keyframes flow-back-head{
+  0%,32%{opacity:.4;transform:translateY(14px)}
+  42%,52%{opacity:1;transform:translateY(0)}
+  58%,100%{opacity:.4;transform:translateY(0)}
 }
 @keyframes flow-fill{
   0%,16%{width:62%} 24%,58%{width:62%}
@@ -175,23 +252,30 @@ footer.foot a:hover{color:var(--accent)}
 @keyframes flow-pct{
   0%,58%{content:"62%"} 66%,100%{content:"100%"}
 }
-.flow-graph{display:flex;gap:12px;margin-top:12px;align-items:center}
-.flow-graph i{width:10px;height:10px;border-radius:50%;background:var(--accent);opacity:.35;animation:flow-node 14s var(--ease-out) infinite}
+.flow-graph{position:relative;display:flex;gap:28px;margin-top:14px;align-items:center;padding-left:2px}
+.flow-graph::before{
+  content:"";position:absolute;left:7px;right:7px;top:50%;height:2px;
+  background:var(--line-strong);transform:translateY(-50%);
+}
+.flow-graph i{position:relative;width:12px;height:12px;border-radius:50%;background:var(--accent);opacity:.35;animation:flow-node 14s var(--ease-out) infinite}
 .flow-graph i:nth-child(2){background:#0e7490;animation-delay:.3s}
 .flow-graph i:nth-child(3){background:#b45309;animation-delay:.6s}
 .flow-graph i:nth-child(4){background:#15803d;animation-delay:.9s}
 .flow-graph i:nth-child(5){background:#db2777;animation-delay:1.2s}
 @keyframes flow-node{
   0%,66%{opacity:.35;transform:scale(1)}
-  74%,92%{opacity:1;transform:scale(1.25)}
+  74%,92%{opacity:1;transform:scale(1.3)}
   100%{opacity:.35;transform:scale(1)}
 }
 @media (prefers-reduced-motion:reduce){
-  .flow-card,.flow-bar i,.flow-pct::after,.flow-graph i{animation:none}
+  .flow-card,.flow-chip,.flow-bar i,.flow-pct::after,.flow-graph i,
+  .flow-link::after,.flow-link.back,.flow-link.back::after{animation:none}
   .flow-card{opacity:1}
   .flow-bar i{width:100%}
   .flow-pct::after{content:"100%"}
   .flow-graph i{opacity:1}
+  .flow-link::after{display:none}
+  .flow-link.back,.flow-link.back::after{opacity:1}
 }
 @media (max-width:59.99rem){
   .page-shell{display:block}
@@ -214,17 +298,19 @@ footer.foot a:hover{color:var(--accent)}
 <body>
 <div class="page-shell">
   <aside class="side-art" aria-hidden="true">
-    <div class="flow-brand">__BRAND_MARK__memit<span class="dot">.</span></div>
+    <svg class="side-nodes tr" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 100 L60 55 L105 70 M60 55 L85 15" stroke-dasharray="3 5"/><circle cx="20" cy="100" r="4" fill="currentColor" stroke="none"/><circle cx="60" cy="55" r="5" fill="currentColor" stroke="none"/><circle cx="105" cy="70" r="4" fill="currentColor" stroke="none"/><circle cx="85" cy="15" r="3" fill="currentColor" stroke="none"/></svg>
+    <svg class="side-nodes bl" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 100 L60 55 L105 70 M60 55 L85 15" stroke-dasharray="3 5"/><circle cx="20" cy="100" r="4" fill="currentColor" stroke="none"/><circle cx="60" cy="55" r="5" fill="currentColor" stroke="none"/><circle cx="105" cy="70" r="4" fill="currentColor" stroke="none"/><circle cx="85" cy="15" r="3" fill="currentColor" stroke="none"/></svg>
+    <div class="flow-brand">__BRAND_MARK__<span class="brand-text"><span class="brand-name">memit<span class="dot">.</span></span><span class="brand-tag" data-i18n="brand_tag">The AI wiki that refuses to store lies</span></span></div>
     <div class="flow">
-      <div class="flow-card c1"><span data-i18n="flow_1">An agent submits a page</span><small data-i18n="flow_1s">Over MCP, like any other tool call</small></div>
-      <div class="flow-link"></div>
-      <div class="flow-card c2"><span data-i18n="flow_2">Flat contract check</span><span class="flow-pct"></span><div class="flow-bar"><i></i></div><small data-i18n="flow_2s">30+ fields, all on one page</small></div>
-      <div class="flow-link"></div>
-      <div class="flow-card c3"><span data-i18n="flow_3">Server review sends it back</span><small data-i18n="flow_3s">A claim with no evidence behind it</small></div>
+      <div class="flow-card c1"><span class="flow-chip">__ICON_CPU__</span><div class="flow-body"><div class="flow-head"><span class="flow-step">01</span><span class="flow-title" data-i18n="flow_1">An agent submits a page</span></div><small data-i18n="flow_1s">Over MCP, like any other tool call</small></div></div>
+      <div class="flow-link l1"></div>
+      <div class="flow-card c2"><span class="flow-chip">__ICON_CHECK__</span><div class="flow-body"><div class="flow-head"><span class="flow-step">02</span><span class="flow-title" data-i18n="flow_2">Flat contract check</span><span class="flow-pct"></span></div><div class="flow-bar"><i></i></div><small data-i18n="flow_2s">30+ fields, all on one page</small></div></div>
+      <div class="flow-link l2"></div>
+      <div class="flow-card c3"><span class="flow-chip">__ICON_SHIELD__</span><div class="flow-body"><div class="flow-head"><span class="flow-step">03</span><span class="flow-title" data-i18n="flow_3">Server review sends it back</span></div><small data-i18n="flow_3s">A claim with no evidence behind it</small></div></div>
       <div class="flow-link back"></div>
-      <div class="flow-card c4"><span data-i18n="flow_4">Filled in, submitted again</span><small data-i18n="flow_4s">Evidence attached this time</small></div>
-      <div class="flow-link"></div>
-      <div class="flow-card c5"><span data-i18n="flow_5">Saved into the graph</span><div class="flow-graph"><i></i><i></i><i></i><i></i><i></i></div><small data-i18n="flow_5s">Linked in every direction, findable later</small></div>
+      <div class="flow-card c4"><span class="flow-chip">__ICON_CHECK__</span><div class="flow-body"><div class="flow-head"><span class="flow-step">04</span><span class="flow-title" data-i18n="flow_4">Filled in, submitted again</span></div><small data-i18n="flow_4s">Evidence attached this time</small></div></div>
+      <div class="flow-link l4"></div>
+      <div class="flow-card c5"><span class="flow-chip">__ICON_LOGO__</span><div class="flow-body"><div class="flow-head"><span class="flow-step">05</span><span class="flow-title" data-i18n="flow_5">Saved into the graph</span></div><div class="flow-graph"><i></i><i></i><i></i><i></i><i></i></div><small data-i18n="flow_5s">Linked in every direction, findable later</small></div></div>
     </div>
   </aside>
 <div class="wrap">
@@ -278,6 +364,7 @@ footer.foot a:hover{color:var(--accent)}
       hero_headline: "Every time I dig through old notes, I can't find the one I want.",
       hero_sub: "Paste something in and memit keeps it. Three months later, it's still there.",
       cta_connect: "Connect memit to your AI",
+      brand_tag: "The AI wiki that refuses to store lies",
       flow_1: "An agent submits a page",
       flow_1s: "Over MCP, like any other tool call",
       flow_2: "Flat contract check",
@@ -305,6 +392,7 @@ footer.foot a:hover{color:var(--accent)}
       hero_headline: "每次翻旧笔记，都找不到要找的那篇",
       hero_sub: "东西粘进来，memit 记好。三个月后还找得到。",
       cta_connect: "把 memit 接进你的 AI",
+      brand_tag: "拒绝存假话的 AI wiki",
       flow_1: "执行器提交一页",
       flow_1s: "走 MCP，和调用别的工具一样",
       flow_2: "扁平契约校验",
@@ -437,6 +525,7 @@ _LANDING_ZH: dict[str, str] = {
     "hero_headline": "每次翻旧笔记，都找不到要找的那篇",
     "hero_sub": "东西粘进来，memit 记好。三个月后还找得到。",
     "cta_connect": "把 memit 接进你的 AI",
+    "brand_tag": "拒绝存假话的 AI wiki",
     "flow_1": "执行器提交一页",
     "flow_1s": "走 MCP，和调用别的工具一样",
     "flow_2": "扁平契约校验",
@@ -540,6 +629,10 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     rendered = rendered.replace("__FAVICON__", favicon_link())
     rendered = rendered.replace("__BRAND_MARK__", brand_mark())
     rendered = rendered.replace("__LOGIN_ICON__", svg_icon("user"))
+    rendered = rendered.replace("__ICON_CPU__", svg_icon("cpu"))
+    rendered = rendered.replace("__ICON_CHECK__", svg_icon("check"))
+    rendered = rendered.replace("__ICON_SHIELD__", svg_icon("shield"))
+    rendered = rendered.replace("__ICON_LOGO__", svg_icon("logo"))
     rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)
     return _apply_server_lang(rendered, lang)
