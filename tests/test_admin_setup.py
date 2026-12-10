@@ -233,6 +233,8 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         # Sidebar is omitted on both desktop and mobile.
         assert 'id="sideNav"' not in page_zh.text
         assert "nav.side" not in page_zh.text
+        assert 'id="btnSignOut" class="icon-btn hidden"' in page_zh.text
+        assert "!(state.isAdmin && getToken())" in page_zh.text
         # Secret status is a plain sentence, not a cryptic badge pill.
         assert "当前使用 Cloudflare Secret 中配置的，可填写覆盖" in page_zh.text
         assert "当前使用这里保存的，可填写新的覆盖。" in page_zh.text

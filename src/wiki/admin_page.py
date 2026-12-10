@@ -355,7 +355,7 @@ function renderSections() {
   document.getElementById("section-login").classList.toggle("hidden", !showLogin);
   document.getElementById("settings").classList.toggle("hidden", !state.isAdmin);
   document.getElementById("layout").classList.toggle("solo", !state.isAdmin);
-  document.getElementById("btnSignOut").classList.toggle("hidden", !getToken());
+  document.getElementById("btnSignOut").classList.toggle("hidden", !(state.isAdmin && getToken()));
   const welcome = document.getElementById("welcomeLine");
   welcome.textContent = state.isAdmin && state.identity ? T.welcome + state.identity : "";
   welcome.classList.toggle("hidden", !(state.isAdmin && state.identity));
@@ -404,6 +404,7 @@ async function refresh() {
     await loadIdentity();
     await loadOauthClients();
   } else {
+    setToken("");
     state.identity = "";
   }
   renderSections();
