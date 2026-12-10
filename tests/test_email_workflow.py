@@ -432,7 +432,8 @@ async def test_pending_email_owner_is_registered_sender_else_processing_admin() 
             ok_b = await _mcp_call(
                 client,
                 "submit_from_pending_email",
-                {"email_id": email_b, "idempotency_key": "idem-owner-b", "page": page_b},
+                {"email_id": email_b, "idempotency_key": "idem-owner-b", "page": page_b,
+                 "confirm_new_page": True},
                 "tok-admin",
             )
             ok_b_data = json.loads(ok_b["content"][0]["text"])
@@ -470,7 +471,8 @@ async def test_pending_email_owner_is_registered_sender_else_processing_admin() 
             ok_c = await _mcp_call(
                 client,
                 "submit_from_pending_email",
-                {"email_id": pending_c.email_id, "idempotency_key": "idem-owner-c", "page": page_c},
+                {"email_id": pending_c.email_id, "idempotency_key": "idem-owner-c", "page": page_c,
+                 "confirm_new_page": True},
                 "tok-admin",
             )
             ok_c_data = json.loads(ok_c["content"][0]["text"])

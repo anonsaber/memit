@@ -29,6 +29,40 @@ from wiki.vector_index import (
 
 logger = logging.getLogger(__name__)
 
+# Similarity gate thresholds for server-side duplicate interception on page
+# creation. The token score weights shared tags 2.0, title terms 2.5,
+# symptom terms 3.0 and search-phrase terms 2.5, so a near-duplicate
+# (same title, tags and phrases) scores well above 40, while a distinct
+# page that merely shares a couple of tags and title words stays under
+# ~12. 35 therefore blocks duplicates without blocking neighbours, and a
+# semantic cosine of 0.85 (floor for surfacing is 0.6) means near-identical
+# meaning even when wording differs. Matches between the weak floor and
+# the strong gate only produce a hint on the saved response.
+STRONG_SIMILAR_SCORE = 35.0
+STRONG_SIMILAR_COSINE = 0.85
+WEAK_SIMILAR_SCORE = 12.0
+
+
+def is_strong_similar(match: Mapping[str, Any]) -> bool:
+    """Return True when a similar-page match is strong enough to block creation."""
+    semantic = match.get("semantic_score")
+    return float(match["score"]) >= STRONG_SIMILAR_SCORE or (
+        isinstance(semantic, (int, float)) and semantic >= STRONG_SIMILAR_COSINE
+    )
+
+
+def split_similar_matches(
+    matches: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split similar matches into (blocking strong, hint-only weak) lists."""
+    strong = [dict(m) for m in matches if is_strong_similar(m)]
+    weak = [
+        dict(m)
+        for m in matches
+        if not is_strong_similar(m) and float(m["score"]) >= WEAK_SIMILAR_SCORE
+    ]
+    return strong, weak
+
 _WORD_RE = re.compile(r"[a-z0-9_./:-]+|[\u4e00-\u9fff]+", re.IGNORECASE)
 
 
@@ -614,6 +648,9 @@ async def find_similar_wiki_pages(
                     "revision": revision,
                     "review_by": review_by,
                     "score": round(score, 3),
+                    "semantic_score": (
+                        round(vector_score, 3) if vector_score is not None else None
+                    ),
                     "reasons": reasons,
                 }
             )

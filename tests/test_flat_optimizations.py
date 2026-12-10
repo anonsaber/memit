@@ -215,7 +215,7 @@ async def test_flat_projection_revision_diff_source_reverse_lookup_impact_and_pd
                 }
             )
             dep["changed_blocks"].append("blk-inc-base")
-            assert (await client.post("/api/v1/pages/submit", headers=h_admin, json={"page": dep})).status_code == 201
+            assert (await client.post("/api/v1/pages/submit", headers=h_admin, json={"page": dep, "confirm_new_page": True})).status_code == 201
 
             secret_dep = copy.deepcopy(dep)
             secret_dep["page_id"] = "page-secret-dep"
@@ -223,7 +223,7 @@ async def test_flat_projection_revision_diff_source_reverse_lookup_impact_and_pd
                 await client.post(
                     "/api/v1/pages/submit",
                     headers=h_admin,
-                    json={"page": secret_dep, "read_restricted": True},
+                    json={"page": secret_dep, "read_restricted": True, "confirm_new_page": True},
                 )
             ).status_code == 201
 

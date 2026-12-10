@@ -27,6 +27,7 @@ from wiki.storage import (
     EmailAssetStore,
     IdempotencyRecord,
     PendingEmailRecord,
+    QueryStore,
     StoredAsset,
     UserStore,
     WikiStorage,
@@ -431,6 +432,8 @@ async def submit_from_pending_email(
     idempotency_key: str,
     vector_index: VectorIndex | None = None,
     user_store: UserStore | None = None,
+    query_store: QueryStore | None = None,
+    confirm_new_page: bool = False,
 ) -> SubmissionResult:
     """Submit a formal Wiki version from a pending email with strict idempotency.
 
@@ -561,6 +564,8 @@ async def submit_from_pending_email(
         requested_read_restricted=requested_read_restricted,
         vector_index=vector_index,
         owner_actor_id=owner_actor_id,
+        query_store=query_store,
+        confirm_new_page=confirm_new_page,
     )
     if not result.ok or result.page_id is None or result.revision is None:
         # Failure retains pending data untouched.

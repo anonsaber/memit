@@ -39,10 +39,33 @@ from wiki.contract import (
 )
 from wiki.fragments import resolve_page_inclusions
 from wiki.review import ContentReviewer
-from wiki.storage import ReviewLogEntry, StoredPageState, VersionConflictError, WikiStorage
+from wiki.search_graph import find_similar_wiki_pages, split_similar_matches
+from wiki.storage import (
+    QueryStore,
+    ReviewLogEntry,
+    StoredPageState,
+    VersionConflictError,
+    WikiStorage,
+)
 from wiki.vector_index import VectorIndex, VectorPageInput, build_page_embedding_text
 
 logger = logging.getLogger(__name__)
+
+SIMILAR_PAGE_GUIDANCE = (
+    "A strongly similar page already exists (see similar_pages). Do not create a "
+    "duplicate under a new page_id. Instead: read_wiki_page the existing page, "
+    "merge in whatever is missing or outdated (fill gaps, correct stale facts), "
+    "and submit the update with page_id set to the existing page and base_revision "
+    "set to its current revision. Only if this is genuinely a different topic, "
+    "resubmit the new page with confirm_new_page=true."
+)
+
+VERSION_CONFLICT_GUIDANCE = (
+    "The page already exists; this usually means an earlier submission already "
+    "saved. Do not rename page_id and create a duplicate. Instead: read_wiki_page "
+    "the existing page, merge in whatever is missing or outdated, and resubmit "
+    "with base_revision set to the current revision."
+)
 
 SubmissionStatus = Literal[
     "saved",
@@ -50,6 +73,7 @@ SubmissionStatus = Literal[
     "forbidden",
     "validation_failed",
     "version_conflict",
+    "similar_page_exists",
     "page_locked",
     "page_deleted",
     "review_rejected",
@@ -71,6 +95,7 @@ class SubmissionResult:
     review_by: str | None
     issues: tuple[dict[str, str], ...]
     review: dict[str, Any] | None
+    similar_pages: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize into a JSON-compatible dictionary."""
@@ -84,6 +109,7 @@ class SubmissionResult:
             "review_by": self.review_by,
             "issues": list(self.issues),
             "review": self.review,
+            "similar_pages": list(self.similar_pages),
         }
 
 
@@ -140,6 +166,7 @@ def _reject_submission(
     page_id: str | None,
     issues: list[dict[str, str]],
     review: dict[str, Any] | None,
+    similar_pages: Sequence[dict[str, Any]] = (),
 ) -> SubmissionResult:
     """Construct a rejection SubmissionResult without creating a formal version."""
     return SubmissionResult(
@@ -153,6 +180,7 @@ def _reject_submission(
         review_by=None,
         issues=tuple(issues),
         review=review,
+        similar_pages=tuple(similar_pages),
     )
 
 
@@ -255,6 +283,8 @@ async def submit_wiki_version(
     requested_read_restricted: bool | None,
     vector_index: VectorIndex | None = None,
     owner_actor_id: str | None = None,
+    query_store: QueryStore | None = None,
+    confirm_new_page: bool = False,
 ) -> SubmissionResult:
     """Execute the complete authorized submission pipeline shared by MCP and internal API.
 
@@ -262,7 +292,11 @@ async def submit_wiki_version(
     concurrency and lock checks, independent CREATE/MODIFY/MANAGE_PERMISSIONS authorization,
     and automated server-side LLM review before atomically saving a formal version.
     The author-access rule for a new page is built for owner_actor_id when given,
-    else the submitting principal.
+    else the submitting principal. When query_store is given, creating a page
+    that strongly resembles an existing readable page is rejected with
+    similar_page_exists plus merge guidance, unless confirm_new_page is set;
+    weaker matches are returned as hints on the saved result.
+    # [ACCEPTANCE]: 6. Search can retrieve previous records using symptoms or task descriptions and indicate similar records. Results and referenced material enforce read permissions.
     # [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
     """
     raw_page_id = str(page.get("page_id")) if isinstance(page, dict) and page.get("page_id") else None
@@ -327,6 +361,7 @@ async def submit_wiki_version(
 
     existing = await storage.get_page_state(page_id)
     rules = await storage.list_access_rules()
+    weak_similar_hints: tuple[dict[str, Any], ...] = ()
 
     if existing is None:
         if base_revision is not None or revision != 1:
@@ -365,6 +400,47 @@ async def submit_wiki_version(
                 [{"path": "$", "reason": decision.reason}],
                 None,
             )
+
+        if query_store is not None and not confirm_new_page:
+            similar = await find_similar_wiki_pages(
+                storage,
+                query_store,
+                principal,
+                source_ip,
+                str(page["title"]),
+                [str(item) for item in page["symptoms"]],
+                [str(item) for item in page["search_phrases"]],
+                [str(item) for item in page["tags"]],
+                5,
+                vector_index=vector_index,
+            )
+            strong, weak = split_similar_matches(similar["similar_pages"])
+            weak_similar_hints = tuple(weak[:3])
+            if strong:
+                top = strong[0]
+                return _reject_submission(
+                    "similar_page_exists",
+                    409,
+                    (
+                        f"Creation blocked: {len(strong)} strongly similar page(s) "
+                        f"already exist, closest is {top['page_id']!r} "
+                        f"(revision {top['revision']}). {SIMILAR_PAGE_GUIDANCE}"
+                    ),
+                    page_id,
+                    [
+                        {
+                            "path": "$.page_id",
+                            "reason": (
+                                f"Similar page {m['page_id']!r} (revision "
+                                f"{m['revision']}, score {m['score']}): "
+                                + "; ".join(m["reasons"])
+                            ),
+                        }
+                        for m in strong
+                    ],
+                    None,
+                    similar_pages=strong,
+                )
 
         # Defer writing the author rule until LLM review passes and save_version
         # runs atomically, so rejected or conflicting creates leave no orphan rule.
@@ -405,7 +481,8 @@ async def submit_wiki_version(
                 409,
                 (
                     f"Version conflict on {page_id!r}: current revision is "
-                    f"{existing.current_revision}, received base_revision={base_revision}."
+                    f"{existing.current_revision}, received base_revision={base_revision}. "
+                    + VERSION_CONFLICT_GUIDANCE
                 ),
                 page_id,
                 [
@@ -566,7 +643,7 @@ async def submit_wiki_version(
         return _reject_submission(
             "version_conflict",
             409,
-            str(exc),
+            f"{exc} {VERSION_CONFLICT_GUIDANCE}",
             page_id,
             [{"path": "$.revision", "reason": str(exc)}],
             review_meta,
@@ -593,13 +670,22 @@ async def submit_wiki_version(
         ok=True,
         status="saved",
         http_status=201 if base_revision is None else 200,
-        message=f"Saved formal version {saved.page_id} revision {saved.current_revision}.",
+        message=(
+            f"Saved formal version {saved.page_id} revision {saved.current_revision}."
+            + (
+                " Note: similar existing pages were found (see similar_pages); "
+                "consider merging into them next time instead of creating new pages."
+                if weak_similar_hints
+                else ""
+            )
+        ),
         page_id=saved.page_id,
         revision=saved.current_revision,
         read_restricted=saved.read_restricted,
         review_by=str(page["review_by"]),
         issues=(),
         review=review_meta,
+        similar_pages=weak_similar_hints,
     )
 
 

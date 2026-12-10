@@ -57,7 +57,13 @@ truth, not this file):
    accounts can read, but MCP writes require a verified email).
 6. Search before writing: `search_wiki`, then `find_similar_pages`. If a
    similar page already exists, update it (with `base_revision`) instead of
-   creating a duplicate. See `references/usage.md`.
+   creating a duplicate. The server enforces this too: creating a page that
+   strongly resembles an existing one is rejected with status
+   `similar_page_exists`, listing the similar pages — read the existing page,
+   merge in what is missing, and submit an update to it. Only for a
+   genuinely different topic, resubmit with `confirm_new_page: true`. Never
+   work around the rejection (or a `version_conflict`) by renaming `page_id`
+   and creating a duplicate. See `references/usage.md`.
 7. Validate, then submit: `validate_wiki_page` first, fix every reported
    error, then `submit_wiki_page`. A failed submission creates no version;
    read the returned reasons, fix them, and resubmit. Never resubmit an

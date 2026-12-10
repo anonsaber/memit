@@ -57,6 +57,19 @@ Rule: **search before you create.** If `find_similar_pages` returns a
 close match, update that page (with `base_revision`) instead of creating
 a duplicate. Duplication is one of the pains memit exists to kill.
 
+The server enforces this on submit: creating a page that strongly
+resembles an existing readable page is rejected with status
+`similar_page_exists` (HTTP 409). The response lists `similar_pages`
+(page_id, title, revision, score, reasons) and tells you what to do:
+`read_wiki_page` the existing page, merge in whatever is missing or
+outdated, and submit the update with that page's `page_id` and its
+current revision as `base_revision`. Do not rename `page_id` to get
+around it — the same applies to `version_conflict`, which usually means
+an earlier submission already saved. Only when the topic is genuinely
+different, resubmit the new page with `confirm_new_page: true`. Weaker
+matches do not block: the saved response then carries `similar_pages`
+as a hint to consider merging next time.
+
 ## 3. Submit (MCP)
 
 1. Build the page object: all 36 fields, flat, citations on every fact
@@ -134,7 +147,9 @@ HTTP equivalents: `GET /api/v1/maintenance/health`,
 
 - Submitting without calling `get_wiki_contract` first, then wondering
   why a field is rejected (the contract may have grown past 36 fields).
-- Creating a new page when `find_similar_pages` already found one.
+- Creating a new page when `find_similar_pages` already found one, or
+  renaming `page_id` after a `similar_page_exists` / `version_conflict`
+  rejection instead of updating the existing page.
 - Updating without `base_revision`, or with a stale one (concurrency
   rejection).
 - Citing a source id that is not declared in the page's own `sources`

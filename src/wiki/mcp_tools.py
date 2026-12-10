@@ -126,7 +126,11 @@ SUBMIT_TOOL_DESCRIPTION = (
     "Enforces authentication, actor_id match, independent create/modify/manage_permissions "
     "authorization, optimistic concurrency (base_revision), structural and cross-reference "
     "validation, and automated server-side LLM content review before saving. Any failure rejects "
-    "the submission without creating a version."
+    "the submission without creating a version. Creating a page that strongly resembles an "
+    "existing readable page is rejected with status similar_page_exists and the similar pages "
+    "listed: read the existing page, merge in what is missing, and submit an update to it "
+    "instead of creating a duplicate; pass confirm_new_page=true only for a genuinely "
+    "different topic."
 )
 
 CONTRACT_TOOL_DESCRIPTION = (
@@ -169,6 +173,15 @@ def build_submit_page_input_schema() -> dict[str, Any]:
                 ),
             },
         },
+            "confirm_new_page": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "Only for creating a genuinely new topic after a "
+                    "similar_page_exists rejection. Leave false otherwise: when a "
+                    "similar page exists, update that page instead of duplicating it."
+                ),
+            },
         "required": ["page"],
         "additionalProperties": False,
         "description": SUBMIT_TOOL_DESCRIPTION,
@@ -242,6 +255,7 @@ def build_submit_pending_input_schema() -> dict[str, Any]:
             "page": PAGE_SCHEMA,
             "base_revision": {"type": ["integer", "null"], "minimum": 1},
             "read_restricted": {"type": ["boolean", "null"]},
+            "confirm_new_page": {"type": "boolean", "default": False},
         },
         "required": ["email_id", "idempotency_key", "page"],
         "additionalProperties": False,
@@ -296,6 +310,7 @@ def build_wiki_tools(
         page: dict[str, Any],
         base_revision: int | None = None,
         read_restricted: bool | None = None,
+        confirm_new_page: bool = False,
     ) -> dict[str, Any]:
         """Submit a flat v1 formal Wiki version through the shared authorized pipeline."""
         sec = get_current_security_state()
@@ -308,6 +323,8 @@ def build_wiki_tools(
             base_revision=base_revision,
             requested_read_restricted=read_restricted,
             vector_index=vector_index,
+            query_store=query_store,
+            confirm_new_page=confirm_new_page,
         )
         return result.to_dict()
 
@@ -567,6 +584,7 @@ def build_wiki_tools(
         page: dict[str, Any],
         base_revision: int | None = None,
         read_restricted: bool | None = None,
+        confirm_new_page: bool = False,
     ) -> dict[str, Any]:
         """Submit a formal version from a claimed pending email with idempotent retries."""
         sec = get_current_security_state()
@@ -584,6 +602,8 @@ def build_wiki_tools(
             idempotency_key=idempotency_key,
             vector_index=vector_index,
             user_store=user_store,
+            query_store=query_store,
+            confirm_new_page=confirm_new_page,
         )
         return result.to_dict()
 

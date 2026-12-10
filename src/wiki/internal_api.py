@@ -252,6 +252,17 @@ def build_internal_api_routes(
                 status_code=400,
             )
 
+        raw_confirm = body.get("confirm_new_page", False)
+        if not isinstance(raw_confirm, bool):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "validation_failed",
+                    "message": "confirm_new_page must be a boolean.",
+                },
+                status_code=400,
+            )
+
         sec = get_current_security_state()
         result = await submit_wiki_version(
             storage=storage,
@@ -262,6 +273,8 @@ def build_internal_api_routes(
             base_revision=base_revision,
             requested_read_restricted=requested_restricted,
             vector_index=vector_index,
+            query_store=query_store,
+            confirm_new_page=raw_confirm,
         )
         return JSONResponse(result.to_dict(), status_code=result.http_status)
 
