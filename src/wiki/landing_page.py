@@ -412,6 +412,8 @@ header.top{
 
   function detectLang() {
     try {
+      var m = document.cookie.match(/(?:^|; )memit-lang=(en|zh)(?:;|$)/);
+      if (m) return m[1];
       var stored = window.localStorage.getItem("memit-lang");
       if (stored === "zh" || stored === "en") return stored;
     } catch (e) {}
@@ -442,6 +444,7 @@ header.top{
     toggle.title = dict.toggle_label;
     document.getElementById("installPrompt").value = dict.prompt.replace(/__ORIGIN__/g, origin);
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
+    document.cookie = "memit-lang=" + lang + "; Path=/; Max-Age=31536000; SameSite=Lax" + (window.location.protocol === "https:" ? "; Secure" : "");
   }
 
   var toastTimer = null;
@@ -568,6 +571,34 @@ def server_lang_from_accept_language(accept_language: str) -> str:
     """
     first = accept_language.split(",")[0].strip().lower()
     return "zh" if first.startswith("zh") else "en"
+
+
+LANG_COOKIE = "memit-lang"
+
+
+def lang_from_cookie(cookie_header: str) -> str:
+    """Return the user's saved UI language from the cookie, or ""."""
+    for part in cookie_header.split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == LANG_COOKIE and value.strip().lower() in {"en", "zh"}:
+            return value.strip().lower()
+    return ""
+
+
+def resolve_ui_lang(query_lang: str, cookie_header: str, accept_language: str) -> str:
+    """Saved user choice wins: explicit ?lang=, then cookie, then browser."""
+    raw = query_lang.strip().lower()
+    if raw in {"en", "zh"}:
+        return raw
+    saved = lang_from_cookie(cookie_header)
+    if saved:
+        return saved
+    return server_lang_from_accept_language(accept_language)
+
+
+def lang_cookie_header(lang: str, secure: bool) -> str:
+    attrs = f"{LANG_COOKIE}={lang}; Path=/; Max-Age=31536000; SameSite=Lax"
+    return attrs + "; Secure" if secure else attrs
 
 
 _I18N_TEXT_RE = re.compile(r'(<[^>]*data-i18n="([^"]+)"[^>]*>)([^<]*)(<)')

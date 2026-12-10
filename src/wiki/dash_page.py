@@ -263,6 +263,11 @@ def build_dash_html(lang: Lang) -> str:
     js = _DASH_JS.replace("__OAUTH_JS__", OAUTH_CLIENTS_JS).replace(
         "__STRINGS_JSON__", json.dumps(t, ensure_ascii=False)
     )
+    js = (
+        'try{localStorage.setItem("memit-lang","' + lang + '");}catch(e){}'
+        'document.cookie="memit-lang=' + lang + '; Path=/; Max-Age=31536000; SameSite=Lax"'
+        '+(location.protocol==="https:"?"; Secure":"");'
+    ) + js
     esc = html.escape
 
     login_body = (

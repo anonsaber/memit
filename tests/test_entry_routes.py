@@ -487,6 +487,38 @@ async def test_root_serves_chinese_landing_html_for_chinese_accept_language() ->
 
 
 @pytest.mark.asyncio
+async def test_saved_language_cookie_wins_across_pages() -> None:
+    """A manually switched language persists: cookie beats Accept-Language
+    on every page, and an explicit ?lang= switch writes the cookie."""
+    app = create_asgi_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            # Saved zh + English browser -> Chinese landing and admin.
+            for path in ["/", "/admin", "/dash"]:
+                resp = await client.get(
+                    path,
+                    headers={
+                        "Accept": "text/html",
+                        "Accept-Language": "en-US,en;q=0.9",
+                        "Cookie": "memit-lang=zh",
+                    },
+                )
+                assert resp.status_code == 200, path
+                assert 'lang="zh' in resp.text, path
+            # Explicit switch on /admin writes the cookie for other pages.
+            resp = await client.get(
+                "/admin?lang=en", headers={"Accept": "text/html", "Cookie": "memit-lang=zh"}
+            )
+            assert 'lang="en"' in resp.text
+            assert "memit-lang=en" in resp.headers.get("set-cookie", "")
+            # Client toggles persist to cookie + localStorage too.
+            resp = await client.get("/", headers={"Accept": "text/html"})
+            assert 'document.cookie = "memit-lang="' in resp.text
+            assert 'localStorage.setItem("memit-lang"' in resp.text
+
+
+@pytest.mark.asyncio
 async def test_force_https_redirect_defaults_on_and_can_be_disabled() -> None:
     """Worker app forces HTTP -> HTTPS (308) by default and honors FORCE_HTTPS_REDIRECT=false."""
     default_app = create_worker_asgi_app(None)

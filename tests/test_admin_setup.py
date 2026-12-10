@@ -171,6 +171,9 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert "No email verification needed" in page_en.text
         assert "take over this instance" in page_en.text
 
+        # ?lang=en above saved the choice in a cookie; clear it so the
+        # browser-language fallback is what decides here.
+        client.cookies.clear()
         page_zh = await client.get("/admin", headers={"Accept-Language": "zh-CN,zh;q=0.9"})
         assert page_zh.status_code == 200
         assert "Memit 管理" in page_zh.text

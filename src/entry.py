@@ -61,7 +61,7 @@ from wiki.jmap_mail import (
     WorkersFetchJmapTransport,
     build_jmap_mail_sender,
 )
-from wiki.landing_page import build_landing_html, server_lang_from_accept_language
+from wiki.landing_page import build_landing_html, lang_cookie_header, resolve_ui_lang
 from wiki.maintenance import run_and_record_health_scan
 from wiki.mcp_tools import create_wiki_mcp_server
 from wiki.oauth_pages import build_oauth_authorize_html, build_oauth_error_html
@@ -477,7 +477,7 @@ def build_asgi_app(
         """
         accept = request.headers.get("accept", "")
         if "text/html" in accept.lower():
-            lang = server_lang_from_accept_language(request.headers.get("accept-language", ""))
+            lang = resolve_ui_lang("", request.headers.get("cookie", ""), request.headers.get("accept-language", ""))
             return HTMLResponse(
                 build_landing_html(BUILD_INFO, FIELD_COUNT, lang),
                 headers=_LANDING_HTML_HEADERS,
@@ -540,8 +540,8 @@ def build_asgi_app(
         }
         accept = request.headers.get("accept", "")
         if "text/html" in accept.lower():
-            lang = server_lang_from_accept_language(
-                request.headers.get("accept-language", "")
+            lang = resolve_ui_lang(
+                "", request.headers.get("cookie", ""), request.headers.get("accept-language", "")
             )
             return HTMLResponse(
                 build_health_html(
@@ -565,21 +565,26 @@ def build_asgi_app(
     @mcp_server.custom_route("/admin", methods=["GET"])
     async def admin_page_handler(request: Request) -> Response:
         """Serve the lightweight zero-build /admin settings page."""
-        raw_lang = request.query_params.get("lang", "").strip().lower()
-        if raw_lang in {"en", "zh"}:
-            lang = raw_lang
-        else:
-            lang = server_lang_from_accept_language(request.headers.get("accept-language", ""))
+        lang = _resolve_ui_lang(request)
         return HTMLResponse(
             build_admin_html(lang),  # type: ignore[arg-type]
-            headers=_LANDING_HTML_HEADERS,
+            headers=_ui_headers(request, lang),
         )
 
     def _resolve_ui_lang(request: Request) -> str:
-        raw_lang = request.query_params.get("lang", "").strip().lower()
-        if raw_lang in {"en", "zh"}:
-            return raw_lang
-        return server_lang_from_accept_language(request.headers.get("accept-language", ""))
+        return resolve_ui_lang(
+            request.query_params.get("lang", ""),
+            request.headers.get("cookie", ""),
+            request.headers.get("accept-language", ""),
+        )
+
+    def _ui_headers(request: Request, lang: str) -> dict[str, str]:
+        headers = dict(_LANDING_HTML_HEADERS)
+        if request.query_params.get("lang", "").strip().lower() in {"en", "zh"}:
+            headers["set-cookie"] = lang_cookie_header(
+                lang, request.url.scheme == "https"
+            )
+        return headers
 
     async def _resolve_oauth_origin(request: Request) -> str:
         if runtime_config_holder is not None:
@@ -596,7 +601,7 @@ def build_asgi_app(
         lang = _resolve_ui_lang(request)
         return HTMLResponse(
             build_dash_html(lang),  # type: ignore[arg-type]
-            headers=_LANDING_HTML_HEADERS,
+            headers=_ui_headers(request, lang),
         )
 
     @mcp_server.custom_route("/.well-known/oauth-protected-resource", methods=["GET"])

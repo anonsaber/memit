@@ -67,6 +67,8 @@ _LANG_DETECT_JS = """
 
   function detectLang() {
     try {
+      var m = document.cookie.match(/(?:^|; )memit-lang=(en|zh)(?:;|$)/);
+      if (m) return m[1];
       var stored = window.localStorage.getItem("memit-lang");
       if (stored === "zh" || stored === "en") return stored;
     } catch (e) {}
@@ -165,6 +167,7 @@ __LANG_SCRIPT__
     toggle.setAttribute("aria-label", dict.toggle_label);
     toggle.title = dict.toggle_label;
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
+    document.cookie = "memit-lang=" + lang + "; Path=/; Max-Age=31536000; SameSite=Lax" + (window.location.protocol === "https:" ? "; Secure" : "");
   }
 
   applyLang(detectLang());
@@ -269,6 +272,7 @@ __LANG_SCRIPT__
     toggle.setAttribute("aria-label", dict.toggle_label);
     toggle.title = dict.toggle_label;
     try { window.localStorage.setItem("memit-lang", lang); } catch (e) {}
+    document.cookie = "memit-lang=" + lang + "; Path=/; Max-Age=31536000; SameSite=Lax" + (window.location.protocol === "https:" ? "; Secure" : "");
   }
 
   applyLang(detectLang());
