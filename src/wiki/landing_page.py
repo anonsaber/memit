@@ -97,14 +97,14 @@ header.top{
 footer.foot{
   margin-top:4rem;padding-top:1.5rem;border-top:1px solid var(--line);
   color:var(--muted);font-size:.875rem;
+  display:flex;flex-direction:column;gap:.75rem;
+}
+footer.foot .foot-links{
   display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.5rem;
 }
 footer.foot a{color:var(--muted)}
 footer.foot a:hover{color:var(--accent)}
-footer.foot .foot-powered{
-  display:inline-flex;align-items:center;gap:6px;margin-right:auto;color:var(--faint);
-}
-footer.foot .foot-powered svg{display:block;width:16px;height:16px;color:var(--accent)}
+footer.foot .foot-powered{text-align:center;color:var(--faint)}
 footer.foot .foot-name{font-weight:500;color:var(--muted)}
 footer.foot .foot-github{display:inline-flex;align-items:center}
 footer.foot .foot-github svg{display:block;width:18px;height:18px}
@@ -341,10 +341,12 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   </main>
 
   <footer class="foot">
-    <span class="foot-powered">Powered by __ICON_LOGO__<span class="foot-name">memit</span></span>
-    <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
-    <a href="/v1/health" data-i18n="foot_health">Health</a>
-    <a class="foot-github" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">__ICON_GITHUB__</a>
+    <div class="foot-links">
+      <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
+      <a href="/v1/health" data-i18n="foot_health">Health</a>
+      <a class="foot-github" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">__ICON_GITHUB__</a>
+    </div>
+    <div class="foot-powered">Powered by <span class="foot-name">memit</span></div>
   </footer>
 </div>
 </div>

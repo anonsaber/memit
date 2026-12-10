@@ -573,6 +573,13 @@ def test_every_page_carries_powered_by_memit_footer() -> None:
     for page in pages:
         assert page.count("Powered by") == 1
         assert "https://github.com/anonsaber/memit" in page
-    # Landing footer: one GitHub link only (icon), Powered by is plain text.
+    # Landing footer: one GitHub link only (icon); Powered by memit is
+    # plain text without the logo icon, on its own line after the links.
     assert pages[0].count("https://github.com/anonsaber/memit") == 1
     assert 'aria-label="GitHub"' in pages[0]
+    assert '<div class="foot-powered">Powered by <span class="foot-name">memit</span></div>' in pages[0]
+    assert pages[0].index('class="foot-links"') < pages[0].index('class="foot-powered"')
+    # Shared footer: Powered by memit alone, text link, no logo icon.
+    for page in pages[1:]:
+        assert 'Powered by <a href="https://github.com/anonsaber/memit"' in page
+        assert 'rel="noopener">memit</a>' in page
