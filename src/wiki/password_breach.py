@@ -15,8 +15,6 @@ import logging
 from http import HTTPMethod
 from typing import Protocol
 
-from wiki.common_passwords import COMMON_PASSWORDS
-
 # [FIRST_PRINCIPLES]: Prefer a single flat module over a nested provider tree.
 HIBP_RANGE_URL = "https://api.pwnedpasswords.com/range/{prefix}"
 HIBP_TIMEOUT_SECONDS = 5.0
@@ -59,6 +57,8 @@ class WorkersFetchTextGetter:
 
 def is_common_password(password: str) -> bool:
     """Check the bundled top-10,000 common-password list (offline fallback)."""
+    from wiki.common_passwords import COMMON_PASSWORDS  # lazy: 10k-entry set
+
     return password in COMMON_PASSWORDS
 
 

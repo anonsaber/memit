@@ -88,7 +88,6 @@ from wiki.seo_geo import (
     get_og_image_bytes,
     resolve_public_origin,
 )
-from wiki.skill_zip import build_skill_zip_bytes
 from wiki.storage import (
     D1EmailAssetStore,
     D1QueryStore,
@@ -806,6 +805,8 @@ def build_asgi_app(
         """
         global _SKILL_ZIP_BYTES
         if _SKILL_ZIP_BYTES is None:
+            from wiki.skill_zip import build_skill_zip_bytes  # lazy: skill package
+
             _SKILL_ZIP_BYTES = build_skill_zip_bytes()
         return Response(
             content=_SKILL_ZIP_BYTES,

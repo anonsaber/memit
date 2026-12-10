@@ -70,7 +70,7 @@ def tokenize_text(raw: str) -> set[str]:
     """Tokenize mixed English/Chinese text into searchable terms and CJK bigrams."""
     tokens: set[str] = set()
     for match in _WORD_RE.findall(raw.lower()):
-        if re.match(r"^[\u4e00-\u9fff]+$", match):
+        if "\u4e00" <= match[0] <= "\u9fff":
             tokens.add(match)
             if len(match) >= 2:
                 for i in range(len(match) - 1):

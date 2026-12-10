@@ -637,7 +637,19 @@ def _apply_server_lang(rendered: str, lang: str) -> str:
     return out
 
 
+_LANDING_HTML_CACHE: dict[str, str] = {}
+
+
 def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: str) -> str:
+    """Render the landing page, cached per language (static per deploy)."""
+    cached = _LANDING_HTML_CACHE.get(lang)
+    if cached is None:
+        cached = _render_landing_html(build_info, field_count, lang)
+        _LANDING_HTML_CACHE[lang] = cached
+    return cached
+
+
+def _render_landing_html(build_info: Mapping[str, str], field_count: int, lang: str) -> str:
     """Render the landing page.
 
     `build_info` and `field_count` are accepted for call-site compatibility;

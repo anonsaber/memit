@@ -190,3 +190,19 @@ async def test_version_conflict_tells_agent_to_merge_not_rename() -> None:
     assert conflict.status == "version_conflict"
     assert "Do not rename page_id" in conflict.message
     assert "read_wiki_page" in conflict.message
+
+
+@pytest.mark.asyncio
+async def test_similar_check_failure_degrades_instead_of_blocking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing similar check (resource pressure) must not kill creation."""
+    import wiki.submission as submission_module
+
+    async def _boom(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        raise RuntimeError("resource pressure")
+
+    monkeypatch.setattr(submission_module, "find_similar_wiki_pages", _boom)
+    storage, query_store = await _setup()
+    saved = await _submit(storage, query_store, _reviewer(1), make_valid_pdf_install_page())
+    assert saved.ok is True

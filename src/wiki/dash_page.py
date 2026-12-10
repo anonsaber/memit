@@ -256,7 +256,19 @@ refreshDash();
 """
 
 
+_DASH_HTML_CACHE: dict[str, str] = {}
+
+
 def build_dash_html(lang: Lang) -> str:
+    """Render /dash, cached per language (static per deploy)."""
+    cached = _DASH_HTML_CACHE.get(lang)
+    if cached is None:
+        cached = _render_dash_html(lang)
+        _DASH_HTML_CACHE[lang] = cached
+    return cached
+
+
+def _render_dash_html(lang: Lang) -> str:
     """Render the self-contained /dash user dashboard matching /admin's frontend."""
     t = _STRINGS[lang]
     alt_lang = "zh" if lang == "en" else "en"

@@ -746,7 +746,20 @@ def render_oauth_clients_section(t: dict[str, str]) -> str:
     )
 
 
+_ADMIN_HTML_CACHE: dict[str, str] = {}
+
+
 def build_admin_html(lang: Lang) -> str:
+    """Render /admin, cached per language (static per deploy; re-rendering the
+    large template every request burns Worker CPU/memory for no change)."""
+    cached = _ADMIN_HTML_CACHE.get(lang)
+    if cached is None:
+        cached = _render_admin_html(lang)
+        _ADMIN_HTML_CACHE[lang] = cached
+    return cached
+
+
+def _render_admin_html(lang: Lang) -> str:
     """Render the self-contained /admin settings page."""
     t = _STRINGS[lang]
     alt_lang = "zh" if lang == "en" else "en"

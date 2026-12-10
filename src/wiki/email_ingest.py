@@ -21,7 +21,6 @@ from typing import Any
 
 from wiki.auth import Action, PageAccessContext, Principal, evaluate_access
 from wiki.blobs import BlobStore
-from wiki.pdf_extract import extract_pdf_pages
 from wiki.review import ContentReviewer
 from wiki.storage import (
     EmailAssetStore,
@@ -784,6 +783,8 @@ async def retrieve_original_asset_authorized(
                 {},
             )
         try:
+            from wiki.pdf_extract import extract_pdf_pages  # lazy
+
             extracted = extract_pdf_pages(blob.data, locator)
         except Exception as exc:  # noqa: BLE001
             return OperationResult(

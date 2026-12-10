@@ -9,8 +9,6 @@ from __future__ import annotations
 import base64
 from functools import lru_cache
 
-from wiki.landing_art import LANDING_ART_DATA_URI
-
 CANONICAL_PUBLIC_ORIGIN = "https://memit.motofans.club"
 
 
@@ -24,6 +22,8 @@ def resolve_public_origin(public_base_url: str) -> str:
 def get_og_image_bytes() -> bytes:
     """Decode the embedded WebP illustration once for `/og-image.webp`."""
     prefix = "data:image/webp;base64,"
+    from wiki.landing_art import LANDING_ART_DATA_URI  # lazy: 60KB data URI
+
     encoded = LANDING_ART_DATA_URI.removeprefix(prefix)
     return base64.b64decode(encoded)
 

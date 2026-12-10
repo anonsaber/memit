@@ -402,18 +402,25 @@ async def submit_wiki_version(
             )
 
         if query_store is not None and not confirm_new_page:
-            similar = await find_similar_wiki_pages(
-                storage,
-                query_store,
-                principal,
-                source_ip,
-                str(page["title"]),
-                [str(item) for item in page["symptoms"]],
-                [str(item) for item in page["search_phrases"]],
-                [str(item) for item in page["tags"]],
-                5,
-                vector_index=vector_index,
-            )
+            # Degrade, never block creation, when the similar check itself
+            # fails (e.g. resource pressure): a missed duplicate warning is
+            # recoverable, a dead submission is not.
+            try:
+                similar = await find_similar_wiki_pages(
+                    storage,
+                    query_store,
+                    principal,
+                    source_ip,
+                    str(page["title"]),
+                    [str(item) for item in page["symptoms"]],
+                    [str(item) for item in page["search_phrases"]],
+                    [str(item) for item in page["tags"]],
+                    5,
+                    vector_index=vector_index,
+                )
+            except Exception as exc:  # noqa: BLE001 - degrade to no similar hints
+                logger.warning("Similar-page check failed, proceeding: %s", exc)
+                similar = {"similar_pages": []}
             strong, weak = split_similar_matches(similar["similar_pages"])
             weak_similar_hints = tuple(weak[:3])
             if strong:
