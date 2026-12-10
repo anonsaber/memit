@@ -12,6 +12,38 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+OAUTH_BOOTSTRAP_STATEMENTS: tuple[str, ...] = (
+    """CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    owner_user_id TEXT,
+    client_name TEXT NOT NULL,
+    client_secret_prefix TEXT NOT NULL,
+    client_secret_hash TEXT NOT NULL,
+    redirect_uris_text TEXT NOT NULL,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE
+)""",
+    """CREATE INDEX IF NOT EXISTS idx_oauth_clients_owner
+    ON oauth_clients(owner_user_id, created_at DESC)""",
+    """CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    code_challenge_method TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (client_id) REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+)""",
+    """CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires
+    ON oauth_codes(expires_at)""",
+)
+
 BOOTSTRAP_STATEMENTS: tuple[str, ...] = (
     """CREATE TABLE IF NOT EXISTS pages (
     page_id TEXT PRIMARY KEY,
@@ -204,36 +236,14 @@ BOOTSTRAP_STATEMENTS: tuple[str, ...] = (
     setting_value TEXT NOT NULL,
     updated_at TEXT NOT NULL
 )""",
-    """CREATE TABLE IF NOT EXISTS oauth_clients (
-    client_id TEXT PRIMARY KEY,
-    owner_user_id TEXT,
-    client_name TEXT NOT NULL,
-    client_secret_prefix TEXT NOT NULL,
-    client_secret_hash TEXT NOT NULL,
-    redirect_uris_text TEXT NOT NULL,
-    revoked_at TEXT,
-    created_at TEXT NOT NULL,
-    FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE
-)""",
-    """CREATE INDEX IF NOT EXISTS idx_oauth_clients_owner
-    ON oauth_clients(owner_user_id, created_at DESC)""",
-    """CREATE TABLE IF NOT EXISTS oauth_codes (
-    code_hash TEXT PRIMARY KEY,
-    client_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    redirect_uri TEXT NOT NULL,
-    scope TEXT NOT NULL,
-    code_challenge TEXT NOT NULL,
-    code_challenge_method TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT,
-    created_at TEXT NOT NULL,
-    FOREIGN KEY (client_id) REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
-    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-)""",
-    """CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires
-    ON oauth_codes(expires_at)""",
+    *OAUTH_BOOTSTRAP_STATEMENTS,
 )
+
+
+async def ensure_d1_oauth_schema(db: Any) -> None:
+    """Idempotently ensure OAuth tables exist on an existing D1 database."""
+    prepared = [db.prepare(statement) for statement in OAUTH_BOOTSTRAP_STATEMENTS]
+    await db.batch(prepared)
 
 
 def ensure_sqlite_schema(conn: sqlite3.Connection) -> None:

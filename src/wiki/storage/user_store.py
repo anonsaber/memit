@@ -11,6 +11,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
+from wiki.storage.bootstrap import ensure_d1_oauth_schema
 from wiki.storage.d1_store import _extract_changes, _extract_rows, _to_py
 
 UserStatus = Literal["active", "disabled"]
@@ -637,6 +638,13 @@ class D1UserStore:
 
     def __init__(self, db: Any) -> None:
         self._db = db
+        self._oauth_schema_ensured = False
+
+    async def _ensure_oauth_schema(self) -> None:
+        if self._oauth_schema_ensured:
+            return
+        await ensure_d1_oauth_schema(self._db)
+        self._oauth_schema_ensured = True
 
     async def count_users(self) -> int:
         row = _to_py(await self._db.prepare("SELECT COUNT(*) AS cnt FROM users").first())
@@ -892,6 +900,7 @@ class D1UserStore:
         return _extract_changes(res)
 
     async def create_oauth_client(self, client: OAuthClientRecord) -> OAuthClientRecord:
+        await self._ensure_oauth_schema()
         await self._db.prepare(
             """
             INSERT INTO oauth_clients (
@@ -914,6 +923,7 @@ class D1UserStore:
         return client
 
     async def get_oauth_client(self, client_id: str) -> OAuthClientRecord | None:
+        await self._ensure_oauth_schema()
         row = _to_py(
             await self._db.prepare("SELECT * FROM oauth_clients WHERE client_id = ?")
             .bind(client_id)
@@ -924,6 +934,7 @@ class D1UserStore:
     async def list_oauth_clients_for_user(
         self, owner_user_id: str, include_revoked: bool
     ) -> list[OAuthClientRecord]:
+        await self._ensure_oauth_schema()
         if include_revoked:
             rows = _extract_rows(
                 await self._db.prepare(
@@ -949,6 +960,7 @@ class D1UserStore:
     async def revoke_oauth_client(
         self, client_id: str, owner_user_id: str | None, revoked_at: str
     ) -> bool:
+        await self._ensure_oauth_schema()
         if owner_user_id is None:
             res = await self._db.prepare(
                 "UPDATE oauth_clients SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL"
@@ -963,6 +975,7 @@ class D1UserStore:
         return _extract_changes(res) == 1
 
     async def create_oauth_code(self, code: OAuthCodeRecord) -> OAuthCodeRecord:
+        await self._ensure_oauth_schema()
         await self._db.prepare(
             """
             INSERT INTO oauth_codes (
@@ -986,6 +999,7 @@ class D1UserStore:
         return code
 
     async def consume_oauth_code(self, code_hash: str, now_iso: str) -> OAuthCodeRecord | None:
+        await self._ensure_oauth_schema()
         res = await self._db.prepare(
             """
             UPDATE oauth_codes

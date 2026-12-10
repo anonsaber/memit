@@ -43,6 +43,7 @@ from wiki.auth import ChainIdentityAdapter, LocalTokenIdentityAdapter  # noqa: E
 from wiki.blobs import MemoryBlobStore  # noqa: E402
 from wiki.review import OpenAiContentReviewer  # noqa: E402
 from wiki.storage import (  # noqa: E402
+    D1UserStore,
     SqliteEmailAssetStore,
     SqliteQueryStore,
     SqliteUserStore,
@@ -403,3 +404,51 @@ async def test_dynamic_registration_and_pkce_s256_flow() -> None:
         )
         assert good_pkce.status_code == 200
         assert good_pkce.json()["access_token"].startswith("memit_mcp_")
+
+
+@pytest.mark.asyncio
+async def test_d1_user_store_auto_bootstraps_oauth_tables_on_existing_db() -> None:
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """CREATE TABLE users (
+            user_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL,
+            password_hash TEXT, roles_json TEXT NOT NULL, status TEXT NOT NULL,
+            email_verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )"""
+    )
+    conn.commit()
+
+    class _FakePrepared:
+        def __init__(self, sql: str) -> None:
+            self._sql = sql
+            self._params: tuple[Any, ...] = ()
+
+        def bind(self, *params: Any) -> _FakePrepared:
+            self._params = params
+            return self
+
+        async def all(self) -> Any:
+            rows = [dict(r) for r in conn.execute(self._sql, self._params).fetchall()]
+            return types.SimpleNamespace(results=rows)
+
+        async def first(self) -> Any:
+            row = conn.execute(self._sql, self._params).fetchone()
+            return dict(row) if row is not None else None
+
+        async def run(self) -> Any:
+            cur = conn.execute(self._sql, self._params)
+            conn.commit()
+            return types.SimpleNamespace(meta=types.SimpleNamespace(changes=cur.rowcount))
+
+    class _FakeD1:
+        def prepare(self, sql: str) -> _FakePrepared:
+            return _FakePrepared(sql)
+
+        async def batch(self, stmts: list[_FakePrepared]) -> None:
+            for s in stmts:
+                conn.execute(s._sql, s._params)
+            conn.commit()
+
+    store = D1UserStore(_FakeD1())
+    assert await store.list_oauth_clients_for_user("user-1", False) == []
