@@ -200,7 +200,7 @@ def _icon(name: str) -> str:
 
 
 ADMIN_CSS = """
-.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px;min-height:100dvh;display:flex;flex-direction:column}
 header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:8px}
 .brand{display:flex;align-items:center;gap:16px;min-width:0;flex:1}
 .brand>div{min-width:0}
@@ -208,8 +208,8 @@ h1{margin:0;font-size:1.75rem;line-height:1.25;font-weight:600;letter-spacing:-.
 .welcome{margin:0 0 32px;color:var(--muted);font-size:.9375rem;line-height:1.53;word-break:break-word}
 .welcome.hidden{margin:0}
 .top-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;margin-left:auto}
-.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start;margin-top:32px}
-.layout.solo{grid-template-columns:minmax(0,560px);justify-content:center}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start;margin-top:32px;flex:1}
+.layout.solo{grid-template-columns:minmax(0,560px);justify-content:center;align-items:center;margin-top:0;padding:32px 0}
 .content{min-width:0;display:flex;flex-direction:column;gap:24px}
 section.card{padding:32px;scroll-margin-block-start:88px;animation:memit-rise 400ms var(--ease) both}
 @keyframes memit-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
