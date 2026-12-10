@@ -74,13 +74,13 @@ header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding:20px 0;border-bottom:1px solid var(--line);
 }
-.wordmark{display:inline-flex;align-items:center;gap:10px;font-size:1.25rem;font-weight:650;letter-spacing:-.01em}
+.wordmark{display:inline-flex;align-items:center;gap:12px;font-size:1.25rem;font-weight:600;letter-spacing:-.01em}
 .wordmark .dot{color:var(--accent)}
 .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .hero{padding-top:3rem}
 .hero h1{
   margin:0;max-width:42.5rem;font-size:2.125rem;line-height:1.22;
-  font-weight:650;letter-spacing:-.015em;text-wrap:balance;
+  font-weight:600;letter-spacing:-.015em;text-wrap:balance;
 }
 .hero .sub{
   margin:1.25rem 0 0;max-width:38rem;font-size:1.125rem;line-height:1.6;
@@ -92,7 +92,7 @@ header.top{
 section.block{margin-top:3.5rem}
 section.block h2{
   margin:0 0 1rem;max-width:42.5rem;font-size:1.5rem;line-height:1.3;
-  font-weight:650;letter-spacing:-.01em;text-wrap:balance;
+  font-weight:600;letter-spacing:-.01em;text-wrap:balance;
 }
 .plain{margin:0 0 1rem;max-width:38rem;line-height:1.65;text-wrap:pretty}
 .plain:last-child{margin-bottom:0}
@@ -101,7 +101,7 @@ section.block h2{
   background:var(--surface);border:1px solid var(--line);border-radius:16px;
   box-shadow:var(--shadow);padding:24px;
 }
-.benefit h3{margin:0 0 6px;font-size:1.0625rem;line-height:1.4;font-weight:650}
+.benefit h3{margin:0 0 8px;font-size:1.0625rem;line-height:1.4;font-weight:600}
 .benefit p{margin:0;line-height:1.6;color:var(--muted)}
 footer.foot{
   margin-top:3.5rem;padding-top:1.5rem;border-top:1px solid var(--line);
@@ -122,16 +122,82 @@ footer.foot a:hover{color:var(--accent)}
   border:1px solid var(--line);border-radius:16px;padding:28px;
   box-shadow:0 24px 48px rgba(0,0,0,.25);
 }
-.modal h2{margin:0 0 .5rem;font-size:1.25rem;line-height:1.4;font-weight:650}
+.modal h2{margin:0 0 .5rem;font-size:1.25rem;line-height:1.4;font-weight:600}
 .modal p{margin:0 0 1rem;color:var(--muted)}
 .modal textarea{
   width:100%;min-height:8rem;resize:vertical;
   font:inherit;font-size:.875rem;line-height:1.6;
   color:var(--text);background:var(--surface-2);
-  border:1px solid var(--line-strong);border-radius:12px;padding:12px 14px;
+  border:1px solid var(--line-strong);border-radius:12px;padding:12px 16px;
 }
 .modal textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .modal .cta-row{margin-top:1.25rem}
+
+/* Flow animation over the constellation art: how a page gets in.
+   Pure CSS, ambient loop; the art stays as the backdrop. */
+
+.flow-brand{
+  position:absolute;top:40px;left:40px;display:flex;align-items:center;gap:16px;
+  font-size:1.75rem;font-weight:600;letter-spacing:-.01em;color:var(--text);
+}
+.flow-brand .brand-mark{width:48px;height:48px;border-radius:14px}
+.flow-brand .brand-mark svg{width:30px;height:30px}
+.flow-brand .dot{color:var(--accent)}
+.flow{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:0;padding:48px 32px;
+}
+.flow-card{
+  width:min(320px,100%);padding:16px 20px;border-radius:14px;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  border:1px solid var(--line);box-shadow:0 8px 24px rgba(17,24,39,.08);
+  backdrop-filter:blur(6px);
+  font-size:.9375rem;font-weight:500;line-height:1.45;color:var(--text);
+  opacity:.45;animation:flow-on 14s var(--ease-out) infinite;
+}
+.flow-card small{display:block;margin-top:4px;font-size:.8125rem;font-weight:400;color:var(--muted)}
+.flow-link{width:2px;height:24px;background:var(--line-strong);opacity:.6}
+.flow-link.back{
+  width:120px;height:24px;background:none;opacity:.9;
+  border-left:2px dashed var(--warn-text);border-bottom:2px dashed var(--warn-text);
+  border-bottom-left-radius:12px;margin-right:200px;
+}
+.flow-bar{height:6px;margin-top:12px;border-radius:3px;background:var(--surface-2);overflow:hidden}
+.flow-bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--accent);animation:flow-fill 14s var(--ease-out) infinite}
+.flow-pct{float:right;font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600}
+.flow-pct::after{content:"62%";animation:flow-pct 14s steps(1) infinite}
+.flow-card.c1{animation-delay:0s}.flow-card.c2{animation-delay:2.2s}
+.flow-card.c3{animation-delay:4.6s}.flow-card.c4{animation-delay:7s}
+.flow-card.c5{animation-delay:9.4s}
+@keyframes flow-on{
+  0%,4%{opacity:.45;transform:none}
+  8%,20%{opacity:1;transform:translateY(-2px);border-color:var(--accent)}
+  26%,100%{opacity:.45;transform:none}
+}
+@keyframes flow-fill{
+  0%,16%{width:62%} 24%,58%{width:62%}
+  66%,100%{width:100%}
+}
+@keyframes flow-pct{
+  0%,58%{content:"62%"} 66%,100%{content:"100%"}
+}
+.flow-graph{display:flex;gap:12px;margin-top:12px;align-items:center}
+.flow-graph i{width:10px;height:10px;border-radius:50%;background:var(--accent);opacity:.35;animation:flow-node 14s var(--ease-out) infinite}
+.flow-graph i:nth-child(2){background:#0e7490;animation-delay:.3s}
+.flow-graph i:nth-child(3){background:#b45309;animation-delay:.6s}
+.flow-graph i:nth-child(4){background:#15803d;animation-delay:.9s}
+.flow-graph i:nth-child(5){background:#db2777;animation-delay:1.2s}
+@keyframes flow-node{
+  0%,66%{opacity:.35;transform:scale(1)}
+  74%,92%{opacity:1;transform:scale(1.25)}
+  100%{opacity:.35;transform:scale(1)}
+}
+@media (prefers-reduced-motion:reduce){
+  .flow-card,.flow-bar i,.flow-pct::after,.flow-graph i{animation:none}
+  .flow-card{opacity:1}
+  .flow-bar i{width:100%}
+  .flow-pct::after{content:"100%"}
+}
 @media (max-width:59.99rem){
   .page-shell{display:block}
   /* The illustration is for PC / large displays only; on mobile the
@@ -158,6 +224,18 @@ footer.foot a:hover{color:var(--accent)}
 <div class="page-shell">
   <aside class="side-art" aria-hidden="true">
     <img class="side-art-img" src="__LANDING_ART__" alt="" />
+    <div class="flow-brand">__BRAND_MARK__memit<span class="dot">.</span></div>
+    <div class="flow">
+      <div class="flow-card c1"><span data-i18n="flow_1">An agent submits a page</span><small data-i18n="flow_1s">Over MCP, like any other tool call</small></div>
+      <div class="flow-link"></div>
+      <div class="flow-card c2"><span data-i18n="flow_2">Flat contract check</span><span class="flow-pct"></span><div class="flow-bar"><i></i></div><small data-i18n="flow_2s">30+ fields, all on one page</small></div>
+      <div class="flow-link"></div>
+      <div class="flow-card c3"><span data-i18n="flow_3">Server review sends it back</span><small data-i18n="flow_3s">A claim with no evidence behind it</small></div>
+      <div class="flow-link back"></div>
+      <div class="flow-card c4"><span data-i18n="flow_4">Filled in, submitted again</span><small data-i18n="flow_4s">Evidence attached this time</small></div>
+      <div class="flow-link"></div>
+      <div class="flow-card c5"><span data-i18n="flow_5">Saved into the graph</span><div class="flow-graph"><i></i><i></i><i></i><i></i><i></i></div><small data-i18n="flow_5s">Linked in every direction, findable later</small></div>
+    </div>
   </aside>
 <div class="wrap">
   <header class="top">
@@ -233,6 +311,16 @@ footer.foot a:hover{color:var(--accent)}
       b1_body: "Can't remember the title? Search by the problem.",
       b2_title: "Why it was kept, right on the page",
       b2_body: "Every page keeps why it was kept, what problem it solved, and where it came from.",
+      flow_1: "An agent submits a page",
+      flow_1s: "Over MCP, like any other tool call",
+      flow_2: "Flat contract check",
+      flow_2s: "30+ fields, all on one page",
+      flow_3: "Server review sends it back",
+      flow_3s: "A claim with no evidence behind it",
+      flow_4: "Filled in, submitted again",
+      flow_4s: "Evidence attached this time",
+      flow_5: "Saved into the graph",
+      flow_5s: "Linked in every direction, findable later",
       foot_skill: "Skill package",
       foot_health: "Health",
       modal_title: "Connect memit to your AI",
@@ -256,6 +344,16 @@ footer.foot a:hover{color:var(--accent)}
       b1_body: "标题想不起来也没关系。",
       b2_title: "为什么留它，写在上面",
       b2_body: "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
+      flow_1: "执行器提交一页",
+      flow_1s: "走 MCP，和调用别的工具一样",
+      flow_2: "扁平契约校验",
+      flow_2s: "30 多个字段，全在一页上",
+      flow_3: "服务端审核，退回",
+      flow_3s: "有一条说法没有证据",
+      flow_4: "补全，再交一次",
+      flow_4s: "这次把证据带上了",
+      flow_5: "存入图谱",
+      flow_5s: "每个方向都连着，以后找得回来",
       foot_skill: "技能包",
       foot_health: "健康检查",
       modal_title: "把 memit 接进你的 AI",
@@ -397,6 +495,16 @@ _LANDING_ZH: dict[str, str] = {
     "b1_body": "标题想不起来也没关系。",
     "b2_title": "为什么留它，写在上面",
     "b2_body": "每一页都记着为什么留它、解决了什么问题、从哪儿来的。",
+    "flow_1": "执行器提交一页",
+    "flow_1s": "走 MCP，和调用别的工具一样",
+    "flow_2": "扁平契约校验",
+    "flow_2s": "30 多个字段，全在一页上",
+    "flow_3": "服务端审核，退回",
+    "flow_3s": "有一条说法没有证据",
+    "flow_4": "补全，再交一次",
+    "flow_4s": "这次把证据带上了",
+    "flow_5": "存入图谱",
+    "flow_5s": "每个方向都连着，以后找得回来",
     "foot_skill": "技能包",
     "foot_health": "健康检查",
     "modal_title": "把 memit 接进你的 AI",

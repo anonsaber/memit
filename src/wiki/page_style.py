@@ -14,25 +14,29 @@ from __future__ import annotations
 from urllib.parse import quote
 
 PAGE_STYLE = """
+/* Visual language reworked with the unslop method by Damir Sokolovsky
+   (https://github.com/heydamir/unslop, CC BY 4.0): quiet ink-tinted
+   chrome, one blue accent, color carried by the section icon chips. */
 :root{
-  --bg:#f6f6f7; --surface:#ffffff; --surface-2:#fafafa;
-  --line:#e4e4e7; --line-strong:#d4d4d8;
-  --text:#18181b; --muted:#5f5f68;
-  --accent:#2f4bd7; --accent-hover:#2740b8; --accent-soft:#eef1fe; --on-accent:#ffffff;
-  --ok-bg:#e8f7ee; --ok-text:#166534; --ok-solid:#166534;
-  --warn-bg:#fdf3e3; --warn-text:#92400e;
-  --err-bg:#fdecec; --err-text:#991b1b; --err-solid:#991b1b;
-  --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.04);
+  --bg:#f5f7fa; --surface:#ffffff; --surface-2:#eceff4;
+  --line:#dde3ec; --line-strong:#c3ccd9;
+  --text:#111827; --muted:#556074; --faint:#7c8698;
+  --accent:#2f4bd7; --accent-hover:#2740b8; --accent-soft:#e8ecfd; --on-accent:#ffffff;
+  --ok-bg:#e6f4ec; --ok-text:#14663a; --ok-solid:#14663a;
+  --warn-bg:#fbf0dc; --warn-text:#8a5a12;
+  --err-bg:#fbe9e9; --err-text:#9c1c1c; --err-solid:#9c1c1c;
+  --shadow:0 1px 2px rgba(17,24,39,.05);
+  --ease:cubic-bezier(.22,1,.36,1);
 }
 @media (prefers-color-scheme:dark){
   :root{
-    --bg:#181818; --surface:#1f1f1f; --surface-2:#272727;
-    --line:#313131; --line-strong:#3f3f46;
-    --text:#f4f4f5; --muted:#a8a8b0;
-    --accent:#8ea2f8; --accent-hover:#a9b8fa; --accent-soft:#232946; --on-accent:#14142a;
-    --ok-bg:#17301f; --ok-text:#86efac; --ok-solid:#166534;
-    --warn-bg:#33270f; --warn-text:#fcd34d;
-    --err-bg:#3a1a1a; --err-text:#fca5a5; --err-solid:#991b1b;
+    --bg:#0b0d14; --surface:#11141c; --surface-2:#1a1e28;
+    --line:#232836; --line-strong:#39415a;
+    --text:#eef0f5; --muted:#a3a9b8; --faint:#7a8296;
+    --accent:#8ea2f8; --accent-hover:#a9b8fa; --accent-soft:#1d2440; --on-accent:#10142a;
+    --ok-bg:#12291c; --ok-text:#7fd6a4; --ok-solid:#14663a;
+    --warn-bg:#2e2410; --warn-text:#f2c96b;
+    --err-bg:#331818; --err-text:#f3a3a3; --err-solid:#9c1c1c;
     --shadow:none;
   }
 }
@@ -42,80 +46,81 @@ body{
   margin:0;background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",
     "Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
-  font-size:1rem;line-height:1.55;-webkit-font-smoothing:antialiased;
+  font-size:1rem;line-height:1.6;-webkit-font-smoothing:antialiased;
+  font-variant-numeric:tabular-nums;
 }
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .brand-mark{
   display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
-  width:36px;height:36px;border-radius:10px;
+  width:40px;height:40px;border-radius:12px;
   background:var(--accent);color:var(--on-accent);
-  font-size:1.125rem;font-weight:700;line-height:1;
+  font-size:1.125rem;font-weight:600;line-height:1;
 }
-.brand-mark svg{display:block;width:22px;height:22px}
+.brand-mark svg{display:block;width:24px;height:24px}
 .card{
   background:var(--surface);border:1px solid var(--line);border-radius:16px;
   box-shadow:var(--shadow);
 }
-.field{margin-top:20px;min-width:0}
+.field{margin-top:24px;min-width:0}
 .field:first-of-type{margin-top:0}
 .label-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-label{font-size:.875rem;line-height:1.43;font-weight:550}
+label{font-size:.875rem;line-height:1.43;font-weight:500}
 .opt{
-  padding:1px 8px;border:1px solid var(--line);border-radius:999px;
-  font-size:.75rem;line-height:1.5;font-weight:500;color:var(--muted);background:var(--surface-2);
+  padding:0 6px;border:1px solid var(--line);border-radius:6px;
+  font-size:.75rem;line-height:1.67;font-weight:500;color:var(--muted);background:var(--surface-2);
 }
-.hint{margin:8px 0 0;font-size:.8125rem;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.hint{margin:8px 0 0;font-size:.8125rem;line-height:1.54;color:var(--muted);overflow-wrap:anywhere}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem}
 input[type=text],input[type=email],input[type=password],input[type=url],
 input[type=number],select{
-  width:100%;min-height:44px;padding:10px 12px;
-  border:1px solid var(--line-strong);border-radius:10px;
+  width:100%;min-height:44px;padding:12px;
+  border:1px solid var(--line-strong);border-radius:8px;
   font:inherit;font-size:1rem;line-height:1.45;
   background:var(--surface);color:var(--text);
-  transition:border-color 150ms ease-out,box-shadow 150ms ease-out;
+  transition:border-color 150ms var(--ease),box-shadow 150ms var(--ease);
 }
-input::placeholder{color:var(--muted);opacity:.75}
-input:hover,select:hover{border-color:var(--muted)}
+input::placeholder{color:var(--faint);opacity:1}
+input:hover,select:hover{border-color:var(--faint)}
 input:focus,select:focus{
   outline:none;border-color:var(--accent);
   box-shadow:0 0 0 3px var(--accent-soft);
 }
 .btn,.btn-sec,.btn-ghost{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  min-height:40px;padding:8px 16px;border-radius:10px;
-  font:inherit;font-size:.9375rem;line-height:1.4;font-weight:600;cursor:pointer;
-  transition:background-color 150ms ease-out,border-color 150ms ease-out,transform 150ms ease-out;
+  min-height:40px;padding:8px 20px;border-radius:8px;
+  font:inherit;font-size:.9375rem;line-height:1.4;font-weight:500;cursor:pointer;
+  transition:background-color 150ms var(--ease),border-color 150ms var(--ease),transform 150ms var(--ease);
   white-space:nowrap;
 }
 .btn{background:var(--accent);color:var(--on-accent);border:1px solid transparent}
 .btn-sec{background:var(--surface);color:var(--text);border:1px solid var(--line-strong)}
 .btn-ghost{
   background:transparent;color:var(--muted);border:1px solid transparent;
-  min-height:36px;padding:6px 12px;font-size:.875rem;font-weight:550;
+  min-height:36px;padding:8px 12px;font-size:.875rem;
 }
 .btn:active,.btn-sec:active,.btn-ghost:active{transform:scale(.98)}
 @media (hover:hover){
   .btn:hover{background:var(--accent-hover);text-decoration:none}
-  .btn-sec:hover{border-color:var(--muted);background:var(--surface-2);text-decoration:none}
+  .btn-sec:hover{border-color:var(--faint);background:var(--surface-2);text-decoration:none}
   .btn-ghost:hover{color:var(--text);background:var(--surface-2);text-decoration:none}
 }
 .msg{
-  display:none;margin-top:16px;padding:12px 14px;border-radius:10px;
-  font-size:.875rem;line-height:1.5;overflow-wrap:anywhere;
+  display:none;margin-top:16px;padding:12px 16px;border-radius:8px;
+  font-size:.875rem;line-height:1.57;overflow-wrap:anywhere;
 }
 .msg.ok{display:block;background:var(--ok-bg);color:var(--ok-text)}
 .msg.err{display:block;background:var(--err-bg);color:var(--err-text)}
 .toast{
   position:fixed;left:0;right:0;bottom:0;z-index:60;
-  padding:14px max(20px,env(safe-area-inset-right))
-    calc(14px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+  padding:16px max(20px,env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
   border-radius:0;background:var(--text);color:var(--bg);
-  font-size:.9375rem;line-height:1.5;font-weight:550;text-align:center;
+  font-size:.9375rem;line-height:1.53;font-weight:500;text-align:center;
   overflow-wrap:anywhere;opacity:0;visibility:hidden;pointer-events:none;
   transform:translateY(100%);
-  transition:opacity 180ms ease-out,transform 180ms ease-out,visibility 180ms;
+  transition:opacity 180ms var(--ease),transform 180ms var(--ease),visibility 180ms;
 }
 .toast.show{opacity:1;visibility:visible;transform:translateY(0)}
 .toast.ok{background:var(--ok-solid);color:#fff}
@@ -124,16 +129,16 @@ input:focus,select:focus{
   display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
   width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:12px;
   background:var(--surface);color:var(--muted);cursor:pointer;
-  transition:background-color 150ms ease-out,border-color 150ms ease-out,color 150ms ease-out;
+  transition:background-color 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease),transform 150ms var(--ease);
 }
-.icon-btn svg{display:block;width:17px;height:17px;stroke-width:1.18}
+.icon-btn svg{display:block;width:20px;height:20px}
 .icon-btn:active{transform:scale(.98)}
 @media (hover:hover){
   .icon-btn:hover{color:var(--text);border-color:var(--line-strong);background:var(--surface-2);text-decoration:none}
 }
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{transition:none!important}
+  *,*::before,*::after{transition:none!important;animation:none!important}
 }
 """
 
@@ -214,15 +219,16 @@ _ICON_PATHS = {
         '<line x1="10" y1="2" x2="10" y2="5.5"/>'
         '<line x1="8" y1="12" x2="8" y2="14.25"/>'
     ),
-    # memit brand mark: IconMCP ``ai-knowledge`` — a book with a knowledge
-    # spark, for the AI-first wiki.
-    "ai-knowledge": (
-        '<path d="M3.25 12.5 V3.5 A1.5 1.5 0 0 1 4.75 2 H12.75 V14 H4.75 '
-        'A1.5 1.5 0 0 1 3.25 12.5 Z"/>'
-        '<path d="M3.25 12.5 A1.5 1.5 0 0 1 4.75 11 H12.75"/>'
-        '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5 '
-        'C8.787 6.725 8.225 7.287 8 8.75 C7.775 7.287 7.213 6.725 '
-        '5.75 6.5 C7.213 6.275 7.775 5.713 8 4.25 Z"/>'
+    # memit logo: nodes on one flat plane, linked directly, center lit —
+    # the big-flat contract (and its VXLAN origin) drawn literally.
+    "logo": (
+        '<circle cx="8" cy="8" r="2.1" fill="currentColor" stroke="none"/>'
+        '<circle cx="2.6" cy="2.6" r="1.5"/>'
+        '<circle cx="13.4" cy="2.6" r="1.5"/>'
+        '<circle cx="2.6" cy="13.4" r="1.5"/>'
+        '<circle cx="13.4" cy="13.4" r="1.5"/>'
+        '<path d="M3.7 3.7 L6.5 6.5 M12.3 3.7 L9.5 6.5 '
+        'M3.7 12.3 L6.5 9.5 M12.3 12.3 L9.5 9.5"/>'
     ),
     "check": '<path d="M2.75 8.5 L6.25 12 L13.25 4.5"/>',
     "close": (
@@ -246,20 +252,20 @@ def svg_icon(name: str) -> str:
 
 
 def brand_mark() -> str:
-    """Return the memit brand mark: IconMCP ``ai-knowledge`` on the accent tile."""
-    return f'<span class="brand-mark" aria-hidden="true">{svg_icon("ai-knowledge")}</span>'
+    """Return the memit brand mark: flat linked nodes on the accent tile."""
+    return f'<span class="brand-mark" aria-hidden="true">{svg_icon("logo")}</span>'
 
 
 def brand_icon_data_uri() -> str:
-    """Return a data:image/svg+xml URI for the IconMCP brand mark."""
+    """Return a data:image/svg+xml URI for the memit logo."""
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" '
         'fill="none" stroke="#2f4bd7" stroke-width="1" '
-        f'stroke-linecap="round" stroke-linejoin="round">{_ICON_PATHS["ai-knowledge"]}</svg>'
+        f'stroke-linecap="round" stroke-linejoin="round">{_ICON_PATHS["logo"]}</svg>'
     )
     return f"data:image/svg+xml,{quote(svg, safe='')}"
 
 
 def favicon_link() -> str:
-    """Return an inline SVG favicon using the same IconMCP brand mark."""
+    """Return an inline SVG favicon using the memit logo."""
     return f'<link rel="icon" href="{brand_icon_data_uri()}">'

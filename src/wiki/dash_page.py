@@ -57,7 +57,7 @@ _STRINGS: dict[Lang, dict[str, str]] = {
         "gen_token": "Generate Personal MCP Token",
         "copy_cfg": "Copy MCP Client Config",
         "copy": "Copy",
-        "copied": "Copied!",
+        "copied": "Copied",
         "revoke": "Revoke",
         "no_tokens": "No active MCP tokens.",
         "oauth_title": "Cloud MCP OAuth Clients",

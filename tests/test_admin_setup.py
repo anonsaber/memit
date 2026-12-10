@@ -228,7 +228,7 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert page_zh.text.index("登录（OIDC）") < page_zh.text.index("只有用身份提供方登录时才需要")
         assert page_zh.text.index("只有用身份提供方登录时才需要") < page_zh.text.index('id="oidcIssuer"')
         assert page_zh.text.index("用来发验证邮件和密码重置邮件。") < page_zh.text.index('id="jmapUrl"')
-        assert ".sec-head{display:flex;gap:14px;align-items:center" in page_zh.text
+        assert ".sec-head{display:flex;gap:16px;align-items:center" in page_zh.text
         assert ".sec-desc{margin:0 0 24px" in page_zh.text
         # Sidebar is omitted on both desktop and mobile.
         assert 'id="sideNav"' not in page_zh.text
@@ -295,16 +295,16 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert page_zh.text.count('class="icon-btn') >= 3
         # Header action glyphs read smaller than the 22px brand mark,
         # while their 44px touch targets stay unchanged.
-        assert ".brand-mark svg{display:block;width:22px;height:22px}" in page_zh.text
-        assert ".icon-btn svg{display:block;width:17px;height:17px;stroke-width:1.18}" in page_zh.text
+        assert ".brand-mark svg{display:block;width:24px;height:24px}" in page_zh.text
+        assert ".icon-btn svg{display:block;width:20px;height:20px}" in page_zh.text
         assert "width:44px;height:44px" in page_zh.text
         # Toast is a solid, square, full-width bottom bar, not a floating pill.
         assert ".toast{\n  position:fixed;left:0;right:0;bottom:0;z-index:60;" in page_zh.text
         assert "border-radius:0;background:var(--text);color:var(--bg);" in page_zh.text
         assert ".toast.ok{background:var(--ok-solid);color:#fff}" in page_zh.text
         assert ".toast.err{background:var(--err-solid);color:#fff}" in page_zh.text
-        assert "--ok-solid:#166534" in page_zh.text
-        assert "--err-solid:#991b1b" in page_zh.text
+        assert "--ok-solid:#14663a" in page_zh.text
+        assert "--err-solid:#9c1c1c" in page_zh.text
         assert "env(safe-area-inset-bottom)" in page_zh.text
         assert 'id="adminToast" class="toast" role="status" aria-live="polite"' in page_zh.text
         # Header actions stay in the top-right on the title row on mobile,
@@ -321,8 +321,8 @@ async def test_admin_setup_wizard_bootstrap_lock_and_live_settings() -> None:
         assert '<ellipse cx="8" cy="8" rx="2.5" ry="6"/>' in page_zh.text  # globe
         assert '<line x1="6.75" y1="8" x2="13.5" y2="8"/>' in page_zh.text  # log-out
         assert '<rect x="2" y="3.25" width="12" height="9.5" rx="2"/>' in page_zh.text  # mail
-        # memit brand mark is the IconMCP ai-knowledge icon, also the favicon.
-        assert '<path d="M8 4.25 C8.225 5.713 8.787 6.275 10.25 6.5' in page_zh.text
+        # memit logo is the flat linked-nodes mark, also the favicon.
+        assert '<circle cx="8" cy="8" r="2.1"' in page_zh.text
         assert '<circle cx="8" cy="8" r="1.75"/>' not in page_zh.text
         assert '<link rel="icon" href="data:image/svg+xml,' in page_zh.text
         assert '>m</span>' not in page_zh.text
