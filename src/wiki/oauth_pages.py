@@ -44,7 +44,7 @@ body{
   padding:24px 16px 0;
 }
 .wrap{width:100%;max-width:460px;padding:32px;margin:auto 0}
-.site-foot{align-self:stretch;margin-top:24px}
+.site-foot{align-self:stretch}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding-bottom:20px;border-bottom:1px solid var(--line);
@@ -128,7 +128,7 @@ def build_oauth_authorize_html(
         f'<button class="submit" type="submit">{esc(t["approve"])}</button>'
         f"</form>"
         f'<p class="back"><a href="/">{esc(t["back_home"])}</a></p>'
-        f"</main>{page_footer()}</body></html>"
+        f"</main>{page_footer(lang)}</body></html>"
     )
 
 
@@ -146,5 +146,5 @@ def build_oauth_error_html(lang: Lang, error_message: str) -> str:
         f"<h1>{esc(t['invalid_title'])}</h1>"
         f'<div class="err">{esc(error_message)}</div>'
         f'<p class="back"><a href="/">{esc(t["back_home"])}</a></p>'
-        f"</main>{page_footer()}</body></html>"
+        f"</main>{page_footer(lang)}</body></html>"
     )

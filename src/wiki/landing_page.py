@@ -27,7 +27,7 @@ import json
 import re
 from collections.abc import Mapping
 
-from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, svg_icon
+from wiki.page_style import PAGE_STYLE, brand_mark, favicon_link, page_footer, svg_icon
 
 _LANDING_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
@@ -71,7 +71,7 @@ html{-webkit-text-size-adjust:100%}
 .side-nodes{position:absolute;color:var(--accent);opacity:.28;pointer-events:none}
 .side-nodes.tr{top:24px;right:24px}
 .side-nodes.bl{bottom:24px;left:24px;transform:rotate(180deg)}
-.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem calc(16px + env(safe-area-inset-bottom));min-width:0;display:flex;flex-direction:column;min-height:100dvh}
+.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem;min-width:0;display:flex;flex-direction:column;min-height:100dvh}
 .wrap main{flex:1}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
@@ -95,20 +95,6 @@ header.top{
 .hero .btn{min-height:52px;padding:14px 28px;border-radius:12px;font-size:1rem;font-weight:600}
 @media (prefers-color-scheme:dark){
   }
-footer.foot{
-  margin-top:4rem;padding-top:1.5rem;border-top:1px solid var(--line);
-  color:var(--muted);font-size:.875rem;
-  display:flex;flex-direction:column;gap:.75rem;
-}
-footer.foot .foot-links{
-  display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.5rem;
-}
-footer.foot a{color:var(--muted)}
-footer.foot a:hover{color:var(--accent)}
-footer.foot .foot-powered{display:flex;align-items:center;justify-content:center;gap:.5rem;color:var(--faint)}
-footer.foot .foot-name{font-weight:500;color:var(--muted)}
-footer.foot .foot-github{display:inline-flex;align-items:center}
-footer.foot .foot-github svg{display:block;width:18px;height:18px}
 .modal-backdrop{
   position:fixed;inset:0;background:rgba(11,13,20,.5);z-index:50;
   display:none;align-items:flex-start;justify-content:center;padding:4rem 1rem 1rem;
@@ -290,7 +276,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   /* The flow panel is for PC / large displays only; on mobile the
      page is copy-first. */
   .side-art{display:none}
-  .wrap{max-width:56rem;padding:0 1.25rem calc(16px + env(safe-area-inset-bottom))}
+  .wrap{max-width:56rem;padding:0 1.25rem}
   .hero{padding-top:2.5rem}
 }
 @media (max-width:40rem){
@@ -323,7 +309,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
   </aside>
 <div class="wrap">
   <header class="top">
-    <div class="wordmark">__BRAND_MARK__Memit<span class="dot">.</span></div>
+    <div class="wordmark">__BRAND_MARK__<span>Memit<span class="dot">.</span></span></div>
     <div class="top-actions">
       <a class="icon-btn" id="dashLink" href="/dash" aria-label="Sign in" title="Sign in">__LOGIN_ICON__</a>
       <button class="icon-btn" id="langToggle" type="button" aria-label="Switch language" title="Switch language">__GLOBE_ICON__</button>
@@ -341,13 +327,7 @@ footer.foot .foot-github svg{display:block;width:18px;height:18px}
 
   </main>
 
-  <footer class="foot">
-    <div class="foot-links">
-      <a href="/download/skill.zip" data-i18n="foot_skill">Skill package</a>
-      <a href="/v1/health" data-i18n="foot_health">Health</a>
-    </div>
-    <div class="foot-powered">Powered by <span class="foot-name">Memit</span><a class="foot-github" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">__ICON_GITHUB__</a></div>
-  </footer>
+  __FOOTER__
 </div>
 </div>
 
@@ -643,7 +623,7 @@ def build_landing_html(build_info: Mapping[str, str], field_count: int, lang: st
     rendered = rendered.replace("__ICON_CHECK__", svg_icon("check"))
     rendered = rendered.replace("__ICON_SHIELD__", svg_icon("shield"))
     rendered = rendered.replace("__ICON_LOGO__", svg_icon("logo"))
-    rendered = rendered.replace("__ICON_GITHUB__", svg_icon("github"))
+    rendered = rendered.replace("__FOOTER__", page_footer(lang))
     rendered = rendered.replace("__GLOBE_ICON__", svg_icon("globe"))
     rendered = rendered.replace("__JSON_LD__", _json_ld(lang), 1)
     return _apply_server_lang(rendered, lang)

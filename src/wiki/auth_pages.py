@@ -20,7 +20,7 @@ body{
   padding:24px 16px 0;
 }
 .wrap{width:100%;max-width:440px;padding:32px;margin:auto 0}
-.site-foot{align-self:stretch;margin-top:24px}
+.site-foot{align-self:stretch}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding-bottom:20px;border-bottom:1px solid var(--line);
@@ -128,6 +128,8 @@ __NOTE__
       setting: "Setting your new password…",
       network_error: "Network error. Please try again.",
       back_link: "Back to Memit",
+      foot_skill: "Skill package",
+      foot_health: "Health",
       toggle_label: "Switch language"
     },
     zh: {
@@ -142,6 +144,8 @@ __NOTE__
       setting: "正在设置新密码…",
       network_error: "网络出错，请重试。",
       back_link: "回到 Memit",
+      foot_skill: "技能包",
+      foot_health: "健康检查",
       toggle_label: "切换语言"
     }
   };
@@ -232,6 +236,8 @@ __FAVICON__
       heading_ok: "Your email is verified.",
       heading_fail: "This link did not work.",
       back_link: "Back to Memit",
+      foot_skill: "Skill package",
+      foot_health: "Health",
       toggle_label: "Switch language"
     },
     zh: {
@@ -240,6 +246,8 @@ __FAVICON__
       heading_ok: "邮箱验证好了。",
       heading_fail: "这个链接已经不能用了。",
       back_link: "回到 Memit",
+      foot_skill: "技能包",
+      foot_health: "健康检查",
       toggle_label: "切换语言"
     }
   };

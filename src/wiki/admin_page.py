@@ -333,7 +333,7 @@ textarea.mono:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px
 }
 @keyframes memit-spin{to{transform:rotate(360deg)}}
 @media(max-width:820px){
-  .wrap{padding:24px 16px 64px}
+  .wrap{padding:24px 16px 0}
   header.top{gap:12px}
   .brand{gap:12px}
   .welcome{margin-bottom:24px}
@@ -914,7 +914,7 @@ def build_admin_html(lang: Lang) -> str:
       <div id="settings" class="hidden" style="display:contents">{settings_html}</div>
     </main>
   </div>
-  {page_footer()}
+  {page_footer(lang)}
 </div>
 <div id="confirmModal" class="modal-backdrop hidden">
   <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">

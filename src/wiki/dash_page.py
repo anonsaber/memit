@@ -390,7 +390,7 @@ def build_dash_html(lang: Lang) -> str:
       </div>
     </main>
   </div>
-  {page_footer()}
+  {page_footer(lang)}
 </div>
 <script>{js}</script>
 </body>

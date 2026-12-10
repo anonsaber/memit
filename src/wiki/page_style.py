@@ -146,16 +146,18 @@ input:focus,select:focus{
 }
 .hidden{display:none!important}
 .site-foot{
-  display:flex;align-items:center;justify-content:center;gap:6px;
-  margin-top:48px;padding:20px 16px calc(16px + env(safe-area-inset-bottom));
+  margin-top:64px;padding:24px 0 calc(16px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);
-  color:var(--faint);font-size:.8125rem;line-height:1.5;
+  color:var(--muted);font-size:.875rem;line-height:1.6;
+  display:flex;flex-direction:column;gap:12px;
 }
-.site-foot a{
-  display:inline-flex;align-items:center;gap:6px;
-  color:var(--muted);font-weight:500;
-}
+.site-foot .foot-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
+.site-foot a{color:var(--muted)}
 .site-foot a:hover{color:var(--accent);text-decoration:none}
+.site-foot .foot-powered{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--faint)}
+.site-foot .foot-name{font-weight:500;color:var(--muted)}
+.site-foot .foot-github{display:inline-flex;align-items:center}
+.site-foot .foot-github svg{display:block;width:18px;height:18px}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
 }
@@ -295,12 +297,26 @@ def brand_icon_data_uri() -> str:
     return f"data:image/svg+xml,{quote(svg, safe='')}"
 
 
-def page_footer() -> str:
-    """Return the shared site footer: Powered by Memit on its own line."""
+def page_footer(lang: str = "en") -> str:
+    """Return the one shared site footer, identical on every page.
+
+    Two rows, matching the landing page: skill/health links, then
+    Powered by Memit with the GitHub icon. Labels carry data-i18n keys
+    so client-side language toggles (landing, auth pages) switch them;
+    server-rendered pages pass their language for the initial text.
+    """
+    skill, health = ("技能包", "健康检查") if lang == "zh" else ("Skill package", "Health")
     return (
-        '<footer class="site-foot">Powered by '
-        '<a href="https://github.com/anonsaber/memit" target="_blank" '
-        'rel="noopener">Memit</a></footer>'
+        '<footer class="site-foot">'
+        '<div class="foot-links">'
+        f'<a href="/download/skill.zip" data-i18n="foot_skill">{skill}</a>'
+        f'<a href="/v1/health" data-i18n="foot_health">{health}</a>'
+        "</div>"
+        '<div class="foot-powered">Powered by <span class="foot-name">Memit</span>'
+        '<a class="foot-github" href="https://github.com/anonsaber/memit" '
+        'target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">'
+        f"{svg_icon('github')}</a></div>"
+        "</footer>"
     )
 
 

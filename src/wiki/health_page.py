@@ -169,7 +169,7 @@ def build_health_html(
   <section class="card facts-card">
     <dl class="facts">{rows_html}</dl>
   </section>
-  {page_footer()}
+  {page_footer(lang)}
 </div>
 </body>
 </html>"""

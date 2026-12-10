@@ -579,24 +579,23 @@ def test_every_page_carries_powered_by_memit_footer() -> None:
         assert "font-size:1.5rem;font-weight:600" in page
         assert "header.top .brand{font-size:1.25rem}" in page
         assert "width:40px;height:40px;border-radius:12px" in page
-    # Landing footer: one GitHub link only (icon), on the same line as
-    # Powered by Memit (capital M), after the skill/health links line.
-    assert pages[0].count("https://github.com/anonsaber/memit") == 1
-    assert 'aria-label="GitHub"' in pages[0]
-    assert 'Powered by <span class="foot-name">Memit</span><a class="foot-github"' in pages[0]
-    assert pages[0].index('class="foot-links"') < pages[0].index('class="foot-powered"')
-    assert pages[0].index('class="foot-powered"') < pages[0].index('class="foot-github"')
-    # Shared footer: Powered by Memit alone, text link, no logo icon.
-    for page in pages[1:]:
-        assert 'Powered by <a href="https://github.com/anonsaber/memit"' in page
-        assert 'rel="noopener">Memit</a>' in page
-    # Footer sits close to the page bottom: 16px (+ safe area) below
-    # the footer text on every page, landing included. The landing
-    # column stretches to the viewport so its footer sticks to the
-    # bottom like the inner pages instead of hugging the content.
-    for page in pages[1:]:
-        assert "padding:20px 16px calc(16px + env(safe-area-inset-bottom))" in page
-    assert "padding:0 3rem calc(16px + env(safe-area-inset-bottom))" in pages[0]
-    assert "padding:0 1.25rem calc(16px + env(safe-area-inset-bottom))" in pages[0]
+    # One shared footer on every page, landing included, identical
+    # structure and height: skill/health links row, then Powered by
+    # Memit with the GitHub icon; same padding and bottom spacing.
+    for page in pages:
+        assert page.count('class="site-foot"') == 1
+        assert page.count("https://github.com/anonsaber/memit") == 1
+        assert 'aria-label="GitHub"' in page
+        assert 'data-i18n="foot_skill"' in page
+        assert 'data-i18n="foot_health"' in page
+        assert 'Powered by <span class="foot-name">Memit</span><a class="foot-github"' in page
+        assert page.index('class="foot-links"') < page.index('class="foot-powered"')
+        assert "margin-top:64px;padding:24px 0 calc(16px + env(safe-area-inset-bottom))" in page
+        assert "font-size:.875rem;line-height:1.6" in page
+    # No page adds extra space below the footer (the old mobile admin
+    # wrap padding put 64px under it, unlike the landing page).
+    assert "padding:24px 16px 64px" not in pages[1]
     assert "display:flex;flex-direction:column;min-height:100dvh" in pages[0]
     assert ".wrap main{flex:1}" in pages[0]
+    # Wordmark dot hugs the name (flex gap must not split them).
+    assert '<span>Memit<span class="dot">.</span></span>' in pages[0]
