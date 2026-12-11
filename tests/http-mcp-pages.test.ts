@@ -147,9 +147,27 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     });
     expect(toolsRes.status).toBe(200);
     const toolsJson = (await toolsRes.json()) as {
-      result: { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> };
+      result: {
+        tools: Array<{
+          name: string;
+          description?: string;
+          annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+          inputSchema: { properties?: Record<string, { description?: string }> };
+        }>;
+      };
     };
     expect(toolsJson.result.tools.length).toBe(33);
+    for (const tool of toolsJson.result.tools) {
+      expect(typeof tool.description === "string" && tool.description.trim().length > 0, `${tool.name} description`).toBe(true);
+      expect(typeof tool.annotations?.readOnlyHint, `${tool.name} readOnlyHint`).toBe("boolean");
+      expect(typeof tool.annotations?.destructiveHint, `${tool.name} destructiveHint`).toBe("boolean");
+      for (const [propName, propSchema] of Object.entries(tool.inputSchema.properties ?? {})) {
+        expect(
+          typeof propSchema.description === "string" && propSchema.description.trim().length > 0,
+          `${tool.name}.${propName} description`,
+        ).toBe(true);
+      }
+    }
     const validateTool = toolsJson.result.tools.find((t) => t.name === "validate_wiki_page")!;
     expect(validateTool).toBeTruthy();
 

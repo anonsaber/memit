@@ -304,26 +304,26 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
     }
   });
 
-  // 2. Optional HTTPS redirect middleware
+  // 2. Optional HTTPS redirect middleware (short-circuit before loading runtime config on HTTPS/localhost)
   app.use("*", async (c, next) => {
-    let shouldRedirect = forceHttpsRedirect;
-    let effectiveBase = cleanPublicBase;
-    if (runtimeConfigHolder) {
-      const cfg = await runtimeConfigHolder.get();
-      shouldRedirect = cfg.force_https_redirect;
-      effectiveBase = cfg.public_base_url || cleanPublicBase;
-    }
-    if (shouldRedirect) {
-      const url = new URL(c.req.url);
-      const forwardedProto = (c.req.header("x-forwarded-proto") ?? "")
-        .split(",")[0]
-        ?.trim()
-        .toLowerCase();
-      const scheme = forwardedProto || url.protocol.replace(":", "").toLowerCase();
-      const host = (c.req.header("host") ?? "").trim();
-      const hostname = host.replace(/:[0-9]{1,5}$/, "").toLowerCase();
-      const isLocalhost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
-      if (scheme === "http" && !isLocalhost && (effectiveBase || isSafeHostHeader(host))) {
+    const url = new URL(c.req.url);
+    const forwardedProto = (c.req.header("x-forwarded-proto") ?? "")
+      .split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    const scheme = forwardedProto || url.protocol.replace(":", "").toLowerCase();
+    const host = (c.req.header("host") ?? "").trim();
+    const hostname = host.replace(/:[0-9]{1,5}$/, "").toLowerCase();
+    const isLocalhost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+    if (scheme === "http" && !isLocalhost) {
+      let shouldRedirect = forceHttpsRedirect;
+      let effectiveBase = cleanPublicBase;
+      if (runtimeConfigHolder) {
+        const cfg = await runtimeConfigHolder.get();
+        shouldRedirect = cfg.force_https_redirect;
+        effectiveBase = cfg.public_base_url || cleanPublicBase;
+      }
+      if (shouldRedirect && (effectiveBase || isSafeHostHeader(host))) {
         const base = effectiveBase || `https://${host}`;
         const location = `${base}${url.pathname}${url.search}`;
         return new Response(null, { status: 308, headers: { Location: location } });

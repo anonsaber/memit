@@ -43,6 +43,7 @@
 7. 废弃方案记录于 docs/default-en/DEPRECATED.md。
 8. 调试模式提供详细项目日志。异常记录应尽量不干扰运行并减少性能影响。
 9. 在对应语言的容器环境中运行检查，输出编译诊断和深度静态检查结果，仅静态阅读不足以验证。
+10. 每个 MCP 工具定义都必须提供清晰的工具描述、注解（`readOnlyHint` / `destructiveHint`）以及所有输入参数的非空 `description`。所有界面入口与 MCP Registry 列表项都必须同时具备图标和描述，图标统一从 `iconmcp` 获取。
 
 ## 工具和依赖
 
