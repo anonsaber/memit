@@ -44,6 +44,7 @@
 8. 调试模式提供详细项目日志。异常记录应尽量不干扰运行并减少性能影响。
 9. 在对应语言的容器环境中运行检查，输出编译诊断和深度静态检查结果，仅静态阅读不足以验证。
 10. 每个 MCP 工具定义都必须提供清晰的工具描述、注解（`readOnlyHint` / `destructiveHint`）以及所有输入参数的非空 `description`。所有界面入口与 MCP Registry 列表项都必须同时具备图标和描述，图标统一从 `iconmcp` 获取。`server.json` 中的 `description` 长度必须保持在 40–100 个字符之间（`>= 40` 满足 mcptry 完整度评分，`<= 100` 满足官方 MCP Registry 校验）。
+11. `skill/scripts/check_memit.py`（及 `skill/scripts/` 下的独立辅助脚本）必须仅使用纯 Python 标准库、零第三方依赖，并且兼容性覆盖 Python 3.6 至最新 Python 版本首尾两端（禁止使用 3.7+ 的 `from __future__ import annotations`、3.9+ 内置泛型标注等不兼容 3.6 的语法）。
 
 ## 工具和依赖
 

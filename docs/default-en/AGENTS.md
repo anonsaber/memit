@@ -44,6 +44,7 @@ Before every state-changing tool invocation, quote the relevant rules from this 
 8. In debug mode, provide detailed project logs. Capture exceptions non-intrusively with minimal performance impact.
 9. Run checks in the language-specific container environment, including compilation diagnostics and deep lint. Static inspection alone is insufficient.
 10. Every MCP tool definition must include a clear tool description, annotations (`readOnlyHint` / `destructiveHint`), and a non-empty `description` on every input parameter. Every UI surface and MCP Registry listing must include both an icon and a description, sourcing icons from `iconmcp`. In `server.json`, `description` must be between 40 and 100 characters inclusive (`>= 40` for mcptry completeness, `<= 100` for official MCP Registry validation).
+11. `skill/scripts/check_memit.py` (and any standalone helper shipped under `skill/scripts/`) must use the Python standard library only with zero third-party dependencies, and remain compatible from Python 3.6 through the latest Python release (both ends; avoid 3.7+ syntax such as `from __future__ import annotations` and 3.9+ built-in generic annotations).
 
 ## Tools and Dependencies
 
