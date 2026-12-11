@@ -11,61 +11,110 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from starlette.routing import Route
 from workers import WorkerEntrypoint, asgi
 
-if TYPE_CHECKING:  # Heavy/route-specific modules load lazily at runtime.
-    from wiki.jmap_mail import JmapMailSender, JmapTransport
-    from wiki.password_breach import PasswordBreachChecker
-    from wiki.review import ContentReviewer, HttpJsonPoster
-    from wiki.storage.settings_store import SqliteSettingsStore
-    from wiki.vector_index import VectorIndex
-
-from wiki.auth.identity import (
+from wiki.admin_page import build_admin_html
+from wiki.auth import (
     ANONYMOUS_PRINCIPAL,
+    DEFAULT_MIN_PASSWORD_LENGTH,
     AsyncIdentityAdapter,
+    AuthMiddleware,
     ChainIdentityAdapter,
     IdentityAdapter,
+    LocalTokenIdentityAdapter,
+    OidcEmailBindingIdentityAdapter,
     OidcJwksIdentityAdapter,
     Principal,
     RequestAuthContext,
     StaticTokenIdentityAdapter,
     WorkersFetchJsonGetter,
-)
-from wiki.auth.runtime import AuthMiddleware
-from wiki.auth.users import (
-    DEFAULT_MIN_PASSWORD_LENGTH,
-    LocalTokenIdentityAdapter,
-    OidcEmailBindingIdentityAdapter,
     resolve_min_password_length,
 )
 from wiki.blobs import BlobStore, MemoryBlobStore, R2BlobStore
 from wiki.build_info import BUILD_INFO
 from wiki.contract import API_VERSION, FIELD_COUNT, SCHEMA_VERSION, validate_page
-from wiki.storage.base import WikiStorage
-from wiki.storage.d1_store import D1WikiStorage
-from wiki.storage.email_store import D1EmailAssetStore, EmailAssetStore
-from wiki.storage.query_store import D1QueryStore, QueryStore
+from wiki.dash_page import build_dash_html
+from wiki.email_ingest import (
+    MAX_RAW_EMAIL_BYTES,
+    EmailIngestionRejectedError,
+    ingest_raw_email,
+    is_sender_allowed,
+)
+from wiki.health_page import build_health_html
+from wiki.internal_api import build_internal_api_routes
+from wiki.jmap_mail import (
+    JmapMailSender,
+    JmapTransport,
+    WorkersFetchJmapTransport,
+    build_jmap_mail_sender,
+)
+from wiki.landing_page import build_landing_html, lang_cookie_header, resolve_ui_lang
+from wiki.maintenance import run_and_record_health_scan
+from wiki.mcp_tools import create_wiki_mcp_server
+from wiki.oauth_pages import build_oauth_authorize_html, build_oauth_error_html
+from wiki.oauth_service import (
+    authorize_with_credentials,
+    exchange_authorization_code,
+    register_dynamic_oauth_client,
+    validate_authorize_request,
+)
+from wiki.password_breach import PasswordBreachChecker, WorkersFetchTextGetter
+from wiki.review import (
+    ContentReviewer,
+    DynamicOpenAiContentReviewer,
+    HttpJsonPoster,
+    HttpxJsonPoster,
+    OpenAiContentReviewer,
+    WorkersFetchJsonPoster,
+)
+from wiki.seo_geo import (
+    build_llms_full_txt,
+    build_llms_txt,
+    build_robots_txt,
+    build_sitemap_xml,
+    get_og_image_bytes,
+    resolve_public_origin,
+)
+from wiki.storage import (
+    D1EmailAssetStore,
+    D1QueryStore,
+    D1UserStore,
+    D1WikiStorage,
+    EmailAssetStore,
+    QueryStore,
+    SqliteEmailAssetStore,
+    SqliteQueryStore,
+    SqliteUserStore,
+    SqliteWikiStorage,
+    UserStore,
+    WikiStorage,
+)
 from wiki.storage.settings_store import (
     D1SettingsStore,
     EnvConfigDefaults,
     RuntimeConfigHolder,
+    SqliteSettingsStore,
 )
-from wiki.storage.user_store import D1UserStore, UserStore
+from wiki.user_service import ensure_bootstrap_admin_rule
+from wiki.vector_index import (
+    CloudflareVectorIndex,
+    NullVectorIndex,
+    VectorIndex,
+    WorkersAiEmbeddingProvider,
+)
 
 CLOUDFLARE_TRUSTED_IP_HEADERS: tuple[str, ...] = ("CF-Connecting-IP",)
 # Media type for the distributable agent skill package. The Worker builds
@@ -95,45 +144,6 @@ _LANDING_HTML_HEADERS: dict[str, str] = {
 def _is_safe_host_header(host: str) -> bool:
     """Reject malformed Host headers containing whitespace, path separators, or userinfo."""
     return bool(host) and not any(ch in host for ch in (" ", "\t", "\r", "\n", "/", "\\", "@"))
-
-
-
-class _LazyAsgiApp:
-    """ASGI app built on first request, keeping heavy modules out of isolates
-    that never serve its routes (MCP SDK + pydantic alone are ~34MB RSS).
-
-    The factory returns the inner app; when ``enter_lifespan`` is set the
-    inner lifespan (MCP session manager task group) is entered on first use
-    and closed by the outer app's lifespan via :meth:`aclose`.
-    """
-
-    def __init__(self, factory: Callable[[], Any], enter_lifespan: bool = False) -> None:
-        self._factory = factory
-        self._enter_lifespan = enter_lifespan
-        self._app: Any = None
-        self._exit_stack: AsyncExitStack | None = None
-        self._lock = asyncio.Lock()
-
-    async def _ensure_app(self) -> Any:
-        if self._app is None:
-            async with self._lock:
-                if self._app is None:
-                    app = self._factory()
-                    if self._enter_lifespan:
-                        stack = AsyncExitStack()
-                        await stack.enter_async_context(app.router.lifespan_context(app))
-                        self._exit_stack = stack
-                    self._app = app
-        return self._app
-
-    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        app = await self._ensure_app()
-        await app(scope, receive, send)
-
-    async def aclose(self) -> None:
-        if self._exit_stack is not None:
-            await self._exit_stack.aclose()
-            self._exit_stack = None
 
 
 class HttpsRedirectMiddleware:
@@ -308,8 +318,6 @@ def _read_public_base_url(env: Any) -> str:
 
 def _build_jmap_mail_sender(env: Any) -> JmapMailSender | None:
     """Build the JMAP outbound-mail sender from Worker env; None when unconfigured."""
-    from wiki.jmap_mail import WorkersFetchJmapTransport, build_jmap_mail_sender
-
     return build_jmap_mail_sender(
         session_url=_read_env_str(env, "JMAP_SESSION_URL"),
         username=_read_env_str(env, "JMAP_USERNAME"),
@@ -385,12 +393,10 @@ def _build_identity_adapter_from_env(
                 cache_ttl_seconds=300.0,
                 timeout_seconds=10.0,
             )
-            if len(_JWKS_ADAPTER_CACHE) >= 4:
-                _JWKS_ADAPTER_CACHE.clear()
             _JWKS_ADAPTER_CACHE[cache_key] = oidc_adapter
         if user_store is not None:
             on_admin = (
-                (lambda ts: __import__('wiki.user_service', fromlist=['ensure_bootstrap_admin_rule']).ensure_bootstrap_admin_rule(storage, ts))
+                (lambda ts: ensure_bootstrap_admin_rule(storage, ts))
                 if storage is not None
                 else None
             )
@@ -447,21 +453,20 @@ def build_asgi_app(
     jmap_transport: JmapTransport | None = None,
 ) -> Starlette:
     """Build the ASGI application wiring MCP, internal HTTP API, and AuthMiddleware."""
-    if vector_index is None:
-        from wiki.vector_index import NullVectorIndex
+    vector_index = vector_index if vector_index is not None else NullVectorIndex()
+    mcp_server = create_wiki_mcp_server(
+        storage,
+        email_store,
+        query_store,
+        blobs,
+        reviewer,
+        vector_index=vector_index,
+        user_store=user_store,
+        runtime_config_holder=runtime_config_holder,
+        allow_self_registration=allow_self_registration,
+    )
 
-        vector_index = NullVectorIndex()
-
-    routes: list[Route] = []
-
-    def route(path: str, methods: list[str]) -> Callable[[Any], Any]:
-        def decorator(handler: Any) -> Any:
-            routes.append(Route(path, handler, methods=methods))
-            return handler
-
-        return decorator
-
-    @route("/", methods=["GET"])
+    @mcp_server.custom_route("/", methods=["GET"])
     async def root_handler(request: Request) -> Response:
         """Serve the landing page to browsers; keep the JSON summary for API clients.
 
@@ -471,8 +476,6 @@ def build_asgi_app(
         """
         accept = request.headers.get("accept", "")
         if "text/html" in accept.lower():
-            from wiki.landing_page import build_landing_html, resolve_ui_lang
-
             lang = resolve_ui_lang("", request.headers.get("cookie", ""), request.headers.get("accept-language", ""))
             return HTMLResponse(
                 build_landing_html(BUILD_INFO, FIELD_COUNT, lang),
@@ -505,7 +508,7 @@ def build_asgi_app(
             }
         )
 
-    @route(f"/{API_VERSION}/health", methods=["GET"])
+    @mcp_server.custom_route(f"/{API_VERSION}/health", methods=["GET"])
     async def health_handler(request: Request) -> Response:
         """Report versioned runtime diagnostics and declarative flat v1 contract readiness.
 
@@ -536,9 +539,6 @@ def build_asgi_app(
         }
         accept = request.headers.get("accept", "")
         if "text/html" in accept.lower():
-            from wiki.health_page import build_health_html
-            from wiki.landing_page import resolve_ui_lang
-
             lang = resolve_ui_lang(
                 "", request.headers.get("cookie", ""), request.headers.get("accept-language", "")
             )
@@ -561,11 +561,9 @@ def build_asgi_app(
             )
         return JSONResponse(payload)
 
-    @route("/admin", methods=["GET"])
+    @mcp_server.custom_route("/admin", methods=["GET"])
     async def admin_page_handler(request: Request) -> Response:
         """Serve the lightweight zero-build /admin settings page."""
-        from wiki.admin_page import build_admin_html
-
         lang = _resolve_ui_lang(request)
         return HTMLResponse(
             build_admin_html(lang),  # type: ignore[arg-type]
@@ -573,8 +571,6 @@ def build_asgi_app(
         )
 
     def _resolve_ui_lang(request: Request) -> str:
-        from wiki.landing_page import resolve_ui_lang
-
         return resolve_ui_lang(
             request.query_params.get("lang", ""),
             request.headers.get("cookie", ""),
@@ -584,8 +580,6 @@ def build_asgi_app(
     def _ui_headers(request: Request, lang: str) -> dict[str, str]:
         headers = dict(_LANDING_HTML_HEADERS)
         if request.query_params.get("lang", "").strip().lower() in {"en", "zh"}:
-            from wiki.landing_page import lang_cookie_header
-
             headers["set-cookie"] = lang_cookie_header(
                 lang, request.url.scheme == "https"
             )
@@ -600,18 +594,16 @@ def build_asgi_app(
             return public_base_url.strip().rstrip("/")
         return str(request.base_url).rstrip("/")
 
-    @route("/dash", methods=["GET"])
+    @mcp_server.custom_route("/dash", methods=["GET"])
     async def dash_page_handler(request: Request) -> Response:
         """Serve the lightweight zero-build /dash user self-service dashboard."""
-        from wiki.dash_page import build_dash_html
-
         lang = _resolve_ui_lang(request)
         return HTMLResponse(
             build_dash_html(lang),  # type: ignore[arg-type]
             headers=_ui_headers(request, lang),
         )
 
-    @route("/.well-known/oauth-protected-resource", methods=["GET"])
+    @mcp_server.custom_route("/.well-known/oauth-protected-resource", methods=["GET"])
     async def oauth_protected_resource_handler(request: Request) -> Response:
         """Serve RFC 9728 OAuth 2.0 Protected Resource Metadata for /mcp."""
         origin = await _resolve_oauth_origin(request)
@@ -624,7 +616,7 @@ def build_asgi_app(
             }
         )
 
-    @route("/.well-known/oauth-authorization-server", methods=["GET"])
+    @mcp_server.custom_route("/.well-known/oauth-authorization-server", methods=["GET"])
     async def oauth_authorization_server_handler(request: Request) -> Response:
         """Serve RFC 8414 OAuth 2.0 Authorization Server Metadata."""
         origin = await _resolve_oauth_origin(request)
@@ -646,12 +638,9 @@ def build_asgi_app(
             }
         )
 
-    @route("/oauth/authorize", methods=["GET", "POST"])
+    @mcp_server.custom_route("/oauth/authorize", methods=["GET", "POST"])
     async def oauth_authorize_handler(request: Request) -> Response:
         """Serve and process the OAuth 2.0 login and authorization consent page."""
-        from wiki.oauth_pages import build_oauth_authorize_html, build_oauth_error_html
-        from wiki.oauth_service import authorize_with_credentials, validate_authorize_request
-
         lang = _resolve_ui_lang(request)
         if user_store is None:
             return HTMLResponse(
@@ -745,11 +734,9 @@ def build_asgi_app(
         target = urlunparse(parsed._replace(query=urlencode(query_pairs)))
         return RedirectResponse(url=target, status_code=302)
 
-    @route("/oauth/token", methods=["POST"])
+    @mcp_server.custom_route("/oauth/token", methods=["POST"])
     async def oauth_token_handler(request: Request) -> Response:
         """Exchange an OAuth 2.0 authorization code for a personal MCP Bearer token."""
-        from wiki.oauth_service import exchange_authorization_code
-
         if user_store is None:
             return JSONResponse({"error": "server_error"}, status_code=503)
         ctype = (request.headers.get("content-type") or "").lower()
@@ -786,11 +773,9 @@ def build_asgi_app(
             headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
         )
 
-    @route("/oauth/register", methods=["POST"])
+    @mcp_server.custom_route("/oauth/register", methods=["POST"])
     async def oauth_register_handler(request: Request) -> Response:
         """Register a dynamic public PKCE OAuth 2.0 client (RFC 7591)."""
-        from wiki.oauth_service import register_dynamic_oauth_client
-
         if user_store is None:
             return JSONResponse({"error": "server_error"}, status_code=503)
         try:
@@ -808,7 +793,7 @@ def build_asgi_app(
         )
         return JSONResponse(payload, status_code=status)
 
-    @route("/download/skill.zip", methods=["GET"])
+    @mcp_server.custom_route("/download/skill.zip", methods=["GET"])
     async def skill_zip_handler(request: Request) -> Response:
         """Serve the distributable agent skill package, built in memory.
 
@@ -832,160 +817,110 @@ def build_asgi_app(
             },
         )
 
-    def _seo_origin() -> str:
-        from wiki.seo_geo import resolve_public_origin
+    seo_origin = resolve_public_origin(public_base_url)
 
-        return resolve_public_origin(public_base_url)
-
-    seo_origin = _seo_origin()
-
-    @route("/llms.txt", methods=["GET"])
+    @mcp_server.custom_route("/llms.txt", methods=["GET"])
     async def llms_txt_handler(request: Request) -> Response:
         """Serve the llms.txt AI-discovery summary."""
         return Response(
-            content=__import__('wiki.seo_geo', fromlist=['build_llms_txt']).build_llms_txt(seo_origin),
+            content=build_llms_txt(seo_origin),
             media_type="text/markdown; charset=utf-8",
             headers={"Cache-Control": "public, max-age=300"},
         )
 
-    @route("/llms-full.txt", methods=["GET"])
+    @mcp_server.custom_route("/llms-full.txt", methods=["GET"])
     async def llms_full_txt_handler(request: Request) -> Response:
         """Serve the expanded llms-full.txt AI-discovery reference."""
         return Response(
-            content=__import__('wiki.seo_geo', fromlist=['build_llms_full_txt']).build_llms_full_txt(seo_origin, FIELD_COUNT, API_VERSION, SCHEMA_VERSION),
+            content=build_llms_full_txt(seo_origin, FIELD_COUNT, API_VERSION, SCHEMA_VERSION),
             media_type="text/markdown; charset=utf-8",
             headers={"Cache-Control": "public, max-age=300"},
         )
 
-    @route("/robots.txt", methods=["GET"])
+    @mcp_server.custom_route("/robots.txt", methods=["GET"])
     async def robots_txt_handler(request: Request) -> Response:
         """Serve robots.txt pointing crawlers to landing/llms docs and away from API/MCP."""
         return Response(
-            content=__import__('wiki.seo_geo', fromlist=['build_robots_txt']).build_robots_txt(seo_origin),
+            content=build_robots_txt(seo_origin),
             media_type="text/plain; charset=utf-8",
             headers={"Cache-Control": "public, max-age=300"},
         )
 
-    @route("/sitemap.xml", methods=["GET"])
+    @mcp_server.custom_route("/sitemap.xml", methods=["GET"])
     async def sitemap_xml_handler(request: Request) -> Response:
         """Serve sitemap.xml for indexable public endpoints."""
         return Response(
-            content=__import__('wiki.seo_geo', fromlist=['build_sitemap_xml']).build_sitemap_xml(seo_origin),
+            content=build_sitemap_xml(seo_origin),
             media_type="application/xml; charset=utf-8",
             headers={"Cache-Control": "public, max-age=300"},
         )
 
-    @route("/og-image.webp", methods=["GET"])
+    @mcp_server.custom_route("/og-image.webp", methods=["GET"])
     async def og_image_handler(request: Request) -> Response:
         """Serve the embedded editorial WebP illustration for Open Graph previews."""
         return Response(
-            content=__import__('wiki.seo_geo', fromlist=['get_og_image_bytes']).get_og_image_bytes(),
+            content=get_og_image_bytes(),
             media_type="image/webp",
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
-    def _build_mcp_app() -> Any:
-        """Build the MCP streamable-HTTP app on first /mcp request."""
-        from mcp.server.transport_security import TransportSecuritySettings
-
-        from wiki.mcp_tools import create_wiki_mcp_server
-
-        mcp_server = create_wiki_mcp_server(
-            storage,
-            email_store,
-            query_store,
-            blobs,
-            reviewer,
-            vector_index=vector_index,
-            user_store=user_store,
-            runtime_config_holder=runtime_config_holder,
-            allow_self_registration=allow_self_registration,
-        )
-        return mcp_server.streamable_http_app(
-            streamable_http_path="/mcp",
-            stateless_http=True,
-            json_response=True,
-            transport_security=TransportSecuritySettings(
-                enable_dns_rebinding_protection=False
-            ),
-        )
-
-    def _build_internal_app() -> Starlette:
-        """Build internal-API routes on first /api request."""
-        from wiki.internal_api import build_internal_api_routes
-
-        return Starlette(
-            routes=build_internal_api_routes(
-                storage,
-                email_store,
-                query_store,
-                blobs,
-                reviewer,
-                vector_index=vector_index,
-                user_store=user_store,
-                bootstrap_admin_emails=bootstrap_admin_emails,
-                allow_self_registration=allow_self_registration,
-                min_password_length=min_password_length,
-                breach_checker=breach_checker,
-                mailer=mailer,
-                email_token_secret=email_token_secret,
-                public_base_url=public_base_url,
-                allowed_email_senders=allowed_email_senders,
-                runtime_config_holder=runtime_config_holder,
-                llm_test_poster=llm_test_poster,
-                jmap_transport=jmap_transport,
-            )
-        )
-
-    mcp_app = _LazyAsgiApp(_build_mcp_app, enter_lifespan=True)
-    internal_app = _LazyAsgiApp(_build_internal_app)
-    routes.append(
-        Route("/mcp", mcp_app, methods=["GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS"])
+    app = mcp_server.streamable_http_app(
+        streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    routes.append(Route("/api/{path:path}", internal_app, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]))
+    for route in build_internal_api_routes(
+        storage,
+        email_store,
+        query_store,
+        blobs,
+        reviewer,
+        vector_index=vector_index,
+        user_store=user_store,
+        bootstrap_admin_emails=bootstrap_admin_emails,
+        allow_self_registration=allow_self_registration,
+        min_password_length=min_password_length,
+        breach_checker=breach_checker,
+        mailer=mailer,
+        email_token_secret=email_token_secret,
+        public_base_url=public_base_url,
+        allowed_email_senders=allowed_email_senders,
+        runtime_config_holder=runtime_config_holder,
+        llm_test_poster=llm_test_poster,
+        jmap_transport=jmap_transport,
+    ):
+        app.router.routes.append(route)
 
-    @asynccontextmanager
-    async def lifespan(_app: Starlette) -> AsyncIterator[None]:
-        try:
-            yield
-        finally:
-            await mcp_app.aclose()
-            await internal_app.aclose()
-
-    middleware = [Middleware(ApiVersionHeaderMiddleware)]
-    if force_https_redirect:
-        middleware.append(
-            Middleware(
-                HttpsRedirectMiddleware,
-                public_base_url=public_base_url,
-                runtime_config_holder=runtime_config_holder,
-            )
-        )
-    middleware.append(
+    app.user_middleware.insert(
+        0,
         Middleware(
             AuthMiddleware,
             identity_adapter=identity_adapter,
             trusted_ip_headers=trusted_ip_headers,
-        )
+        ),
     )
-    return Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
+    if force_https_redirect:
+        app.user_middleware.insert(
+            0,
+            Middleware(
+                HttpsRedirectMiddleware,
+                public_base_url=public_base_url,
+                runtime_config_holder=runtime_config_holder,
+            ),
+        )
+    app.user_middleware.insert(0, Middleware(ApiVersionHeaderMiddleware))
+    app.middleware_stack = app.build_middleware_stack()
+    return app
 
 
 def create_asgi_app() -> Starlette:
     """Create a standalone local ASGI application backed by in-memory SQLite and MemoryBlobStore."""
-    from wiki.storage.email_store import SqliteEmailAssetStore
-    from wiki.storage.query_store import SqliteQueryStore
-    from wiki.storage.sqlite_store import SqliteWikiStorage
-    from wiki.storage.user_store import SqliteUserStore
-
     storage = SqliteWikiStorage.in_memory()
     email_store = SqliteEmailAssetStore(storage.connection)
     query_store = SqliteQueryStore(storage.connection)
     user_store = SqliteUserStore(storage.connection)
     blobs = MemoryBlobStore()
-    from wiki.review import HttpxJsonPoster, OpenAiContentReviewer
-    from wiki.vector_index import NullVectorIndex
-
     reviewer = OpenAiContentReviewer(
         base_url="",
         model="",
@@ -1013,12 +948,6 @@ def _create_worker_vector_index(env: Any) -> VectorIndex:
     Both bindings must exist; a deployment without them (local dev, or
     before the index is created) gets the null index and pure FTS5.
     """
-    from wiki.vector_index import (
-        CloudflareVectorIndex,
-        NullVectorIndex,
-        WorkersAiEmbeddingProvider,
-    )
-
     ai_binding = getattr(env, "AI", None)
     vectorize_binding = getattr(env, "VECTORIZE", None)
     if ai_binding is None or vectorize_binding is None:
@@ -1040,10 +969,6 @@ def _create_worker_stores(
         email_store: EmailAssetStore = D1EmailAssetStore(db_binding)
         query_store: QueryStore = D1QueryStore(db_binding)
     else:
-        from wiki.storage.email_store import SqliteEmailAssetStore
-        from wiki.storage.query_store import SqliteQueryStore
-        from wiki.storage.sqlite_store import SqliteWikiStorage
-
         sqlite_store = SqliteWikiStorage.in_memory()
         storage = sqlite_store
         email_store = SqliteEmailAssetStore(sqlite_store.connection)
@@ -1059,9 +984,6 @@ def _create_user_store(env: Any, fallback_storage: WikiStorage) -> UserStore:
     db_binding = getattr(env, "WIKI_DB", None) if env is not None else None
     if db_binding is not None:
         return D1UserStore(db_binding)
-    from wiki.storage.sqlite_store import SqliteWikiStorage
-    from wiki.storage.user_store import SqliteUserStore
-
     if isinstance(fallback_storage, SqliteWikiStorage):
         return SqliteUserStore(fallback_storage.connection)
     raise RuntimeError("Cannot derive SqliteUserStore from non-SQLite storage.")
@@ -1071,9 +993,6 @@ def _create_settings_store(env: Any, fallback_storage: WikiStorage) -> D1Setting
     db_binding = getattr(env, "WIKI_DB", None)
     if db_binding is not None:
         return D1SettingsStore(db_binding)
-    from wiki.storage.settings_store import SqliteSettingsStore
-    from wiki.storage.sqlite_store import SqliteWikiStorage
-
     if isinstance(fallback_storage, SqliteWikiStorage):
         return SqliteSettingsStore(fallback_storage.connection)
     raise RuntimeError("Cannot derive SqliteSettingsStore from non-SQLite storage.")
@@ -1133,14 +1052,12 @@ class _DynamicOidcIdentityAdapter:
                 cache_ttl_seconds=300.0,
                 timeout_seconds=10.0,
             )
-            if len(_JWKS_ADAPTER_CACHE) >= 4:
-                _JWKS_ADAPTER_CACHE.clear()
             _JWKS_ADAPTER_CACHE[cache_key] = oidc_adapter
         bound = OidcEmailBindingIdentityAdapter(
             oidc_adapter=oidc_adapter,
             user_store=self._user_store,
             bootstrap_admin_emails=cfg.bootstrap_admin_emails,
-            on_admin_provisioned=lambda ts: __import__('wiki.user_service', fromlist=['ensure_bootstrap_admin_rule']).ensure_bootstrap_admin_rule(self._storage, ts),
+            on_admin_provisioned=lambda ts: ensure_bootstrap_admin_rule(self._storage, ts),
             allow_self_registration=cfg.allow_self_registration,
         )
         return await bound.authenticate_async(context)
@@ -1152,10 +1069,6 @@ def create_worker_asgi_app(env: Any) -> Starlette:
     user_store = _create_user_store(env, storage)
     settings_store = _create_settings_store(env, storage)
     runtime_config = RuntimeConfigHolder(_env_config_defaults(), settings_store)
-    from wiki.jmap_mail import WorkersFetchJmapTransport
-    from wiki.password_breach import PasswordBreachChecker, WorkersFetchTextGetter
-    from wiki.review import DynamicOpenAiContentReviewer, WorkersFetchJsonPoster
-
     poster = WorkersFetchJsonPoster()
     jmap_transport = WorkersFetchJmapTransport()
 
@@ -1236,13 +1149,6 @@ class Default(WorkerEntrypoint):
 
     async def email(self, message: Any, env: Any, ctx: Any) -> None:
         """Cloudflare Email Routing handler preserving raw email and attachments in pending."""
-        from wiki.email_ingest import (
-            MAX_RAW_EMAIL_BYTES,
-            EmailIngestionRejectedError,
-            ingest_raw_email,
-            is_sender_allowed,
-        )
-
         active_env = env or self.env
         envelope_from = str(getattr(message, "from_", None) or getattr(message, "from", "") or "")
         envelope_to = str(getattr(message, "to", "") or "")
@@ -1276,8 +1182,6 @@ class Default(WorkerEntrypoint):
 
     async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
         """Cloudflare Cron Trigger entrypoint persisting unattended health scans and cleaning tokens."""
-        from wiki.maintenance import run_and_record_health_scan
-
         active_env = env or self.env
         storage, _, query_store, _ = _create_worker_stores(active_env)
         record = await run_and_record_health_scan(

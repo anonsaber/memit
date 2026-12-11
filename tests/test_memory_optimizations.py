@@ -1,9 +1,13 @@
-"""Regression tests for the extreme-memory pass (Worker 1102 / isolate RAM).
+"""Regression tests for the memory pass (Worker 1102 / isolate RAM).
 
-Importing the entrypoint must not pull heavy route-specific modules
-(MCP SDK + pydantic, PyJWT + cryptography, sqlite3) into every isolate;
-they load lazily on the routes that need them. Email tokens are HS256
-JWTs signed with stdlib HMAC and must stay wire-compatible with PyJWT.
+The MCP SDK and internal API must be imported at entrypoint startup, not
+lazily inside a request: on Cloudflare Python Workers the in-request
+dynamic import of mcp/pydantic blew the per-request resource limits and
+every MCP call failed with 500/503 (scriptThrewException from the
+2026-12-11 lazy-mount deploy until it was reverted). Truly optional
+modules (PyJWT, sqlite3, pypdf) still stay out of the entry import.
+Email tokens are HS256 JWTs signed with stdlib HMAC and must stay
+wire-compatible with PyJWT.
 """
 
 from __future__ import annotations
@@ -16,8 +20,8 @@ import textwrap
 from wiki.email_tokens import TOKEN_PURPOSE_RESET, issue_email_token, verify_email_token
 
 
-def test_entry_import_keeps_heavy_modules_out() -> None:
-    """A fresh interpreter importing entry loads no heavy optional modules."""
+def test_entry_import_keeps_optional_modules_out() -> None:
+    """Entry import loads MCP eagerly but no PyJWT/sqlite3/pypdf."""
     code = textwrap.dedent(
         """
         import sys, types
@@ -32,9 +36,7 @@ def test_entry_import_keeps_heavy_modules_out() -> None:
         stub.asgi = _A
         sys.modules["workers"] = stub
         import entry  # noqa: F401
-        heavy = ["jwt", "cryptography", "pydantic", "mcp", "sqlite3", "pypdf",
-                 "wiki.mcp_tools", "wiki.internal_api", "wiki.admin_page",
-                 "wiki.email_ingest", "wiki.maintenance"]
+        heavy = ["jwt", "sqlite3", "pypdf"]
         loaded = [name for name in heavy if name in sys.modules]
         print(",".join(loaded))
         """
