@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.anonsaber/memit",
+  "title": "Memit",
+  "description": "AI-agent-oriented structured wiki on Cloudflare Workers with flat v1 page contract, evidence citations, version history, and MCP.",
+  "repository": {
+    "url": "https://github.com/anonsaber/memit",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://memit.motofans.club/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "websiteUrl": "https://memit.motofans.club",
+  "version": "1.0.1",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://memit.motofans.club/mcp"
+    }
+  ]
+}

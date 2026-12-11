@@ -1,0 +1,50 @@
+name: Publish MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional semver override to publish (defaults to server.json version)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Optional version override
+        if: ${{ inputs.version != '' }}
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.INPUT_VERSION.trim();
+            if (!/^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$/.test(v)) {
+              throw new Error("Invalid semver version: " + v);
+            }
+            const data = JSON.parse(fs.readFileSync("server.json", "utf8"));
+            data.version = v;
+            fs.writeFileSync("server.json", JSON.stringify(data, null, 2) + "\n");
+          '
+
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz mcp-publisher
+          chmod +x mcp-publisher
+          sudo mv mcp-publisher /usr/local/bin/mcp-publisher
+
+      - name: Validate server.json
+        run: mcp-publisher validate
+
+      - name: Authenticate via GitHub OIDC and publish
+        run: |
+          mcp-publisher login github-oidc
+          mcp-publisher publish

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
+# TypeScript Cloudflare Workers development container helper.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE_NAME="memit-dev:py312-node22"
+IMAGE_NAME="memit-dev:node22"
 LOG_DIR="${ROOT_DIR}/.logs"
 mkdir -p "${LOG_DIR}"
 
@@ -34,9 +34,6 @@ run_in_container() {
         -v "${ROOT_DIR}:/workspace" \
         -w /workspace \
         "${env_args[@]}" \
-        -e "UV_PROJECT_ENVIRONMENT=/opt/memit-venv" \
-        -e "UV_PYTHON_INSTALL_DIR=/opt/uv-python" \
-        -e "PYTHONPATH=/workspace:/workspace/src" \
         "${IMAGE_NAME}" \
         "$@"
 }
@@ -49,31 +46,19 @@ case "${cmd}" in
         build_image
         ;;
     sync)
-        run_in_container bash -c "uv sync --python 3.12 --group dev && uv run pywrangler sync"
+        run_in_container bash -c "npm ci --legacy-peer-deps"
         ;;
     lint)
-        run_in_container bash -c "ruff check src tests acceptance scripts/write_build_info.py && mypy src"
+        run_in_container bash -c "npm run typecheck && npm run check:brand"
         ;;
     test)
-        run_in_container bash -c "env -u PYTHONPATH pytest -v $*"
-        ;;
-    stage1)
-        run_in_container bash -c "python3 acceptance/scripts/verify_stage1_runtime.py $*"
-        ;;
-    stage2)
-        run_in_container bash -c "python3 acceptance/scripts/verify_stage2_contract.py $*"
-        ;;
-    stage3)
-        run_in_container bash -c "python3 acceptance/scripts/verify_stage3_auth.py $*"
-        ;;
-    e2e)
-        run_in_container bash -c "python3 acceptance/scripts/verify_e2e_live.py $*"
+        run_in_container bash -c "npm test -- $*"
         ;;
     exec)
         run_in_container "$@"
         ;;
     *)
-        echo "Usage: $0 {build|sync|lint|test|stage1|stage2|stage3|e2e|exec <cmd...>}"
+        echo "Usage: $0 {build|sync|lint|test|exec <cmd...>}"
         exit 2
         ;;
 esac

@@ -326,12 +326,16 @@ export function brandMark(): string {
   return `<span class="brand-mark" aria-hidden="true">${svgIcon("logo")}</span>`;
 }
 
-export function brandIconDataUri(): string {
-  const svg =
+export function brandIconSvg(): string {
+  return (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" ' +
     'fill="none" stroke="#2f4bd7" stroke-width="1" ' +
-    `stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS.logo}</svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    `stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS.logo}</svg>`
+  );
+}
+
+export function brandIconDataUri(): string {
+  return `data:image/svg+xml,${encodeURIComponent(brandIconSvg())}`;
 }
 
 export function pageFooter(lang: UiLang = "en"): string {
