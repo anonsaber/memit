@@ -2,28 +2,25 @@
 
 This document records verified runtime, platform, and tier-specific limitations encountered while building, testing, and operating Memit. Entries apply across all tiers unless a specific tier (such as Cloudflare Free vs. Paid) is noted.
 
-## 1. Cloudflare Workers & Python (Pyodide) Runtime
+## 1. Cloudflare Workers Runtime (TypeScript; Python/Pyodide retired)
 
 ### WebCrypto PBKDF2 Iteration Cap (`100,000`)
 - **Scope**: All Cloudflare Workers tiers (`workerd` WebCrypto implementation).
 - **Limitation**: `crypto.subtle.deriveBits` with `PBKDF2` caps `iterations` at **`100,000`**. Passing higher counts (such as `600,000`) throws `NotSupportedError` at runtime (`500 Internal Server Error` during registration/login).
-- **Mitigation**: Keep `WEBCRYPTO_PBKDF2_ITERATIONS = 100_000` in [users.py](../../src/wiki/auth/users.py) when using native WebCrypto, and fall back to stdlib `hashlib.pbkdf2_hmac` (`50,000` iterations) in pure-Python test environments where `js.crypto.subtle` is absent.
+- **Mitigation**: Keep the PBKDF2 iteration count at `100_000` in [users.ts](../../src/wiki/auth/users.ts) when using native WebCrypto.
 
-### Pyodide `to_js` Dictionary & Buffer Conversion
-- **Scope**: Cloudflare Python Workers (Pyodide FFI).
-- **Limitation**: `pyodide.ffi.to_js(py_dict)` converts a Python `dict` into a JavaScript `Map` by default rather than a plain JS object (`{...}`). Passing a `Map` to WebCrypto (`subtle.importKey`, `subtle.deriveBits`) or other JS APIs expecting plain option objects causes runtime `TypeError` / `NotSupportedError`. Similarly, raw Python `bytes` should be converted via `to_js(salt)` for `BufferSource` arguments, and returned `ArrayBuffer` values should be read via `bytes(js.Uint8Array.new(bits).to_py())`.
-- **Mitigation**: Always pass `dict_converter=js.Object.fromEntries` to `to_js(...)` for JS option dictionaries and `to_js([...])` for JS arrays.
+### Python (Pyodide) Runtime Memory — Retired
+- **Scope**: Historical; the Worker migrated from Python Workers to TypeScript.
+- **Limitation**: The Pyodide runtime baseline (~68 MB of the 128 MB isolate limit, identical on Free and Paid) left too little headroom and caused recurring Error 1102 (exceeded resources). Request-time dynamic imports of heavy modules also counted against per-request limits.
+- **Mitigation**: Retired by the TypeScript migration; do not reintroduce a Python Worker runtime.
 
 ### Workers CPU Time Budget (Free vs. Paid)
 - **Free Tier**: `10 ms` CPU time per HTTP request.
-  - Pure-Python PBKDF2 hashing cannot run inside `10 ms`, making native WebCrypto offloading mandatory.
+  - Password hashing must use native WebCrypto; a hand-rolled PBKDF2 loop cannot run inside `10 ms`.
   - Exact lookups (CVEs, versions, commands, single tokens) must short-circuit to D1 FTS5 without invoking embedding/vector channels.
   - Search and listing queries select slim summary fields rather than hydrating full revision payloads.
 - **Paid Tier**: Higher per-request and Cron CPU budgets (up to 30 s HTTP / 30 s Cron on Workers Paid), though Memit's default architecture targets Free-tier compatibility.
 
-### Pure-Python Packaging (`pywrangler` / `pylock.toml`)
-- **Scope**: All Cloudflare Python Workers tiers.
-- **Limitation**: Dependencies bundled into `python_modules/` via `uv run pywrangler sync` must be pure-Python wheels or packages supported by Pyodide (`wasm32`). Native C-extension wheels not provided by Pyodide cannot be loaded in Workers.
 
 ## 2. Cloudflare D1 (SQLite)
 
@@ -78,8 +75,8 @@ This document records verified runtime, platform, and tier-specific limitations 
 - **Mitigation**: Hand the message to a submission server instead of delivering it directly.
 
 ### SMTP on Ports 465/587 Requires the TCP Sockets API
-- **Scope**: All Cloudflare Workers tiers; Python Workers in particular.
-- **Limitation**: Submission ports `465` (implicit TLS) and `587` (STARTTLS) are reachable only through the TCP sockets API (`connect()` from `cloudflare:sockets`). In a JavaScript Worker this is usable with `nodejs_compat` (for example nodemailer), but a Python Worker has no equivalent mail library: SMTP would have to be hand-rolled over JS sockets through the Pyodide FFI, which is fragile and untested.
+- **Scope**: All Cloudflare Workers tiers.
+- **Limitation**: Submission ports `465` (implicit TLS) and `587` (STARTTLS) are reachable only through the TCP sockets API (`connect()` from `cloudflare:sockets`), usable with `nodejs_compat` (for example nodemailer). Memit does not use SMTP; see the JMAP entry below.
 - **Mitigation**: Do not use SMTP from the Worker. Send through an HTTP interface instead (see below).
 
 ### Cloudflare Email Sending on the Free Plan Reaches Verified Addresses Only
@@ -89,7 +86,7 @@ This document records verified runtime, platform, and tier-specific limitations 
 
 ### Outbound Mail Must Go Through an HTTP Interface
 - **Scope**: All Cloudflare Workers tiers.
-- **Limitation**: The only transport a Worker can rely on is HTTPS `fetch()` (port `443`). Port `25` is blocked outright, and SMTP on `465`/`587` needs the TCP sockets API plus a mail library the Python runtime does not have.
+- **Limitation**: The only transport a Worker can rely on is HTTPS `fetch()` (port `443`). Port `25` is blocked outright, and SMTP on `465`/`587` needs the TCP sockets API plus a mail library.
 - **Mitigation**: Send mail by calling an HTTP mail API with `fetch()`. Credentials (API key or token) must be stored as a Worker secret (`wrangler secret put`), never in `wrangler.jsonc` or in code. The sending identity and deliverability (SPF/DKIM/DMARC) belong to the mail provider, not to the Worker.
 
 ### Outbound Mail Goes Through JMAP (Self-Hosted)

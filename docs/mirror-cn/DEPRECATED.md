@@ -16,4 +16,4 @@
 ## 3. 通过 R2 发布 `skill.zip`
 
 - **状态**：已退役。
-- **替代方案**：Worker 直接从内嵌模块 `src/wiki/skill_package.py` 在内存中打包 `skill/`，并通过 `GET /download/skill.zip` 提供下载。
+- **替代方案**：Worker 直接从内嵌模块 `src/wiki/skill-package.ts` 在内存中打包 `skill/`，并通过 `GET /download/skill.zip` 提供下载。

@@ -16,4 +16,4 @@ This file records retired or rejected design and tooling approaches that must no
 ## 3. R2-Hosted `skill.zip` Publishing
 
 - **Status**: Retired.
-- **Replacement**: The Worker packages `skill/` in memory from `src/wiki/skill_package.py` and serves it directly at `GET /download/skill.zip`.
+- **Replacement**: The Worker packages `skill/` in memory from `src/wiki/skill-package.ts` and serves it directly at `GET /download/skill.zip`.

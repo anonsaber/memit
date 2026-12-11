@@ -16,7 +16,7 @@ HTML pages for email verification and password reset).
 Key facts (verify against the live instance; the contract is the source of
 truth, not this file):
 
-- Runtime: Cloudflare Python Workers. Storage: D1 (relational) + R2
+- Runtime: Cloudflare Workers (TypeScript). Storage: D1 (relational) + R2
   (attachments) + Vectorize (one vector per page, bge-m3 via Workers AI,
   for semantic search). No Redis, no Docker/Kubernetes in the reference
   deployment.
@@ -73,7 +73,7 @@ truth, not this file):
 
 ### B. Set up your own Memit
 
-Follow `references/setup.md`: clone the repo, `uv sync`, create the D1
+Follow `references/setup.md`: clone the repo, `npm ci --legacy-peer-deps`, create the D1
 database and R2 bucket, apply migrations, configure the LLM endpoint and
 identity, `wrangler deploy`, then verify with `scripts/check_memit.py`.
 Optional: Dex OIDC and Cloudflare Email Routing.
@@ -126,8 +126,8 @@ submission that breaks them is rejected whole; no version is created.
 
 This skill ships inside `skill.zip`, which the Worker packages itself
 from the `skill/` directory embedded in the deployment:
-`scripts/generate_skill_package.py` renders `skill/` into
-`src/wiki/skill_package.py`, and `GET /download/skill.zip` zips it in
+`scripts/generate_skill_package.mjs` renders `skill/` into
+`src/wiki/skill-package.ts`, and `GET /download/skill.zip` zips it in
 memory on first request (cached after). No object is uploaded anywhere
 and no CI step is involved — a skill change ships by regenerating the
 module and committing it with the change, which deploys like any other

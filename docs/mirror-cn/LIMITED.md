@@ -2,28 +2,25 @@
 
 本文档记录在开发、测试与运维 Memit 过程中实际验证过的运行时、平台及套餐层级限制。除非特别注明（如 Cloudflare 免费层与付费层差异），否则默认适用于所有层级。
 
-## 1. Cloudflare Workers 与 Python（Pyodide）运行时
+## 1. Cloudflare Workers 运行时（TypeScript；Python/Pyodide 已退役）
 
 ### WebCrypto PBKDF2 迭代次数上限（`100,000`）
 - **适用范围**：所有 Cloudflare Workers 套餐层级（`workerd` 原生 WebCrypto 实现）。
 - **限制说明**：`crypto.subtle.deriveBits` 在使用 `PBKDF2` 算法时，将 `iterations` 上限限制为 **`100,000`**。传入更高迭代次数（例如 `600,000`）会在运行时抛出 `NotSupportedError`（导致注册/登录返回 `500 Internal Server Error`）。
-- **规避方案**：在 [users.py](../../src/wiki/auth/users.py) 中将 `WEBCRYPTO_PBKDF2_ITERATIONS` 设为 `100_000`；在缺少 `js.crypto.subtle` 的纯 Python 测试环境中，回退到标准库 `hashlib.pbkdf2_hmac`（`50,000` 次迭代）。
+- **规避方案**：在使用原生 WebCrypto 时，在 [users.ts](../../src/wiki/auth/users.ts) 中将 PBKDF2 迭代次数保持为 `100_000`。
 
-### Pyodide `to_js` 对象与二进制缓冲区转换
-- **适用范围**：Cloudflare Python Workers（Pyodide FFI）。
-- **限制说明**：`pyodide.ffi.to_js(py_dict)` 默认会将 Python `dict` 转为 JavaScript `Map`，而不是普通 JS 对象（`{...}`）。将 `Map` 传给期望普通配置对象的 WebCrypto API（`subtle.importKey`、`subtle.deriveBits`）会引发 `TypeError` 或 `NotSupportedError`。同理，传给 `BufferSource` 的 `bytes` 需用 `to_js(salt)` 包装，返回的 `ArrayBuffer` 需通过 `bytes(js.Uint8Array.new(bits).to_py())` 读取。
-- **规避方案**：所有 JS 配置字典均显式传入 `dict_converter=js.Object.fromEntries`，数组参数显式使用 `to_js([...])`。
+### Python（Pyodide）运行时内存——已退役
+- **适用范围**：历史记录；Worker 已从 Python Workers 迁移到 TypeScript。
+- **限制说明**：Pyodide 运行时基线内存约 68 MB（128 MB isolate 上限，免费层与付费层相同），余量太小，反复触发 Error 1102（资源超限）。请求内动态 import 重模块还会计入单请求限额。
+- **规避方案**：已通过迁移到 TypeScript 退役；不要再引入 Python Worker 运行时。
 
 ### Workers CPU 时间预算（免费层 vs 付费层）
 - **免费层（Free Tier）**：单次 HTTP 请求 CPU 时间上限为 `10 ms`。
-  - 纯 Python 实现的 PBKDF2 无法在 `10 ms` 内完成，因此必须卸载到原生 WebCrypto。
+  - 密码哈希必须使用原生 WebCrypto；手写 PBKDF2 循环无法在 `10 ms` 内完成。
   - 精确查询（CVE、版本号、命令、单词）必须直接走 D1 FTS5，避免触发向量/嵌入调用。
   - 检索与列表接口仅查询精简摘要字段，避免反序列化完整历史修订内容。
 - **付费层（Workers Paid）**：提供更高的 HTTP 与 Cron CPU 时间上限（如最高 30 秒），但 Memit 默认架构以兼容免费层为基准。
 
-### 纯 Python 依赖兼容性（`pywrangler` / `pylock.toml`）
-- **适用范围**：所有 Cloudflare Python Workers 套餐层级。
-- **限制说明**：通过 `uv run pywrangler sync` 打包进 `python_modules/` 的依赖必须是纯 Python wheel 或 Pyodide（`wasm32`）官方支持的包，无法在 Workers 中加载未适配的原生 C 扩展 wheel。
 
 ## 2. Cloudflare D1（SQLite）
 
@@ -78,8 +75,8 @@
 - **规避方案**：将邮件交给提交服务器（submission server）投递，而不是直接投递。
 
 ### 465/587 端口的 SMTP 需要 TCP sockets API
-- **适用范围**：所有 Cloudflare Workers 套餐层级；特别是 Python Workers。
-- **限制说明**：提交端口 `465`（隐式 TLS）与 `587`（STARTTLS）只能通过 TCP sockets API（`cloudflare:sockets` 的 `connect()`）访问。JavaScript Worker 可配合 `nodejs_compat` 使用（如 nodemailer），但 Python Worker 没有等价的邮件库：SMTP 只能通过 Pyodide FFI 在 JS socket 上手写实现，脆弱且未经验证。
+- **适用范围**：所有 Cloudflare Workers 套餐层级。
+- **限制说明**：提交端口 `465`（隐式 TLS）与 `587`（STARTTLS）只能通过 TCP sockets API（`cloudflare:sockets` 的 `connect()`）访问，可配合 `nodejs_compat` 使用（如 nodemailer）。Memit 不使用 SMTP，见下方 JMAP 条目。
 - **规避方案**：不要在 Worker 里用 SMTP，改用 HTTP 接口发邮件（见下）。
 
 ### 免费层 Cloudflare Email Sending 只能发给已验证地址
@@ -89,7 +86,7 @@
 
 ### 外发邮件必须走 HTTP 接口
 - **适用范围**：所有 Cloudflare Workers 套餐层级。
-- **限制说明**：Worker 能依赖的传输方式只有 HTTPS `fetch()`（`443` 端口）。25 端口被直接封禁，465/587 的 SMTP 需要 TCP sockets API 加邮件库，而 Python 运行时没有可用的邮件库。
+- **限制说明**：Worker 能依赖的传输方式只有 HTTPS `fetch()`（`443` 端口）。25 端口被直接封禁，465/587 的 SMTP 需要 TCP sockets API 加邮件库。
 - **规避方案**：调用 HTTP 邮件 API 发邮件。凭据（API key 或 token）必须存为 Worker secret（`wrangler secret put`），不得写进 `wrangler.jsonc` 或代码。发件身份与送达率（SPF/DKIM/DMARC）属于邮件服务方，不属于 Worker。
 
 ### 外发邮件走 JMAP（自建服务器）

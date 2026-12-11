@@ -52,7 +52,7 @@ Wiki 可使用 R2 对象存储保存截图、配置样例和日志等附件。
 
 Wiki 通过兼容 OpenAI API 的接口接入通用大语言模型（LLM），服务地址和模型名称可配置。当前方案无需依赖 Workers AI。
 
-MCP 服务端须遵循 MCP 官方协议规范，优先采用官方 Python SDK，并运行在 Cloudflare Python Workers 上。仅在 Python 方案存在明确的兼容性限制时，再考虑 TypeScript 或 JavaScript。
+MCP 服务端须遵循 MCP 官方协议规范。Worker 为 Cloudflare Workers 上的 TypeScript 实现，使用官方 MCP TypeScript SDK（原 Python Workers 实现因运行时内存限额成为实际瓶颈，已退役）。
 
 MCP 和 API 的同步请求应符合 Workers 免费层的 HTTP 请求 CPU 限额。验证 Python MCP 实现时，应以典型读写请求和较大文本分别测量 Worker 的 CPU 时间与端到端耗时，包括调用外部 LLM 的场景。根据测量结果决定哪些操作可同步完成，哪些需要拆分或异步处理。[Cloudflare Workers 资源限制](https://developers.cloudflare.com/workers/platform/limits/#cpu-time)
 

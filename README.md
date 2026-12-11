@@ -17,7 +17,7 @@ The interface is not the difference. Most tools now have MCP plugins, yet Memit 
 
 Memit puts the constraint **before** the write lands, turning agent memory into an auditable, versioned Wiki:
 
-- **Constrained before the write, not cleaned up after.** A submission must satisfy a flat 36-field contract — title, summary, why it was kept, what problem it solved, tags, keywords, separate quote/observation/inference blocks, and citations — enforced by the tool rather than asked politely in a prompt. Structural checks and server-side LLM review reject the whole submission if it commits classic AI doc failures: **fabricating citations, presenting inference as fact, or padding fields with lazy placeholders**. Similar-page warnings also fire before duplicates can be created.
+- **Constrained before the write, not cleaned up after.** A submission must satisfy a flat 30+-field contract — title, summary, why it was kept, what problem it solved, tags, keywords, separate quote/observation/inference blocks, and citations — enforced by the tool rather than asked politely in a prompt. Structural checks and server-side LLM review reject the whole submission if it commits classic AI doc failures: **fabricating citations, presenting inference as fact, or padding fields with lazy placeholders**. Similar-page warnings also fire before duplicates can be created.
 - **Compiled, not appended.** New content is merged into the existing page it belongs to instead of creating another near-duplicate page. One subject, one page — not a pile of overlapping notes.
 - **Evidence with an expiry date.** Every claim cites a real, locatable source, and every page carries a shelf-life date — the knowledge shows when it expires instead of pretending to be timeless.
 - **Exact + semantic hybrid search.** Exact keyword matching (CVEs, versions, commands) together with semantic search, so both precise lookups and near-matches come back.
@@ -43,7 +43,7 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 1. Make sure **R2** is enabled on your Cloudflare account (free 10 GB quota, requires an R2 subscription).
 2. Click **Deploy to Cloudflare** below and configure the wizard fields as follows:
    - **Vectorize index (`memit-vectors`)**: enter **`dimensions = 1024`** and **`metric = cosine`** (required for `@cf/baai/bge-m3`).
-   - **Build command**: **leave blank** (keep Deploy command as `npx wrangler deploy`, which handles `python_workers` automatically).
+   - **Build command**: **leave blank** (keep Deploy command as `npx wrangler deploy`; the Worker is TypeScript and needs no build step).
    - **`BOOTSTRAP_ADMIN_EMAILS`**: enter your admin email (or comma-separated emails) — Cloudflare's Deploy wizard requires a value here, and only those addresses can initialize `/admin`.
    - No LLM keys or other environment variables are needed during deployment.
 

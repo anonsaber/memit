@@ -1,6 +1,6 @@
 # Self-hosting Memit
 
-> Reference deployment: Cloudflare Python Workers + D1 + R2 + Vectorize,
+> Reference deployment: Cloudflare Workers (TypeScript) + D1 + R2 + Vectorize,
 > free tier preferred. Content review uses an OpenAI-compatible LLM
 > endpoint (the reference uses a self-hosted gateway); Workers AI is not
 > required for LLM review, though the reference `wrangler.jsonc` uses
@@ -25,7 +25,6 @@
 - A Cloudflare account with Workers, D1, and R2 enabled.
 - Node.js 22 and Wrangler (`npm install -g wrangler`, or use the
   `cloudflare/wrangler-action` in CI).
-- Python 3.12 and `uv` (`https://astral.sh/uv/install.sh`).
 - Git.
 
 ## 1. Get the code
@@ -33,22 +32,22 @@
 ```bash
 git clone https://github.com/anonsaber/memit.git
 cd memit
-uv sync --python 3.12 --group dev
+npm ci --legacy-peer-deps
 ```
 
 Local checks (also what CI runs):
 
 ```bash
-uv run ruff check src tests acceptance scripts/write_build_info.py
-uv run mypy src
-uv run pytest -v
+npm run typecheck
+npm run check:brand
+npm test
 ```
 
 Or everything inside the dev container (see `Dockerfile.dev`):
 
 ```bash
 scripts/dev-container.sh build
-scripts/dev-container.sh sync     # uv sync + pywrangler sync
+scripts/dev-container.sh sync     # npm ci inside the container
 scripts/dev-container.sh test
 scripts/dev-container.sh lint
 ```
@@ -70,8 +69,9 @@ wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
 ```
 
 Apply the migrations (they live in `migrations/`, numbered `0001` to
-`0007`: initial schema, email and assets, FTS5 search and maintenance,
-page tags, page sources, users and tokens, email verification):
+`0009`: initial schema, email and assets, FTS5 search and maintenance,
+page tags, page sources, users and tokens, email verification, site
+settings, OAuth):
 
 ```bash
 wrangler d1 migrations apply memit-wiki --remote
@@ -140,14 +140,15 @@ See `references/auth.md` for the permission model.
 ## 5. Deploy
 
 ```bash
-uv run python scripts/write_build_info.py   # embeds the git commit into the build
-uv run pywrangler sync                       # sync Python Worker packages
+npm run build:meta   # embeds the git commit into the build
 wrangler deploy
 ```
 
 CI (`.github/workflows/deploy.yml`) does the same on every push to
-`master`/`main` touching `src/`, `migrations/`, `pyproject.toml`,
-`pylock.toml`, `wrangler.jsonc`, `tests/`, or the workflow itself, then
+`master`/`main` touching `src/`, `migrations/`, `scripts/`,
+`package.json`, `package-lock.json`, `tsconfig.json`,
+`vitest.config.ts`, `wrangler.jsonc`, `tests/`, or the workflow itself,
+then
 verifies the live Worker serves the deployed commit on `GET /`. The
 skill download needs no CI step: the Worker packages the embedded skill
 files itself (see the "Skill package" section below).
@@ -182,15 +183,13 @@ process them through the MCP pending-email tools (see
 
 - Source: the `skill/` directory in this repository
   (`SKILL.md` + `references/` + `scripts/`).
-- Generate: `scripts/generate_skill_package.py` renders `skill/` into
-  `src/wiki/skill_package.py`, an embedded copy that deploys with the
+- Generate: `scripts/generate_skill_package.mjs` renders `skill/` into
+  `src/wiki/skill-package.ts`, an embedded copy that deploys with the
   Worker. Run it whenever `skill/` changes and commit the regenerated
   module in the same change:
-  `uv run python scripts/generate_skill_package.py`.
+  `node scripts/generate_skill_package.mjs`.
   The deploy triggers on `src/` changes, so the new skill ships with the
-  next deploy. `tests/test_skill_package.py` fails CI while the module
-  and `skill/` are out of sync, so a forgotten regeneration blocks the
-  deploy instead of shipping a stale skill.
+  next deploy.
 - Serve: the Worker answers `GET /download/skill.zip` by zipping the
   embedded files in memory on first request (cached after;
   `application/zip`, `Content-Disposition: attachment`).
@@ -198,14 +197,8 @@ process them through the MCP pending-email tools (see
   `skill.json` carries the live contract values and the deployed commit
   from `BUILD_INFO`. No object is uploaded to R2 and no CI step publishes
   anything.
-- Verify locally: `scripts/build_skill_zip.py` packs the same files into
-  a deterministic zip for inspection:
-  `uv run python scripts/build_skill_zip.py --out dist/skill.zip`.
-- Tests: `tests/test_skill_package.py` verifies the frontmatter, that
-  every referenced file exists, that the build is deterministic, that
-  `skill.json` matches the live contract values in
-  `src/wiki/contract.py`, and that the embedded module is in sync with
-  `skill/`. CI runs it with the rest of the suite.
+- Verify locally: download `GET /download/skill.zip` from a running
+  Worker (`wrangler dev`) and inspect the zip contents.
 - Rule for contributors: if a change alters the contract, the endpoints,
   or the setup steps, update the matching file under `skill/` in the same
   change. The skill is documentation that ships; a stale skill is a bug.

@@ -54,12 +54,13 @@ Pull Request 是请求，不是义务。维护者会审阅每一个 PR，决定�
 
 ## 检查
 
-Python 3.12+（项目用 `uv`）。在仓库根目录执行：
+Node.js 22+（Worker 是 TypeScript）。在仓库根目录执行：
 
 ```bash
-ruff check src tests acceptance scripts/write_build_info.py
-mypy src
-PYTHONPATH=src pytest -v
+npm ci --legacy-peer-deps
+npm run typecheck
+npm run check:brand
+npm test
 ```
 
 CI 跑的是同一套检查。检查不过的 PR 不会被合并。

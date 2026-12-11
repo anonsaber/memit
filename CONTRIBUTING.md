@@ -54,12 +54,13 @@ The rules below are stated in full in their authoritative documents; this sectio
 
 ## Checks
 
-Python 3.12+ (the project uses `uv`). From the repository root:
+Node.js 22+ (the Worker is TypeScript). From the repository root:
 
 ```bash
-ruff check src tests acceptance scripts/write_build_info.py
-mypy src
-PYTHONPATH=src pytest -v
+npm ci --legacy-peer-deps
+npm run typecheck
+npm run check:brand
+npm test
 ```
 
 CI runs the same checks. A PR with failing checks will not be merged.

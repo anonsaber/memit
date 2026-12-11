@@ -48,7 +48,7 @@ Search supports finding records by symptoms or task descriptions. Similar submis
 
 Prefer Cloudflare free-tier resources, including Vectorize, D1, Durable Objects, Workers and Workers KV. R2 may store screenshots, configuration samples, logs and other attachments.
 
-Use a configurable OpenAI-compatible LLM endpoint and model. Workers AI is not required. MCP must follow the official protocol, prioritizing the official Python SDK and Cloudflare Python Workers. Consider TypeScript or JavaScript when a concrete Python compatibility limitation exists.
+Use a configurable OpenAI-compatible LLM endpoint and model. Workers AI is not required. MCP must follow the official protocol. The Worker is TypeScript on Cloudflare Workers, using the official MCP TypeScript SDK (the original Python Workers implementation was retired after its runtime memory limits proved binding).
 
 Synchronous MCP and API requests must fit free-tier HTTP CPU limits. Measure Worker CPU and end-to-end latency for typical reads, writes, larger text and external LLM calls. Use the results to decide which operations need splitting or asynchronous execution. [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time)
 
