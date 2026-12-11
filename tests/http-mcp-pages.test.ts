@@ -89,6 +89,12 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     expect(await (await h.app.request("/llms.txt")).text()).toContain("Memit");
     expect(await (await h.app.request("/llms-full.txt")).text()).toContain("36");
     expect((await h.app.request("/og-image.webp")).status).toBe(200);
+    for (const iconPath of ["/icon.svg", "/favicon.svg"]) {
+      const iconRes = await h.app.request(iconPath);
+      expect(iconRes.status).toBe(200);
+      expect(iconRes.headers.get("content-type")).toContain("image/svg+xml");
+      expect(await iconRes.text()).toContain("<svg");
+    }
 
     // 6. Skill ZIP determinism & contents
     const zipRes1 = await h.app.request("/download/skill.zip");
@@ -99,7 +105,10 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     const buf2 = new Uint8Array(await zipRes2.arrayBuffer());
     expect(buf1).toEqual(buf2);
     const files = unzipSync(buf1);
-    expect(Object.keys(files).some((k) => k.endsWith("SKILL.md"))).toBe(true);
+    const skillKey = Object.keys(files).find((k) => k.endsWith("SKILL.md"))!;
+    expect(skillKey).toBeTruthy();
+    const skillText = new TextDecoder().decode(files[skillKey]);
+    expect(skillText).not.toContain("Python Workers");
   });
 
   it("handles MCP initialize, tools/list (all 33 tools), validate_wiki_page, submit_wiki_page, read_wiki_page, and search_wiki", async () => {

@@ -53,7 +53,7 @@ import {
   registerDynamicOAuthClient,
   validateAuthorizeRequest,
 } from "./wiki/oauth-service.js";
-import { langCookieHeader, resolveUiLang, type UiLang } from "./wiki/page-style.js";
+import { langCookieHeader, resolveUiLang, type UiLang, brandIconSvg } from "./wiki/page-style.js";
 import { FetchTextGetter, PasswordBreachChecker } from "./wiki/password-breach.js";
 import {
   type ContentReviewer,
@@ -763,6 +763,17 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
       },
     }),
   );
+
+  const serveBrandIcon = () =>
+    new Response(brandIconSvg(), {
+      status: 200,
+      headers: {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "public, max-age=86400",
+      },
+    });
+  app.get("/icon.svg", serveBrandIcon);
+  app.get("/favicon.svg", serveBrandIcon);
 
   // ---- Internal API (/api/v1/*) ----
 
