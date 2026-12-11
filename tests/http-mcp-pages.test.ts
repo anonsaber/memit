@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { unzipSync } from "fflate";
 import { createTestHarness, makeValidPage } from "./helpers.js";
+import serverManifest from "../server.json";
 
 async function mcpPost(
   app: Awaited<ReturnType<typeof createTestHarness>>["app"],
@@ -109,6 +110,15 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     expect(skillKey).toBeTruthy();
     const skillText = new TextDecoder().decode(files[skillKey]);
     expect(skillText).not.toContain("Python Workers");
+
+    // 7. MCP Registry server.json manifest constraints (40 <= description <= 100, icon, website, repo, remote)
+    expect(serverManifest.description.length).toBeGreaterThanOrEqual(40);
+    expect(serverManifest.description.length).toBeLessThanOrEqual(100);
+    expect(serverManifest.icons.length).toBeGreaterThanOrEqual(1);
+    expect(serverManifest.icons[0].src.startsWith("https://")).toBe(true);
+    expect(serverManifest.websiteUrl.startsWith("https://")).toBe(true);
+    expect(serverManifest.repository.url.startsWith("https://")).toBe(true);
+    expect(serverManifest.remotes.length).toBeGreaterThanOrEqual(1);
   });
 
   it("handles MCP initialize, tools/list (all 33 tools), validate_wiki_page, submit_wiki_page, read_wiki_page, and search_wiki", async () => {
