@@ -186,6 +186,21 @@ export function evaluateVisibilityManagement(
   sourceIp: string | null,
   ownerActorIds: ReadonlySet<string>,
 ): AuthorizationDecision {
+  const denyMatches = rules
+    .filter(
+      (r) =>
+        r.effect === "deny" &&
+        ruleMatchesRequest(r, principal, Action.MANAGE_PERMISSIONS, resource, sourceIp),
+    )
+    .map((r) => r.rule_id);
+  if (denyMatches.length > 0) {
+    return {
+      allowed: false,
+      action: Action.MANAGE_PERMISSIONS,
+      reason: `Explicitly denied by rule(s): ${denyMatches.join(", ")}.`,
+      matched_rule_ids: denyMatches,
+    };
+  }
   if (principal.authenticated && principal.actor_id && ownerActorIds.has(principal.actor_id)) {
     return {
       allowed: true,
@@ -301,11 +316,7 @@ export function visibilityChangedByMetadata(
   const readRuleIds = (ctx: PageAccessContext): Set<string> =>
     new Set(
       rules
-        .filter(
-          (r) =>
-            (r.effect === "restrict_read" || r.actions.has(Action.READ)) &&
-            ruleMatchesResource(r, ctx),
-        )
+        .filter((r) => ruleMatchesResource(r, ctx))
         .map((r) => r.rule_id),
     );
 

@@ -300,8 +300,9 @@ export const FIELD_REGISTRY: readonly FieldSpec[] = [
   f("inclusion_blocks", "entity_list", "Flat cross-page fragment blocks {id, position, target_page_id, target_block_id, target_revision, source_ids}.", false, true, false, [], INCLUSION_BLOCKS_SCHEMA),
 ];
 
-export const FIELD_SPECS_BY_NAME: Record<string, FieldSpec> = Object.fromEntries(
-  FIELD_REGISTRY.map((spec) => [spec.name, spec]),
+export const FIELD_SPECS_BY_NAME: Record<string, FieldSpec> = Object.assign(
+  Object.create(null) as Record<string, FieldSpec>,
+  Object.fromEntries(FIELD_REGISTRY.map((spec) => [spec.name, spec])),
 );
 
 export const FIELD_COUNT = FIELD_REGISTRY.length;
@@ -843,7 +844,7 @@ function checkCitedBody(body: string, allowUnknown: boolean, path: string): Vali
 function validateCrossReferences(page: Record<string, unknown>): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
-  const sourcesById: Record<string, Record<string, unknown>> = {};
+  const sourcesById: Record<string, Record<string, unknown>> = Object.create(null);
   const sources = page.sources as Record<string, unknown>[];
   for (let idx = 0; idx < sources.length; idx++) {
     const src = sources[idx];
@@ -855,7 +856,7 @@ function validateCrossReferences(page: Record<string, unknown>): ValidationIssue
     }
   }
 
-  const attachmentsById: Record<string, Record<string, unknown>> = {};
+  const attachmentsById: Record<string, Record<string, unknown>> = Object.create(null);
   const attachments = page.attachments as Record<string, unknown>[];
   for (let idx = 0; idx < attachments.length; idx++) {
     const att = attachments[idx];
@@ -867,7 +868,7 @@ function validateCrossReferences(page: Record<string, unknown>): ValidationIssue
     }
   }
 
-  const blocksById: Record<string, Record<string, unknown>> = {};
+  const blocksById: Record<string, Record<string, unknown>> = Object.create(null);
   const seenPositions = new Set<number>();
   let totalBlocks = 0;
   for (const [fieldName, kind] of BLOCK_ARRAY_KINDS) {

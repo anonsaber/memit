@@ -139,7 +139,8 @@ const PROBE_EXPECTED_ERROR_COUNT = FIELD_COUNT;
 const jwksAdapterCache = new Map<string, OidcJwksIdentityAdapter>();
 
 function isSafeHostHeader(host: string): boolean {
-  return Boolean(host) && !/[\s/\\@]/.test(host);
+  if (!host || host.length > 255) return false;
+  return /^(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?$/.test(host);
 }
 
 function readEnvStr(env: WorkerEnv | undefined, key: keyof WorkerEnv): string {
@@ -184,8 +185,8 @@ function parseStaticTokens(rawTokens: string): Map<string, Principal> {
             : {},
       });
     }
-  } catch (err) {
-    console.error("Ignoring malformed AUTH_TOKENS_JSON:", err);
+  } catch {
+    console.error("Ignoring malformed AUTH_TOKENS_JSON.");
   }
   return tokenMap;
 }
@@ -295,10 +296,7 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
     c.res.headers.set("X-Memit-API-Version", API_VERSION);
     c.res.headers.set("X-Memit-Schema-Version", String(SCHEMA_VERSION));
     if (c.res.status === 401 && !c.res.headers.has("WWW-Authenticate")) {
-      const url = new URL(c.req.url);
-      const proto = (c.req.header("x-forwarded-proto") ?? "").split(",")[0]?.trim() || url.protocol.replace(":", "");
-      const host = c.req.header("host")?.trim() || url.host;
-      const origin = host ? `${proto}://${host}` : "";
+      const origin = await resolveOAuthOrigin(c);
       const metaUrl = origin
         ? `${origin}/.well-known/oauth-protected-resource`
         : "/.well-known/oauth-protected-resource";
@@ -323,7 +321,8 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
         .toLowerCase();
       const scheme = forwardedProto || url.protocol.replace(":", "").toLowerCase();
       const host = (c.req.header("host") ?? "").trim();
-      const isLocalhost = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+      const hostname = host.replace(/:[0-9]{1,5}$/, "").toLowerCase();
+      const isLocalhost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
       if (scheme === "http" && !isLocalhost && (effectiveBase || isSafeHostHeader(host))) {
         const base = effectiveBase || `https://${host}`;
         const location = `${base}${url.pathname}${url.search}`;
@@ -477,7 +476,24 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
 
   // ---- Admin & Dashboard UI ----
 
-  app.get("/admin", (c) => {
+  app.get("/admin", async (c) => {
+    if (userStore) {
+      const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
+      const effectiveBootstrap = cfg ? cfg.bootstrap_admin_emails : bootstrapAdminEmails;
+      let userCount = 0;
+      try {
+        userCount = await userStore.countUsers();
+      } catch {
+        userCount = 0;
+      }
+      if (userCount === 0 && effectiveBootstrap.length === 0) {
+        return c.text(
+          "Admin setup is disabled: configure BOOTSTRAP_ADMIN_EMAILS before opening /admin.",
+          403,
+          LANDING_HTML_HEADERS,
+        );
+      }
+    }
     const lang = resolveLang(c);
     return c.html(buildAdminHtml(lang), 200, uiHeaders(c, lang));
   });
@@ -877,17 +893,30 @@ export function createWorkerApp(env: WorkerEnv): Hono<{ Variables: AppVariables 
   });
 }
 
-async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+async function readStreamBytes(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number = MAX_RAW_EMAIL_BYTES,
+): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      total += value.byteLength;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new EmailIngestionRejectedError(
+            `Raw email exceeds maximum size (${maxBytes} bytes).`,
+          );
+        }
+        chunks.push(value);
+      }
     }
+  } finally {
+    reader.releaseLock();
   }
   const merged = new Uint8Array(total);
   let offset = 0;
@@ -925,8 +954,8 @@ export default {
       console.warn(`Rejected oversized email (${message.rawSize} bytes) from '${envelopeFrom}'`);
       return;
     }
-    const rawBytes = await readStreamBytes(message.raw);
     try {
+      const rawBytes = await readStreamBytes(message.raw, MAX_RAW_EMAIL_BYTES);
       await ingestRawEmail({
         emailStore,
         blobs,

@@ -116,6 +116,13 @@ export function parseIp(raw: string | null | undefined): ParsedIp | null {
   }
   const v6 = parseIpv6(candidate);
   if (v6 !== null) {
+    // Unwrap IPv4-mapped IPv6 addresses (::ffff:0:0/96) to canonical IPv4 so IPv4 CIDR rules apply uniformly.
+    const V4_MAPPED_PREFIX = 0xffffn << 32n;
+    if ((v6 >> 32n) === 0xffffn) {
+      const v4Val = v6 & 0xffffffffn;
+      return { version: 4, value: v4Val, canonical: formatIpv4(v4Val) };
+    }
+    void V4_MAPPED_PREFIX;
     return { version: 6, value: v6, canonical: formatIpv6(v6) };
   }
   return null;

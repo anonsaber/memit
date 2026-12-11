@@ -96,6 +96,69 @@ import type { VectorIndex } from "./vector-index.js";
 
 const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
 
+function isDisallowedServiceHost(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h) return true;
+  if (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal") ||
+    h === "metadata.google.internal"
+  ) {
+    return true;
+  }
+  // IPv4 literal check
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  // IPv6 loopback, link-local, unique-local, unspecified, or IPv4-mapped
+  if (
+    h === "::" ||
+    h === "::1" ||
+    h.startsWith("fe80:") ||
+    h.startsWith("fc") ||
+    h.startsWith("fd") ||
+    h.startsWith("::ffff:")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function validateSafeServiceUrl(raw: string, fieldName: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return `${fieldName} must be a valid URL.`;
+  }
+  if (parsed.protocol !== "https:") {
+    return `${fieldName} must use https://.`;
+  }
+  if (parsed.username || parsed.password) {
+    return `${fieldName} must not contain embedded credentials.`;
+  }
+  if (isDisallowedServiceHost(parsed.hostname)) {
+    return `${fieldName} must not target localhost, private, or link-local addresses.`;
+  }
+  return null;
+}
+
 export const AUTH_HTML_HEADERS: Record<string, string> = {
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
@@ -409,12 +472,15 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       if (runtimeConfigHolder) cfg = await runtimeConfigHolder.reload();
       userCount = await userStore.countUsers();
     }
+    const effectiveBootstrap = cfg ? cfg.bootstrap_admin_emails : bootstrapAdminEmails;
+    const bootstrapConfigured = effectiveBootstrap.length > 0;
     const sec = c.get("security");
     return c.json({
       ok: true,
       schema_ready: true,
       has_admin: userCount > 0,
-      setup_locked: userCount > 0,
+      bootstrap_configured: bootstrapConfigured,
+      setup_locked: userCount > 0 || !bootstrapConfigured,
       llm_configured: Boolean(cfg && cfg.llm_base_url && cfg.llm_model && cfg.llm_api_key),
       llm_api_key_source: cfg ? cfg.llm_api_key_source : "none",
       authenticated: sec.principal.authenticated,
@@ -424,7 +490,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
 
   api.post("/admin/setup/register", async (c) => {
     if (!userStore) return noUserStoreResp(c);
-    if (runtimeConfigHolder) await runtimeConfigHolder.get();
+    const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
     const body = await readJsonDict(c);
     if (body instanceof Response) return body;
     const result = await setupInitialAdmin({
@@ -433,9 +499,9 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       email: String(body.email ?? ""),
       password: String(body.password ?? ""),
       displayName: String(body.display_name ?? ""),
-      minPasswordLength,
+      minPasswordLength: cfg ? cfg.password_min_length : minPasswordLength,
       breachChecker,
-      bootstrapAdminEmails,
+      bootstrapAdminEmails: cfg ? cfg.bootstrap_admin_emails : bootstrapAdminEmails,
     });
     return c.json(operationResultToDict(result), result.httpStatus as 200);
   });
@@ -464,6 +530,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     }
     const body = await readJsonDict(c);
     if (body instanceof Response) return body;
+    const currentCfg = await runtimeConfigHolder.get();
     const updates: Record<string, string> = {};
     for (const urlKey of [
       "llm_base_url",
@@ -473,7 +540,14 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       "oidc_jwks_url",
     ]) {
       if (urlKey in body) {
-        updates[urlKey] = String(body[urlKey] ?? "").trim().replace(/\/+$/, "");
+        const cleanedUrl = String(body[urlKey] ?? "").trim().replace(/\/+$/, "");
+        if (cleanedUrl && urlKey !== "public_base_url") {
+          const urlErr = validateSafeServiceUrl(cleanedUrl, urlKey);
+          if (urlErr) {
+            return c.json({ ok: false, status: "validation_failed", message: urlErr }, 422);
+          }
+        }
+        updates[urlKey] = cleanedUrl;
       }
     }
     for (const strKey of [
@@ -496,6 +570,38 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
         const rawSecret = String(body[secretKey] ?? "").trim();
         if (rawSecret) updates[secretKey] = rawSecret;
       }
+    }
+    if (
+      "llm_base_url" in updates &&
+      updates.llm_base_url &&
+      updates.llm_base_url !== currentCfg.llm_base_url.trim().replace(/\/+$/, "") &&
+      currentCfg.llm_api_key &&
+      !updates.llm_api_key
+    ) {
+      return c.json(
+        {
+          ok: false,
+          status: "validation_failed",
+          message: "Changing llm_base_url requires re-entering llm_api_key.",
+        },
+        400,
+      );
+    }
+    if (
+      "jmap_session_url" in updates &&
+      updates.jmap_session_url &&
+      updates.jmap_session_url !== currentCfg.jmap_session_url.trim().replace(/\/+$/, "") &&
+      currentCfg.jmap_password &&
+      !updates.jmap_password
+    ) {
+      return c.json(
+        {
+          ok: false,
+          status: "validation_failed",
+          message: "Changing jmap_session_url requires re-entering jmap_password.",
+        },
+        400,
+      );
     }
     for (const boolKey of ["allow_self_registration", "force_https_redirect"]) {
       if (boolKey in body) {
@@ -528,9 +634,22 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     const body = await readJsonDict(c);
     if (body instanceof Response) return body;
     const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
-    const baseUrl = String(body.llm_base_url || (cfg ? cfg.llm_base_url : "")).trim();
+    const requestedBaseUrl = String(body.llm_base_url ?? "").trim().replace(/\/+$/, "");
+    const configuredBaseUrl = cfg ? cfg.llm_base_url.trim().replace(/\/+$/, "") : "";
+    const baseUrl = requestedBaseUrl || configuredBaseUrl;
+    const urlErr = validateSafeServiceUrl(baseUrl, "llm_base_url");
+    if (urlErr) {
+      return c.json({ ok: false, message: urlErr }, 400);
+    }
+    const providedApiKey = String(body.llm_api_key ?? "").trim();
+    if (requestedBaseUrl && requestedBaseUrl !== configuredBaseUrl && !providedApiKey) {
+      return c.json(
+        { ok: false, message: "Testing a different llm_base_url requires providing llm_api_key explicitly." },
+        400,
+      );
+    }
     const model = String(body.llm_model || (cfg ? cfg.llm_model : "")).trim();
-    const apiKey = String(body.llm_api_key ?? "").trim() || (cfg ? cfg.llm_api_key : "");
+    const apiKey = providedApiKey || (cfg ? cfg.llm_api_key : "");
     const [ok, message] = await testOpenAiConnection({ baseUrl, model, apiKey, poster: llmTestPoster, timeoutSeconds: 15.0 });
     return c.json({ ok, message }, ok ? 200 : 400);
   });
@@ -588,6 +707,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     const roles = Array.isArray(rawRoles) ? rawRoles.map(String) : ["user"];
     const rawPw = body.password;
     const sec = c.get("security");
+    const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
     const result = await adminCreateUser({
       storage,
       userStore,
@@ -596,7 +716,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       displayName: String(body.display_name ?? ""),
       password: rawPw !== undefined && rawPw !== null ? String(rawPw) : null,
       roles,
-      minPasswordLength,
+      minPasswordLength: cfg ? cfg.password_min_length : minPasswordLength,
       breachChecker,
     });
     return c.json(operationResultToDict(result), result.httpStatus as 200);
@@ -610,6 +730,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     const rawRoles = body.roles;
     const roles = Array.isArray(rawRoles) ? rawRoles.map(String) : null;
     const sec = c.get("security");
+    const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
     const result = await adminUpdateUser({
       storage,
       userStore,
@@ -619,7 +740,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       roles,
       status: body.status !== undefined && body.status !== null ? String(body.status) : null,
       password: body.password !== undefined && body.password !== null ? String(body.password) : null,
-      minPasswordLength,
+      minPasswordLength: cfg ? cfg.password_min_length : minPasswordLength,
       breachChecker,
     });
     return c.json(operationResultToDict(result), result.httpStatus as 200);
@@ -640,12 +761,13 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     if (body instanceof Response) return body;
     const sec = c.get("security");
     const currentPw = body.current_password;
+    const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
     const result = await setMyPassword({
       userStore,
       principal: sec.principal,
       newPassword: String(body.new_password ?? ""),
       currentPassword: currentPw !== undefined && currentPw !== null ? String(currentPw) : null,
-      minPasswordLength,
+      minPasswordLength: cfg ? cfg.password_min_length : minPasswordLength,
       breachChecker,
     });
     return c.json(operationResultToDict(result), result.httpStatus as 200);

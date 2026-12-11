@@ -99,12 +99,12 @@ export async function resolvePageInclusions(opts: {
     if (!targetState || targetState.deleted_at !== null) {
       resolvedList.push({
         inclusion_block_id: blk.id,
-        status: "missing_target_page",
+        status: "unavailable",
         target_page_id: targetPageId,
         target_block_id: targetBlockId,
         pinned_revision: pinnedRevision,
         resolved_revision: null,
-        reason: `Referenced page '${targetPageId}' does not exist or was deleted.`,
+        reason: `Referenced page '${targetPageId}' is unavailable.`,
       });
       continue;
     }
@@ -132,12 +132,12 @@ export async function resolvePageInclusions(opts: {
     if (!decision.allowed) {
       resolvedList.push({
         inclusion_block_id: blk.id,
-        status: "forbidden",
+        status: "unavailable",
         target_page_id: targetPageId,
         target_block_id: targetBlockId,
         pinned_revision: pinnedRevision,
         resolved_revision: null,
-        reason: `Read permission denied for referenced page '${targetPageId}'.`,
+        reason: `Referenced page '${targetPageId}' is unavailable.`,
       });
       continue;
     }

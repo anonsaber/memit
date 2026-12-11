@@ -10,6 +10,7 @@ import {
   normalizeEmail,
   randomHex,
   randomTokenUrlsafe,
+  utcFutureIso,
   utcFutureMinutesIso,
   utcNowIso,
   verifyPassword,
@@ -153,9 +154,23 @@ export async function revokeMyOAuthClient(
     return errResult("unauthenticated", 401, "Authentication is required.");
   }
   const ownerFilter = isAdminPrincipal(principal) ? null : principal.actor_id;
-  const revoked = await userStore.revokeOAuthClient(clientId, ownerFilter, utcNowIso());
+  const nowIso = utcNowIso();
+  const revoked = await userStore.revokeOAuthClient(clientId, ownerFilter, nowIso);
   if (!revoked) {
     return errResult("not_found", 404, "OAuth client not found or already revoked.");
+  }
+  const targetUserIds = new Set<string>();
+  if (principal.actor_id) targetUserIds.add(principal.actor_id);
+  const clientRec = await userStore.getOAuthClient(clientId);
+  if (clientRec?.owner_user_id) targetUserIds.add(clientRec.owner_user_id);
+  const tag = `[${clientId}]`;
+  for (const uid of targetUserIds) {
+    const tokens = await userStore.listTokensForUser(uid, false);
+    for (const tok of tokens) {
+      if (tok.name.includes(tag)) {
+        await userStore.revokeToken(tok.token_id, uid, nowIso);
+      }
+    }
   }
   return okResult("ok", `Revoked OAuth client '${clientId}'.`, {
     client_id: clientId,
@@ -168,13 +183,21 @@ export async function registerDynamicOAuthClient(
   clientName: string,
   redirectUris: readonly string[],
 ): Promise<[Record<string, unknown>, number]> {
+  if (redirectUris.length === 0 || redirectUris.length > 10) {
+    return oauthError("invalid_redirect_uri", "redirect_uris must contain between 1 and 10 URIs.", 400);
+  }
+  for (const u of redirectUris) {
+    if (String(u).length > 512) {
+      return oauthError("invalid_redirect_uri", "Each redirect_uri must be at most 512 characters.", 400);
+    }
+  }
   let uris: string[];
   try {
     uris = parseRedirectUris(redirectUris.join("\n"));
   } catch (err) {
     return oauthError("invalid_redirect_uri", (err as Error).message, 400);
   }
-  const cleanName = clientName.trim() || "MCP Client";
+  const cleanName = (clientName.trim() || "MCP Client").slice(0, 120);
   const clientId = `memit_cid_${randomHex(12)}`;
   const record: OAuthClientRecord = {
     client_id: clientId,
@@ -222,11 +245,10 @@ export async function validateAuthorizeRequest(opts: {
   if (!allowed.includes(opts.redirectUri)) {
     return [null, "redirect_uri is not registered for this client."];
   }
-  const isPublic = client.client_secret_hash === "";
-  if (isPublic && !opts.codeChallenge) {
-    return [null, "Public OAuth clients must provide PKCE code_challenge."];
+  if (!opts.codeChallenge) {
+    return [null, "OAuth 2.1 requires PKCE code_challenge with S256."];
   }
-  if (opts.codeChallenge && opts.codeChallengeMethod !== "S256") {
+  if (opts.codeChallengeMethod !== "S256") {
     return [null, "Only PKCE code_challenge_method=S256 is supported."];
   }
   return [client, null];
@@ -337,14 +359,17 @@ export async function exchangeAuthorizationCode(opts: {
   }
 
   const [rawToken, prefix, tokenHash] = await generateBearerToken("mcp");
+  const oauthTtlHours = 24 * 30;
+  const tag = `[${client.client_id}]`;
+  const labelPrefix = `OAuth: ${client.client_name}`.slice(0, Math.max(8, 79 - tag.length));
   const tok: UserTokenRecord = {
     token_id: `tok-${randomHex(8)}`,
     user_id: user.user_id,
-    name: `OAuth: ${client.client_name}`.slice(0, 80),
+    name: `${labelPrefix} ${tag}`,
     token_kind: "mcp",
     token_prefix: prefix,
     token_hash: tokenHash,
-    expires_at: null,
+    expires_at: utcFutureIso(oauthTtlHours),
     last_used_at: null,
     revoked_at: null,
     created_at: utcNowIso(),
@@ -354,8 +379,8 @@ export async function exchangeAuthorizationCode(opts: {
     {
       access_token: rawToken,
       token_type: "Bearer",
-      expires_in: 31536000,
-      scope: record.scope || "mcp",
+      expires_in: oauthTtlHours * 3600,
+      scope: "mcp",
     },
     200,
   ];

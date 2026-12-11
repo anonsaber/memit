@@ -61,8 +61,8 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     expect(healthHtml.status).toBe(200);
     expect(await healthHtml.text()).toContain("Memit");
 
-    // 4. Admin & Dash HTML
-    expect((await h.app.request("/admin")).status).toBe(200);
+    // 4. Admin & Dash HTML (/admin blocked when BOOTSTRAP_ADMIN_EMAILS is empty and no users exist)
+    expect((await h.app.request("/admin")).status).toBe(403);
     expect((await h.app.request("/dash")).status).toBe(200);
 
     // 5. SEO/GEO endpoints

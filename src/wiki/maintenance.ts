@@ -4,7 +4,7 @@
 
 import type { Principal } from "./auth/identity";
 import { Action, type AccessRule, type PageAccessContext, evaluateAccess } from "./auth/policy";
-import { isAdminPrincipal, randomHex, utcNowIso } from "./auth/users";
+import { isAdminPrincipal, isEmailVerifiedPrincipal, randomHex, utcNowIso } from "./auth/users";
 import { FIELD_SPECS_BY_NAME, extractAllRelations, parseConflictEntry } from "./contract";
 import { resolvePageInclusions } from "./fragments";
 import type { ContentReviewer } from "./review";
@@ -327,7 +327,81 @@ export async function runMaintenanceUpdate(opts: {
   vectorIndex?: VectorIndex | null;
 }): Promise<SubmissionResult> {
   const pageId = String(opts.page.page_id ?? "");
+  if (!opts.principal.authenticated || !opts.principal.actor_id) {
+    return {
+      ok: false,
+      status: "unauthenticated",
+      httpStatus: 401,
+      message: "Authentication required for maintenance updates.",
+      page_id: pageId || null,
+      revision: null,
+      read_restricted: null,
+      review_by: null,
+      issues: [],
+      review: null,
+      similar_pages: [],
+    };
+  }
+  if (!isEmailVerifiedPrincipal(opts.principal)) {
+    return {
+      ok: false,
+      status: "forbidden",
+      httpStatus: 403,
+      message: "Email verification required for maintenance updates.",
+      page_id: pageId || null,
+      revision: null,
+      read_restricted: null,
+      review_by: null,
+      issues: [],
+      review: null,
+      similar_pages: [],
+    };
+  }
+
   const existing = pageId ? await opts.storage.getPageState(pageId) : null;
+  if (existing && existing.deleted_at === null) {
+    const rules = await opts.storage.listAccessRules();
+    const payload = existing.latest_payload;
+    const ctx: PageAccessContext = {
+      page_id: existing.page_id,
+      policy_ref: existing.policy_ref,
+      categories: new Set(Array.isArray(payload.categories) ? payload.categories.map(String) : []),
+      tags: new Set(Array.isArray(payload.tags) ? payload.tags.map(String) : []),
+      read_restricted: existing.read_restricted,
+    };
+    const modDecision = evaluateAccess(rules, opts.principal, Action.MODIFY, ctx, opts.sourceIp);
+    if (!modDecision.allowed) {
+      const readDecision = evaluateAccess(rules, opts.principal, Action.READ, ctx, opts.sourceIp);
+      if (!readDecision.allowed) {
+        return {
+          ok: false,
+          status: "validation_failed",
+          httpStatus: 404,
+          message: `Maintenance target page '${pageId}' does not exist.`,
+          page_id: pageId || null,
+          revision: null,
+          read_restricted: null,
+          review_by: null,
+          issues: [{ path: "$.page_id", reason: "Target page does not exist." }],
+          review: null,
+          similar_pages: [],
+        };
+      }
+      return {
+        ok: false,
+        status: "forbidden",
+        httpStatus: 403,
+        message: `Forbidden: ${modDecision.reason}`,
+        page_id: pageId || null,
+        revision: null,
+        read_restricted: null,
+        review_by: null,
+        issues: [],
+        review: null,
+        similar_pages: [],
+      };
+    }
+  }
   if (!existing || existing.deleted_at !== null) {
     return {
       ok: false,

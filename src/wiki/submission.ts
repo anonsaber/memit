@@ -543,6 +543,109 @@ export async function submitWikiVersion(opts: {
     );
   }
 
+  // Re-verify authorization and page state immediately before committing to
+  // close the TOCTOU window while automated content review was in flight.
+  const freshRules = await storage.listAccessRules();
+  if (!existing) {
+    const freshTargetCtx = contextFromPayload(page, effectiveRestricted);
+    const freshCreateDecision = evaluateAccess(
+      freshRules,
+      principal,
+      Action.CREATE,
+      freshTargetCtx,
+      sourceIp,
+    );
+    if (!freshCreateDecision.allowed) {
+      return rejectSubmission(
+        "forbidden",
+        403,
+        `Forbidden (create): ${freshCreateDecision.reason}`,
+        pageId,
+        [{ path: "$", reason: freshCreateDecision.reason }],
+        reviewMeta,
+      );
+    }
+  } else {
+    const freshExisting = await storage.getPageState(pageId);
+    if (!freshExisting || freshExisting.deleted_at !== null) {
+      return rejectSubmission(
+        "page_deleted",
+        410,
+        `Page '${pageId}' has been deleted and cannot be updated.`,
+        pageId,
+        [{ path: "$.page_id", reason: "Target page is deleted." }],
+        reviewMeta,
+      );
+    }
+    if (freshExisting.locked_by !== null) {
+      return rejectSubmission(
+        "page_locked",
+        423,
+        `Page '${pageId}' is locked by '${freshExisting.locked_by}'; unlock before modifying.`,
+        pageId,
+        [{ path: "$.page_id", reason: `Page is locked by '${freshExisting.locked_by}'.` }],
+        reviewMeta,
+      );
+    }
+    if (baseRevision !== freshExisting.current_revision) {
+      return rejectSubmission(
+        "version_conflict",
+        409,
+        `Version conflict on '${pageId}': current revision is ${freshExisting.current_revision}, received base_revision=${String(baseRevision)}. ${VERSION_CONFLICT_GUIDANCE}`,
+        pageId,
+        [
+          {
+            path: "$.revision",
+            reason: `Base revision mismatch: expected ${freshExisting.current_revision}, got ${String(baseRevision)}.`,
+          },
+        ],
+        reviewMeta,
+      );
+    }
+    const freshExistingCtx = pageAccessContext(freshExisting);
+    const freshModifyDecision = evaluateAccess(
+      freshRules,
+      principal,
+      Action.MODIFY,
+      freshExistingCtx,
+      sourceIp,
+    );
+    if (!freshModifyDecision.allowed) {
+      return rejectSubmission(
+        "forbidden",
+        403,
+        `Forbidden (modify): ${freshModifyDecision.reason}`,
+        pageId,
+        [{ path: "$", reason: freshModifyDecision.reason }],
+        reviewMeta,
+      );
+    }
+    const freshOwners = findPageOwnerActorIds(freshRules, pageId);
+    const freshAfterCtx = contextFromPayload(page, effectiveRestricted);
+    const freshVisibilityAltered =
+      effectiveRestricted !== freshExisting.read_restricted ||
+      visibilityChangedByMetadata(freshExistingCtx, freshAfterCtx, freshRules, [principal], [sourceIp]);
+    if (freshVisibilityAltered) {
+      const freshPermDecision = evaluateVisibilityManagement(
+        freshRules,
+        principal,
+        freshExistingCtx,
+        sourceIp,
+        freshOwners,
+      );
+      if (!freshPermDecision.allowed) {
+        return rejectSubmission(
+          "forbidden",
+          403,
+          `Forbidden: updating tags, categories, or policy in a way that alters read visibility requires the page owner or manage_permissions (${freshPermDecision.reason}).`,
+          pageId,
+          [{ path: "$.policy_ref", reason: freshPermDecision.reason }],
+          reviewMeta,
+        );
+      }
+    }
+  }
+
   let saved: StoredPageState;
   try {
     saved = await storage.saveVersion(
