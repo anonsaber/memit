@@ -4,18 +4,18 @@
 Usage:
     python3 check_memit.py https://memit.<subdomain>.workers.dev
 
-Exit code 0 when all three checks pass, 1 otherwise. Standard library only.
+Exit code 0 when all three checks pass, 1 otherwise.
+Standard library only (zero third-party dependencies); compatible with Python 3.6 through latest.
 """
-
-from __future__ import annotations
 
 import json
 import sys
 import urllib.error
 import urllib.request
+from typing import Dict, List, Tuple
 
 
-def fetch(url: str, timeout: float = 15.0) -> tuple[int, dict[str, str], bytes]:
+def fetch(url: str, timeout: float = 15.0) -> Tuple[int, Dict[str, str], bytes]:
     """GET a URL, returning (status, headers, body) without raising on HTTP errors."""
     req = urllib.request.Request(
         url,
@@ -31,7 +31,7 @@ def fetch(url: str, timeout: float = 15.0) -> tuple[int, dict[str, str], bytes]:
         return 0, {}, str(exc).encode("utf-8")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: List[str]) -> int:
     if len(argv) != 2:
         print(f"usage: {argv[0]} <base-url>", file=sys.stderr)
         return 2
