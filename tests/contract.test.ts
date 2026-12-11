@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+  API_VERSION,
+  FIELD_COUNT,
+  FIELD_REGISTRY,
+  PAGE_SCHEMA,
+  SCHEMA_VERSION,
+  buildContractDocument,
+  validatePage,
+  validatePageTransition,
+} from "../src/wiki/contract.js";
+import { classifyMaintenanceDiff } from "../src/wiki/maintenance.js";
+import { parseReviewJson, buildPreviousVersionDiff } from "../src/wiki/review.js";
+import { makeValidPage } from "./helpers.js";
+
+describe("Flat v1 Wiki Contract (36 fields)", () => {
+  it("exports exact 36 required top-level fields and flat schema", () => {
+    expect(API_VERSION).toBe("v1");
+    expect(SCHEMA_VERSION).toBe(1);
+    expect(FIELD_COUNT).toBe(36);
+    expect(FIELD_REGISTRY.length).toBe(36);
+    const doc = buildContractDocument();
+    expect(doc.schema_version).toBe(1);
+    expect(doc.field_count).toBe(36);
+    expect((PAGE_SCHEMA.required as string[]).length).toBe(36);
+    expect(PAGE_SCHEMA.additionalProperties).toBe(false);
+  });
+
+  it("validates a complete 36-field page with zero issues in <25ms", () => {
+    const page = makeValidPage();
+    const t0 = performance.now();
+    const issues = validatePage(page);
+    const elapsed = performance.now() - t0;
+    expect(issues).toEqual([]);
+    expect(elapsed).toBeLessThan(25);
+  });
+
+  it("rejects missing required fields and unknown top-level fields", () => {
+    const missing = makeValidPage();
+    delete missing.summary;
+    const issues1 = validatePage(missing);
+    expect(issues1.some((e) => e.path.includes("summary") || e.reason.includes("summary"))).toBe(true);
+
+    const extra = makeValidPage({ bogus_field: "nope" });
+    const issues2 = validatePage(extra);
+    expect(issues2.some((e) => e.path.includes("bogus_field") || e.reason.includes("bogus_field"))).toBe(true);
+  });
+
+  it("rejects dangling citations and invalid transitions", () => {
+    const badCite = makeValidPage({
+      prerequisites: ["Requires dnf. [^src-nonexistent]"],
+    });
+    const r1 = validatePage(badCite);
+    expect(r1.length).toBeGreaterThan(0);
+    expect(r1.some((e) => e.reason.includes("src-nonexistent"))).toBe(true);
+
+    const prev = makeValidPage({ revision: 1 });
+    const badNext = makeValidPage({ revision: 3 });
+    const transIssues = validatePageTransition(prev, badNext, new Set());
+    expect(transIssues.length).toBeGreaterThan(0);
+  });
+
+  it("rejects duplicate block IDs and invalid review_by date", () => {
+    const dupBlock = makeValidPage({
+      text_blocks: [
+        { id: "blk-dup", position: 1, role: "摘要", text: "One", source_ids: ["src-pdf-p7"] },
+        { id: "blk-dup", position: 2, role: "摘要", text: "Two", source_ids: ["src-pdf-p7"] },
+      ],
+      changed_blocks: ["blk-dup", "blk-install-cmd", "blk-pdf-asset"],
+    });
+    expect(validatePage(dupBlock).length).toBeGreaterThan(0);
+
+    const badDate = makeValidPage({ review_by: "2026-13-45" });
+    expect(validatePage(badDate).length).toBeGreaterThan(0);
+  });
+
+  it("enforces canonical lowercase tag format", () => {
+    const badTag = makeValidPage({ tags: ["Jenkins_Upper"] });
+    const issues = validatePage(badTag);
+    expect(issues.length).toBeGreaterThan(0);
+  });
+});
+
+describe("Review JSON parsing & maintenance diff classification", () => {
+  it("parses fenced and raw LLM review JSON cleanly", () => {
+    const [ok1, sum1, issues1] = parseReviewJson(
+      '```json\n{"approved": true, "summary": "Looks good.", "issues": []}\n```',
+    );
+    expect(ok1).toBe(true);
+    expect(sum1).toBe("Looks good.");
+    expect(issues1).toEqual([]);
+
+    const [ok2, sum2, issues2] = parseReviewJson(
+      JSON.stringify({
+        approved: false,
+        summary: "Missing verification step.",
+        issues: [{ path: "verification", reason: "Too vague", needed_material: "Exact command" }],
+      }),
+    );
+    expect(ok2).toBe(false);
+    expect(sum2).toBe("Missing verification step.");
+    expect(issues2).toHaveLength(1);
+  });
+
+  it("computes previous-version diff and classifies metadata-only vs substantive changes", () => {
+    const v1 = makeValidPage();
+    const v2Meta = makeValidPage({
+      revision: 2,
+      tags: ["epel", "rocky-linux-9", "dnf", "lts"],
+      change_note: "Add lts tag.",
+    });
+    const [hasFactualMeta, factualMeta] = classifyMaintenanceDiff(v1, v2Meta);
+    expect(hasFactualMeta).toBe(false);
+    expect(factualMeta).toEqual([]);
+
+    const v2Body = makeValidPage({
+      revision: 2,
+      summary: "Completely rewritten summary.",
+    });
+    const [hasFactualBody, factualBody] = classifyMaintenanceDiff(v1, v2Body);
+    expect(hasFactualBody).toBe(true);
+    expect(factualBody).toContain("summary");
+
+    const revDiff = buildPreviousVersionDiff(v1, v2Body);
+    expect(JSON.stringify(revDiff)).toContain("summary");
+  });
+});

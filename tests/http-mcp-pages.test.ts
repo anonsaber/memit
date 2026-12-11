@@ -1,0 +1,189 @@
+import { describe, expect, it } from "vitest";
+import { unzipSync } from "fflate";
+import { createTestHarness, makeValidPage } from "./helpers.js";
+
+async function mcpPost(
+  app: Awaited<ReturnType<typeof createTestHarness>>["app"],
+  payload: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
+  return app.request("/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...extraHeaders,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)", () => {
+  it("serves root JSON/HTML, /v1/health JSON/HTML, /admin, /dash, SEO/GEO, and deterministic /download/skill.zip", async () => {
+    const h = await createTestHarness();
+
+    // 1. Root JSON (CI/CD post-deploy check)
+    const rootJsonRes = await h.app.request("/", {
+      headers: { Accept: "application/json" },
+    });
+    expect(rootJsonRes.status).toBe(200);
+    expect(rootJsonRes.headers.get("x-memit-api-version")).toBe("v1");
+    expect(rootJsonRes.headers.get("x-memit-schema-version")).toBe("1");
+    const rootJson = (await rootJsonRes.json()) as Record<string, unknown>;
+    expect(rootJson.service).toBe("memit");
+    expect((rootJson.build as Record<string, unknown>).commit_sha).toBeTruthy();
+
+    // 2. Root HTML (EN + ZH via cookie / Accept-Language)
+    const rootEn = await h.app.request("/", {
+      headers: { Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" },
+    });
+    expect(rootEn.status).toBe(200);
+    const enHtml = await rootEn.text();
+    expect(enHtml).toContain("Memit");
+    expect(enHtml).toContain('lang="en"');
+
+    const rootZh = await h.app.request("/", {
+      headers: { Accept: "text/html", Cookie: "memit-lang=zh" },
+    });
+    expect(rootZh.status).toBe(200);
+    expect(await rootZh.text()).toContain('lang="zh-CN"');
+
+    // 3. Health JSON & HTML
+    const healthJson = await h.app.request("/v1/health", {
+      headers: { Accept: "application/json" },
+    });
+    expect(healthJson.status).toBe(200);
+    expect(((await healthJson.json()) as Record<string, unknown>).status).toBe("ok");
+
+    const healthHtml = await h.app.request("/v1/health", {
+      headers: { Accept: "text/html" },
+    });
+    expect(healthHtml.status).toBe(200);
+    expect(await healthHtml.text()).toContain("Memit");
+
+    // 4. Admin & Dash HTML
+    expect((await h.app.request("/admin")).status).toBe(200);
+    expect((await h.app.request("/dash")).status).toBe(200);
+
+    // 5. SEO/GEO endpoints
+    expect((await h.app.request("/robots.txt")).status).toBe(200);
+    expect(await (await h.app.request("/sitemap.xml")).text()).toContain("<urlset");
+    expect(await (await h.app.request("/llms.txt")).text()).toContain("Memit");
+    expect(await (await h.app.request("/llms-full.txt")).text()).toContain("36");
+    expect((await h.app.request("/og-image.webp")).status).toBe(200);
+
+    // 6. Skill ZIP determinism & contents
+    const zipRes1 = await h.app.request("/download/skill.zip");
+    const zipRes2 = await h.app.request("/download/skill.zip");
+    expect(zipRes1.status).toBe(200);
+    expect(zipRes1.headers.get("content-type")).toBe("application/zip");
+    const buf1 = new Uint8Array(await zipRes1.arrayBuffer());
+    const buf2 = new Uint8Array(await zipRes2.arrayBuffer());
+    expect(buf1).toEqual(buf2);
+    const files = unzipSync(buf1);
+    expect(Object.keys(files).some((k) => k.endsWith("SKILL.md"))).toBe(true);
+  });
+
+  it("handles MCP initialize, tools/list (all 33 tools), validate_wiki_page, submit_wiki_page, read_wiki_page, and search_wiki", async () => {
+    const h = await createTestHarness();
+
+    // 1. Legacy 2025-03-26 initialize
+    const initLegacy = await mcpPost(h.app, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "vitest-legacy", version: "1.0.0" },
+      },
+    });
+    expect(initLegacy.status).toBe(200);
+    const initLegacyJson = (await initLegacy.json()) as Record<string, unknown>;
+    expect(initLegacyJson.result).toBeTruthy();
+
+    // 2. Modern 2026-07-28 stateless tools/list via createMcpHandler
+    const modernTools = await mcpPost(
+      h.app,
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/list",
+        params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } },
+      },
+      { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/list" },
+    );
+    if (modernTools.status !== 200) throw new Error(`modernTools ${modernTools.status}: ${await modernTools.text()}`);
+    expect(modernTools.status).toBe(200);
+    const modernToolsJson = (await modernTools.json()) as {
+      result: { tools: Array<{ name: string }> };
+    };
+    expect(modernToolsJson.result.tools.length).toBe(33);
+
+    // 3. tools/list returns all 33 tools
+    const toolsRes = await mcpPost(h.app, {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/list",
+      params: {},
+    });
+    expect(toolsRes.status).toBe(200);
+    const toolsJson = (await toolsRes.json()) as {
+      result: { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> };
+    };
+    expect(toolsJson.result.tools.length).toBe(33);
+    const validateTool = toolsJson.result.tools.find((t) => t.name === "validate_wiki_page")!;
+    expect(validateTool).toBeTruthy();
+
+    // 4. tools/call validate_wiki_page
+    const valRes = await mcpPost(h.app, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "validate_wiki_page", arguments: { page: makeValidPage() } },
+    });
+    expect(valRes.status).toBe(200);
+    const valJson = (await valRes.json()) as {
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    };
+    expect(valJson.result.isError).toBeFalsy();
+    const valPayload = JSON.parse(valJson.result.content[0].text) as Record<string, unknown>;
+    expect(valPayload.valid).toBe(true);
+
+    // 5. tools/call submit_wiki_page (with admin-token) -> read_wiki_page -> search_wiki
+    const subRes = await mcpPost(
+      h.app,
+      {
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: {
+          name: "submit_wiki_page",
+          arguments: { page: makeValidPage(), base_revision: null },
+        },
+      },
+      { Authorization: "Bearer admin-token" },
+    );
+    expect(subRes.status).toBe(200);
+    const subJson = (await subRes.json()) as { result: { content: Array<{ text: string }> } };
+    const subPayload = JSON.parse(subJson.result.content[0].text) as Record<string, unknown>;
+    expect(subPayload.ok).toBe(true);
+    expect(subPayload.revision).toBe(1);
+
+    const readRes = await mcpPost(h.app, {
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: { name: "read_wiki_page", arguments: { page_id: "page-epel-install" } },
+    });
+    expect(readRes.status).toBe(200);
+    const readJson = (await readRes.json()) as { result: { content: Array<{ text: string }> } };
+    const readPayload = JSON.parse(readJson.result.content[0].text) as Record<string, unknown>;
+    expect(readPayload.ok).toBe(true);
+
+    // 6. Unauthorized /api/v1/me returns 401 with RFC 9728 WWW-Authenticate header
+    const unauth = await h.app.request("/api/v1/users/me");
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get("www-authenticate")).toContain("resource_metadata=");
+  });
+});

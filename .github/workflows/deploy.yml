@@ -1,4 +1,3 @@
-# [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
 name: Deploy Worker
 
 on:
@@ -7,9 +6,11 @@ on:
     paths:
       - "src/**"
       - "migrations/**"
-      - "scripts/write_build_info.py"
-      - "pyproject.toml"
-      - "pylock.toml"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "vitest.config.ts"
       - "wrangler.jsonc"
       - "tests/**"
       - ".github/workflows/deploy.yml"
@@ -26,21 +27,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "npm"
 
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
 
-      - name: Install Python dependencies
-        run: uv sync --python 3.12 --group dev
-
-      - name: Lint and type-check
+      - name: Type-check and brand guard
         run: |
-          uv run ruff check src tests acceptance scripts/write_build_info.py
-          uv run mypy src
+          npm run typecheck
+          npm run check:brand
 
-      - name: Run unit tests
-        run: uv run pytest -v
+      - name: Run unit & workerd tests
+        run: npm test
 
       - name: Check deploy credentials
         id: deploy_gate
@@ -54,13 +52,9 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Sync Pyodide Worker packages
-        if: steps.deploy_gate.outputs.enabled == 'true'
-        run: uv run pywrangler sync
-
       - name: Embed Git commit metadata
         if: steps.deploy_gate.outputs.enabled == 'true'
-        run: uv run python scripts/write_build_info.py
+        run: npm run build:meta
 
       - name: Deploy to Cloudflare
         if: steps.deploy_gate.outputs.enabled == 'true'
@@ -69,7 +63,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4.171.0"
+          wranglerVersion: "4.173.1"
 
       - name: Verify deployed commit on GET /
         if: steps.deploy_gate.outputs.enabled == 'true'
@@ -89,7 +83,6 @@ jobs:
           last_err = None
           for attempt in range(1, 7):
               try:
-                  # Cloudflare's edge WAF blocks Python-urllib's default User-Agent with HTTP 403.
                   req = urllib.request.Request(
                       url,
                       headers={
