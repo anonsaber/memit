@@ -222,7 +222,8 @@ export type IconName =
   | "logo"
   | "github"
   | "check"
-  | "close";
+  | "close"
+  | "dashboard";
 
 const ICON_PATHS: Record<IconName, string> = {
   home:
@@ -306,6 +307,11 @@ const ICON_PATHS: Record<IconName, string> = {
   close:
     '<line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>' +
     '<line x1="12.25" y1="3.75" x2="3.75" y2="12.25"/>',
+  dashboard:
+    '<rect x="2.25" y="2.25" width="4.75" height="6" rx="1.25"/>' +
+    '<rect x="9" y="2.25" width="4.75" height="3.75" rx="1.25"/>' +
+    '<rect x="9" y="7.75" width="4.75" height="6" rx="1.25"/>' +
+    '<rect x="2.25" y="10" width="4.75" height="3.75" rx="1.25"/>',
 };
 
 export function svgIcon(name: IconName): string {

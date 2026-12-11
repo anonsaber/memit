@@ -110,10 +110,27 @@ const STRINGS: Record<UiLang, Record<string, string>> = {
 
 const DASH_JS = `
 const T = __STRINGS_JSON__;
-const TOKEN_KEY = "memit_dash_token";
+const TOKEN_KEY = "memit_session_token";
+const LEGACY_TOKEN_KEYS = ["memit_admin_session_token", "memit_dash_token"];
 function val(id) { return (document.getElementById(id).value || "").trim(); }
-function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
-function setToken(v) { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); }
+function getToken() {
+  const current = localStorage.getItem(TOKEN_KEY);
+  if (current) return current;
+  for (const k of LEGACY_TOKEN_KEYS) {
+    const v = localStorage.getItem(k);
+    if (v) {
+      localStorage.setItem(TOKEN_KEY, v);
+      localStorage.removeItem(k);
+      return v;
+    }
+  }
+  return "";
+}
+function setToken(v) {
+  if (v) localStorage.setItem(TOKEN_KEY, v);
+  else localStorage.removeItem(TOKEN_KEY);
+  for (const k of LEGACY_TOKEN_KEYS) localStorage.removeItem(k);
+}
 function showMsg(id, ok, text) {
   const el = document.getElementById(id);
   el.className = "msg " + (ok ? "ok" : "err");

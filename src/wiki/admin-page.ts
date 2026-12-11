@@ -82,26 +82,7 @@ const STRINGS: Record<UiLang, Record<string, string>> = {
     oidc_actor_claim: "OIDC Actor Claim",
     oidc_roles_claim: "OIDC Roles Claim",
     oidc_provider: "OIDC Provider Name",
-    connect_title: "Connect AI",
-    connect_desc: "Generate a personal MCP token and paste the config into your AI client.",
-    mcp_url: "MCP Endpoint",
-    skill_url: "Agent Skill Package",
-    token_name: "Token Name",
-    gen_token: "Generate Personal MCP Token",
-    copy_cfg: "Copy MCP Client Config",
-    copy: "Copy",
-    copied: "Copied",
-    revoke: "Revoke",
-    oauth_title: "Cloud MCP OAuth Clients",
-    oauth_desc: "Create Client ID & Client Secret for Cloud MCP clients such as Gemini.",
-    client_name: "Client Name",
-    redirect_uris: "Redirect URI(s)",
-    redirect_hint:
-      "Paste the Redirect URI from Gemini / Cloud MCP (one per line or comma-separated).",
-    create_oauth: "Create OAuth Client",
-    client_id: "Client ID",
-    client_secret: "Client Secret (shown once)",
-    no_oauth: "No active OAuth clients.",
+    dash_link: "Dashboard",
     back_home: "Back to Home",
   },
   zh: {
@@ -169,25 +150,7 @@ const STRINGS: Record<UiLang, Record<string, string>> = {
     oidc_actor_claim: "OIDC Actor Claim",
     oidc_roles_claim: "OIDC Roles Claim",
     oidc_provider: "OIDC Provider 名称",
-    connect_title: "接入 AI",
-    connect_desc: "生成一个个人 MCP Token，把配置粘贴到 Claude / Cursor / Codex 就能用。",
-    mcp_url: "MCP 接入地址",
-    skill_url: "Agent Skill 下载",
-    token_name: "Token 名称",
-    gen_token: "生成个人 MCP Token",
-    copy_cfg: "复制 MCP 客户端配置",
-    copy: "复制",
-    copied: "已复制！",
-    revoke: "吊销",
-    oauth_title: "Cloud MCP OAuth 客户端",
-    oauth_desc: "为 Gemini 等支持 OAuth 的 Cloud MCP 客户端生成独立的 Client ID 与 Client Secret。",
-    client_name: "客户端名称",
-    redirect_uris: "重定向网址（Redirect URI）",
-    redirect_hint: "粘贴 Gemini 等客户端复制出来的重定向网址（支持换行或逗号分隔多个）。",
-    create_oauth: "创建 OAuth 客户端",
-    client_id: "客户端 ID（Client ID）",
-    client_secret: "客户端密钥（Client Secret，仅展示一次）",
-    no_oauth: "暂无有效 OAuth 客户端。",
+    dash_link: "用户中心",
     back_home: "返回首页",
   },
 };
@@ -401,12 +364,29 @@ document.getElementById("formOauth").addEventListener("submit", async e => {
 
 const ADMIN_JS = `
 const T = __STRINGS_JSON__;
-const TOKEN_KEY = "memit_admin_session_token";
+const TOKEN_KEY = "memit_session_token";
+const LEGACY_TOKEN_KEYS = ["memit_admin_session_token", "memit_dash_token"];
 let state = { setupLocked: false, isAdmin: false, settings: null, identity: "" };
 
 function val(id) { return (document.getElementById(id).value || "").trim(); }
-function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
-function setToken(v) { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); }
+function getToken() {
+  const current = localStorage.getItem(TOKEN_KEY);
+  if (current) return current;
+  for (const k of LEGACY_TOKEN_KEYS) {
+    const v = localStorage.getItem(k);
+    if (v) {
+      localStorage.setItem(TOKEN_KEY, v);
+      localStorage.removeItem(k);
+      return v;
+    }
+  }
+  return "";
+}
+function setToken(v) {
+  if (v) localStorage.setItem(TOKEN_KEY, v);
+  else localStorage.removeItem(TOKEN_KEY);
+  for (const k of LEGACY_TOKEN_KEYS) localStorage.removeItem(k);
+}
 let toastTimer = null;
 function showToast(ok, text) {
   const el = document.getElementById("adminToast");
@@ -426,7 +406,7 @@ async function api(path, opts = {}) {
   if (tok) headers["Authorization"] = "Bearer " + tok;
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || data.error || ("HTTP " + res.status));
+  if (!res.ok) throw new Error(data.message || data.detail || data.error || ("HTTP " + res.status));
   return data;
 }
 function renderSections() {
@@ -465,7 +445,6 @@ async function loadSettings() {
   Object.entries(fields).forEach(([id, v]) => { document.getElementById(id).value = v || ""; });
   document.getElementById("allowReg").checked = Boolean(s.allow_self_registration);
   document.getElementById("forceHttps").checked = Boolean(s.force_https_redirect);
-  document.getElementById("mcpUrl").textContent = s.mcp_endpoint || (location.origin + "/mcp");
   const setStatus = (elId, src) => {
     const b = document.getElementById(elId);
     if (src === "secret") { b.className = "hint status-note ok"; b.textContent = T.secret_status; }
@@ -483,9 +462,8 @@ async function refresh() {
   if (state.isAdmin) {
     await loadSettings();
     await loadIdentity();
-    await loadOauthClients();
   } else {
-    setToken("");
+    if (!boot.authenticated) setToken("");
     state.identity = "";
   }
   renderSections();
@@ -618,25 +596,6 @@ onSave("btnSaveOidc", "msg-oidc", () => ({
   oidc_actor_claim: val("oidcActorClaim"), oidc_roles_claim: val("oidcRolesClaim"),
   oidc_provider_name: val("oidcProvider")
 }));
-document.getElementById("btnGenToken").addEventListener("click", async () => {
-  try {
-    const r = await api("/api/v1/users/me/tokens", { method: "POST", body: JSON.stringify({
-      name: val("tokenName") || "admin-mcp"
-    }) });
-    const mcpUrl = document.getElementById("mcpUrl").textContent || (location.origin + "/mcp");
-    const cfg = JSON.stringify({ mcpServers: { memit: { url: mcpUrl, headers: { Authorization: "Bearer " + r.token } } } }, null, 2);
-    const pre = document.getElementById("mcpSnippet");
-    pre.textContent = cfg;
-    pre.classList.remove("hidden");
-    document.getElementById("btnCopyCfg").classList.remove("hidden");
-    showMsg("msg-connect", true, "Token: " + r.token);
-  } catch (err) { showMsg("msg-connect", false, err.message); }
-});
-document.getElementById("btnCopyCfg").addEventListener("click", async () => {
-  await navigator.clipboard.writeText(document.getElementById("mcpSnippet").textContent);
-  document.getElementById("btnCopyCfg").textContent = T.copied;
-});
-__OAUTH_JS__
 refresh();
 `;
 
@@ -758,12 +717,7 @@ function renderAdminHtml(lang: UiLang): string {
     `document.cookie="memit-lang=${lang}; Path=/; Max-Age=31536000; SameSite=Lax"` +
     `+(location.protocol==="https:"?"; Secure":"");`;
 
-  const js =
-    langPersistJs +
-    ADMIN_JS.replace("__OAUTH_JS__", OAUTH_CLIENTS_JS).replace(
-      "__STRINGS_JSON__",
-      JSON.stringify(t),
-    );
+  const js = langPersistJs + ADMIN_JS.replace("__STRINGS_JSON__", JSON.stringify(t));
 
   const inp = (
     fid: string,
@@ -864,12 +818,6 @@ function renderAdminHtml(lang: UiLang): string {
     field("oidcRolesClaim", t.oidc_roles_claim!, inp("oidcRolesClaim", "text", "groups", "", true), true) +
     field("oidcProvider", t.oidc_provider!, inp("oidcProvider", "text", "oidc", "", true), true);
 
-  const connectBody =
-    `<div class="endpoint"><span class="ep-label">${esc(t.mcp_url!)}</span><code id="mcpUrl"></code></div>` +
-    `<div class="endpoint"><span class="ep-label">${esc(t.skill_url!)}</span><a id="skillLink" class="mono" href="/download/skill.zip">/download/skill.zip</a></div>` +
-    field("tokenName", t.token_name!, inp("tokenName", "text", "", "admin-mcp", true)) +
-    '<pre id="mcpSnippet" class="hidden"></pre>';
-
   const settingsSections: Array<[string, IconName, string, string, string, string, string, boolean]> = [
     [
       "section-llm",
@@ -885,25 +833,13 @@ function renderAdminHtml(lang: UiLang): string {
     ["section-email", "mail", t.email_title!, t.email_desc!, emailBody, save("btnSaveEmail"), "msg-email", false],
     ["section-security", "shield", t.security_title!, "", securityBody, save("btnSaveSecurity"), "msg-security", false],
     ["section-oidc", "key", t.oidc_title!, t.oidc_desc!, oidcBody, save("btnSaveOidc"), "msg-oidc", true],
-    [
-      "section-connect",
-      "plug",
-      t.connect_title!,
-      t.connect_desc!,
-      connectBody,
-      `<button id="btnCopyCfg" class="btn-sec hidden" type="button">${esc(t.copy_cfg!)}</button>` +
-        `<button id="btnGenToken" class="btn" type="button">${esc(t.gen_token!)}</button>`,
-      "msg-connect",
-      false,
-    ],
   ];
 
-  const settingsHtml =
-    settingsSections
-      .map(([sid, icon, title, desc, body, actions, msg, opt]) =>
-        sec(sid, icon, title, desc, body, actions, msg, opt),
-      )
-      .join("") + renderOAuthClientsSection(t);
+  const settingsHtml = settingsSections
+    .map(([sid, icon, title, desc, body, actions, msg, opt]) =>
+      sec(sid, icon, title, desc, body, actions, msg, opt),
+    )
+    .join("");
 
   const setup = sec(
     "section-setup",
@@ -945,6 +881,7 @@ ${faviconLink()}
       <h1>${esc(t.title!)}</h1>
     </div>
     <div class="top-actions">
+      <a id="dashLink" class="icon-btn" href="/dash?lang=${esc(lang)}" aria-label="${esc(t.dash_link!)}" title="${esc(t.dash_link!)}">${svgIcon("dashboard")}</a>
       <a class="icon-btn" href="/" aria-label="${esc(t.back_home!)}" title="${esc(t.back_home!)}">${svgIcon("home")}</a>
       <a class="icon-btn" href="/admin?lang=${altLang}" aria-label="${esc(t.lang_switch!)}" title="${esc(t.lang_switch!)}">${svgIcon("globe")}</a>
       <button id="btnSignOut" class="icon-btn hidden" type="button" aria-label="${esc(t.sign_out!)}" title="${esc(t.sign_out!)}">${svgIcon("logout")}</button>
