@@ -41,19 +41,29 @@ export class EmailIngestionRejectedError extends Error {
   }
 }
 
+const STRICT_ADDR_SPEC_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*$/i;
+
 function extractEmailAddress(rawValue: string): string {
-  const angleMatch = /<([^<>\s]+@[^<>\s]+)>/.exec(rawValue);
-  if (angleMatch) return angleMatch[1].trim().toLowerCase();
-  const bareMatch = /([^\s<>,;"]+@[^\s<>,;"]+)/.exec(rawValue);
-  if (bareMatch) return bareMatch[1].trim().toLowerCase();
-  return rawValue.trim().toLowerCase();
+  const trimmed = rawValue.trim();
+  if (!trimmed || /[\r\n]/.test(trimmed)) return "";
+  let candidate = trimmed;
+  if (trimmed.includes("<") || trimmed.includes(">")) {
+    const angleMatch = /^[^<>]*<([^<>\s]+)>$/.exec(trimmed);
+    if (!angleMatch) return "";
+    candidate = angleMatch[1].trim();
+  }
+  const lower = candidate.toLowerCase();
+  const parts = lower.split("@");
+  if (parts.length !== 2 || !STRICT_ADDR_SPEC_RE.test(lower)) return "";
+  return lower;
 }
 
 export function isSenderAllowed(envelopeFrom: string, allowedSenders: readonly string[]): boolean {
   const patterns = allowedSenders.map((p) => p.trim().toLowerCase()).filter(Boolean);
-  if (patterns.length === 0) return true;
+  if (patterns.length === 0) return false;
   const sender = extractEmailAddress(envelopeFrom);
-  if (!sender || !sender.includes("@")) return false;
+  if (!sender) return false;
+  if (patterns.includes("*")) return true;
   const domain = sender.split("@")[1];
   for (const pattern of patterns) {
     if (pattern.startsWith("@")) {
@@ -709,21 +719,36 @@ export async function retrieveOriginalAssetAuthorized(opts: {
     if (!asset) {
       return errResult("not_found", 404, `Asset '${opts.assetId}' not found.`);
     }
-    if (!citedIds.has(opts.assetId)) {
-      let linkedViaEmail = false;
-      if (asset.source_email_id) {
-        const pending = await opts.emailStore.getPendingEmail(asset.source_email_id);
-        if (pending && pending.submitted_page_id === opts.citingPageId) {
-          linkedViaEmail = true;
+    let linkedViaEmail = false;
+    if (asset.source_email_id) {
+      const pending = await opts.emailStore.getPendingEmail(asset.source_email_id);
+      if (pending && pending.submitted_page_id === opts.citingPageId) {
+        linkedViaEmail = true;
+      }
+    }
+    if (asset.source_email_id) {
+      if (!linkedViaEmail) {
+        const queueDecision = evaluateAccess(
+          rules,
+          opts.principal,
+          Action.READ,
+          PENDING_QUEUE_RESOURCE,
+          opts.sourceIp,
+        );
+        if (!queueDecision.allowed || !citedIds.has(opts.assetId)) {
+          return errResult(
+            "not_found",
+            404,
+            `Asset '${opts.assetId}' is not linked to page '${opts.citingPageId}'.`,
+          );
         }
       }
-      if (!linkedViaEmail) {
-        return errResult(
-          "not_found",
-          404,
-          `Asset '${opts.assetId}' is not cited by page '${opts.citingPageId}'.`,
-        );
-      }
+    } else if (!citedIds.has(opts.assetId)) {
+      return errResult(
+        "not_found",
+        404,
+        `Asset '${opts.assetId}' is not cited by page '${opts.citingPageId}'.`,
+      );
     }
   } else {
     const denied = await authorizePendingQueue(

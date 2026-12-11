@@ -164,7 +164,7 @@ export function utcFutureMinutesIso(minutes: number): string {
 }
 
 export function isAdminPrincipal(principal: Principal): boolean {
-  return principal.authenticated && principal.roles.has("admin");
+  return principal.authenticated && principal.roles.has("admin") && isEmailVerifiedPrincipal(principal);
 }
 
 export function isEmailVerifiedPrincipal(principal: Principal): boolean {
@@ -336,10 +336,28 @@ export class OidcEmailBindingIdentityAdapter implements IdentityAdapter {
       }
     }
 
+    if (user.status !== "active") return null;
+
+    // Mitigate OIDC pre-hijacking: if an attacker pre-registered an unverified local password account
+    // for this email, clear the untrusted password hash and revoke prior tokens before binding OIDC.
+    if (!user.email_verified) {
+      const nowIso = utcNowIso();
+      await this.userStore.revokeTokensForUser(user.user_id, null, nowIso);
+      const updated = await this.userStore.updateUser(
+        user.user_id,
+        user.display_name,
+        user.roles,
+        user.status,
+        null,
+        nowIso,
+      );
+      await this.userStore.markEmailVerified(user.user_id);
+      user = updated ? { ...updated, email_verified: true } : { ...user, password_hash: null, email_verified: true };
+    }
+
     if (user.roles.has("admin") && this.onAdminProvisioned) {
       await this.onAdminProvisioned(utcNowIso());
     }
-    if (user.status !== "active") return null;
 
     return principalFromUser(user, `oidc-bound:${inner.provider}`, { ...inner.claims });
   }

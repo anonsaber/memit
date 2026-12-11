@@ -913,6 +913,9 @@ export async function dispatchWikiTool(
         throw new McpToolError("Unified user store is not configured on this instance.");
       }
       const readerEmails = asStringArray(args.reader_emails);
+      if (readerEmails.length > 100) {
+        throw new McpToolError("Too many reader_emails (maximum 100).");
+      }
       const normalizedRequested: string[] = [];
       const invalidFormat: string[] = [];
       const actorIds: string[] = [];
@@ -1151,10 +1154,16 @@ export function createWikiMcpServer(deps: McpToolsDeps, sec: SecurityState): Ser
         structuredContent: result,
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof McpToolError) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: err.message }],
+        };
+      }
+      console.error(`MCP tool '${toolName}' failed unexpectedly:`, err);
       return {
         isError: true,
-        content: [{ type: "text", text: msg }],
+        content: [{ type: "text", text: "Internal server error." }],
       };
     }
   });
@@ -1181,6 +1190,32 @@ export function createWikiMcpHttpHandler(
   );
 
   return async (request: Request, sec: SecurityState): Promise<Response> => {
+    const originHeader = request.headers.get("origin");
+    if (originHeader) {
+      const reqUrl = new URL(request.url);
+      const allowedOrigins = new Set<string>([`${reqUrl.protocol}//${reqUrl.host}`]);
+      if (deps.runtimeConfigHolder) {
+        const cfgBase = (await deps.runtimeConfigHolder.get()).public_base_url.trim().replace(/\/+$/, "");
+        if (cfgBase) {
+          try {
+            allowedOrigins.add(new URL(cfgBase).origin);
+          } catch {
+            // ignore malformed configured base URL
+          }
+        }
+      }
+      if (!allowedOrigins.has(originHeader)) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            error: { code: -32000, message: "Forbidden Origin" },
+            id: null,
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
+      }
+    }
+
     const authInfo: AuthInfo = {
       token: "",
       clientId: sec.principal.actor_id || "anonymous",

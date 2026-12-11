@@ -9,6 +9,7 @@ import {
   generateBearerToken,
   hashPassword,
   isAdminPrincipal,
+  unverifiedEmailMessage,
   normalizeEmail,
   randomHex,
   utcFutureIso,
@@ -231,11 +232,9 @@ export async function registerLocalUser(opts: {
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean),
   );
-  const isFirstUser = adminSet.size === 0 && (await opts.userStore.countUsers()) === 0;
-  const roles =
-    isFirstUser || adminSet.has(cleanEmail)
-      ? new Set(["admin", "user"])
-      : new Set(["user"]);
+  const roles = adminSet.has(cleanEmail)
+    ? new Set(["admin", "user"])
+    : new Set(["user"]);
   const nowIso = utcNowIso();
   const record: UserRecord = {
     user_id: `user-${randomHex(8)}`,
@@ -312,7 +311,14 @@ export async function setupInitialAdmin(opts: {
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean),
   );
-  if (adminSet.size > 0 && !adminSet.has(cleanEmail)) {
+  if (adminSet.size === 0) {
+    return errResult(
+      "forbidden",
+      403,
+      "BOOTSTRAP_ADMIN_EMAILS must be configured before initializing this instance.",
+    );
+  }
+  if (!adminSet.has(cleanEmail)) {
     return errResult(
       "forbidden",
       403,
@@ -439,7 +445,7 @@ export async function confirmPasswordReset(opts: {
   if (!updated) {
     return errResult("not_found", 404, "User account not found.");
   }
-  await opts.userStore.revokeTokensForUser(user.user_id, "session", nowIso);
+  await opts.userStore.revokeTokensForUser(user.user_id, null, nowIso);
   return okResult("password_updated", "Local password updated.", serializeUser(updated), 200);
 }
 
@@ -640,6 +646,9 @@ export async function createMyMcpToken(opts: {
   const user = await opts.userStore.getUserById(opts.principal.actor_id!);
   if (!user || user.status !== "active") {
     return errResult("forbidden", 403, "Active unified user account required to issue MCP tokens.");
+  }
+  if (!user.email_verified) {
+    return errResult("forbidden", 403, unverifiedEmailMessage(opts.principal, "creating MCP tokens"));
   }
   const cleanName = opts.name.trim() || "mcp-client";
   if (
@@ -853,7 +862,7 @@ export async function adminUpdateUser(opts: {
   if (nextStatus === "disabled") {
     await opts.userStore.revokeTokensForUser(opts.targetUserId, null, nowIso);
   } else if (opts.password !== null) {
-    await opts.userStore.revokeTokensForUser(opts.targetUserId, "session", nowIso);
+    await opts.userStore.revokeTokensForUser(opts.targetUserId, null, nowIso);
   }
   if (updated.roles.has("admin")) {
     await ensureBootstrapAdminRule(opts.storage, nowIso);

@@ -57,6 +57,7 @@ export class FetchJmapTransport implements JmapTransport {
       const resp = await fetch(url, {
         method: "GET",
         headers,
+        redirect: "error",
         signal: controller.signal,
       });
       return [resp.status, decodeJsonObject(await resp.text())];
@@ -78,6 +79,7 @@ export class FetchJmapTransport implements JmapTransport {
         method: "POST",
         headers,
         body: JSON.stringify(payload),
+        redirect: "error",
         signal: controller.signal,
       });
       return [resp.status, decodeJsonObject(await resp.text())];
@@ -96,10 +98,35 @@ export function basicAuthHeader(username: string, password: string): string {
   return `Basic ${btoa(binary)}`;
 }
 
-export function parseJmapSession(session: Record<string, unknown>): [string, string] {
+export function parseJmapSession(
+  session: Record<string, unknown>,
+  expectedSessionUrl?: string,
+): [string, string] {
   const apiUrl = session.apiUrl;
   if (typeof apiUrl !== "string" || !apiUrl) {
     throw new JmapMailError("JMAP session object has no apiUrl.");
+  }
+  let parsedApi: URL;
+  try {
+    parsedApi = new URL(apiUrl);
+  } catch {
+    throw new JmapMailError("JMAP session apiUrl is not a valid URL.");
+  }
+  if (parsedApi.username || parsedApi.password) {
+    throw new JmapMailError("JMAP session apiUrl must not contain embedded credentials.");
+  }
+  if (expectedSessionUrl) {
+    let parsedSession: URL;
+    try {
+      parsedSession = new URL(expectedSessionUrl);
+    } catch {
+      throw new JmapMailError("Configured JMAP sessionUrl is not a valid URL.");
+    }
+    if (parsedApi.origin !== parsedSession.origin) {
+      throw new JmapMailError("JMAP session apiUrl origin does not match configured sessionUrl.");
+    }
+  } else if (parsedApi.protocol !== "https:" && parsedApi.hostname !== "localhost" && parsedApi.hostname !== "127.0.0.1") {
+    throw new JmapMailError("JMAP session apiUrl must use https.");
   }
   const accounts = session.primaryAccounts;
   if (typeof accounts !== "object" || accounts === null || Array.isArray(accounts)) {
@@ -302,7 +329,7 @@ export class JmapMailSender {
       return [this.cachedContext, true];
     }
     const session = await this.call("GET", this.sessionUrl, null);
-    const [apiUrl, accountId] = parseJmapSession(session);
+    const [apiUrl, accountId] = parseJmapSession(session, this.sessionUrl);
     const [mailboxId, identityId] = await this.discoverMailboxAndIdentity(apiUrl, accountId);
     const ctx: JmapContext = [apiUrl, accountId, mailboxId, identityId];
     if (this.sessionCacheTtlMs > 0) {

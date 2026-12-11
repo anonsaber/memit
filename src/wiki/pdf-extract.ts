@@ -8,6 +8,10 @@ import { extractText, getDocumentProxy } from "unpdf";
 const PAGE_LOCATOR_RE =
   /(?:pages?|p\.?|第)\s*(?<start>\d+)(?:\s*(?:-|–|—|~|to|至)\s*(?<end>\d+))?\s*(?:页)?/i;
 
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+export const MAX_PDF_PAGE_SPAN = 10;
+export const MAX_EXTRACTED_TEXT_CHARS = 200_000;
+
 export interface PdfPageExtraction {
   readonly extracted_pdf_bytes: Uint8Array;
   readonly start_page: number;
@@ -38,6 +42,12 @@ export async function extractPdfPages(
     );
   }
   const [startPage, endPage] = pageRange;
+  if (pdfBytes.byteLength > MAX_PDF_BYTES) {
+    throw new Error(`PDF exceeds maximum allowed size (${MAX_PDF_BYTES} bytes).`);
+  }
+  if (endPage - startPage + 1 > MAX_PDF_PAGE_SPAN) {
+    throw new Error(`Requested page span exceeds maximum allowed (${MAX_PDF_PAGE_SPAN} pages per request).`);
+  }
 
   const srcDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
   const totalPages = srcDoc.getPageCount();
@@ -77,6 +87,9 @@ export async function extractPdfPages(
     console.warn("unpdf text extraction failed; returning PDF bytes without text preview:", err);
   }
 
+  if (extractedText.length > MAX_EXTRACTED_TEXT_CHARS) {
+    extractedText = extractedText.slice(0, MAX_EXTRACTED_TEXT_CHARS);
+  }
   return {
     extracted_pdf_bytes: extractedPdfBytes,
     start_page: startPage,

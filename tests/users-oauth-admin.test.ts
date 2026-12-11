@@ -9,7 +9,9 @@ async function pkceS256(verifier: string): Promise<string> {
 
 describe("Users, Initial Admin Setup, Admin Settings, Tokens & OAuth 2.1 + PKCE", () => {
   it("supports atomic initial admin bootstrap, login, token creation, and admin settings update", async () => {
-    const h = await createTestHarness();
+    const h = await createTestHarness({
+      envOverrides: { bootstrap_admin_emails: ["founder@memit.test"] },
+    });
 
     // 1. Setup status shows needs_setup=true before any user exists
     const statusBefore = await h.app.request("/api/v1/admin/bootstrap-status");
@@ -103,7 +105,9 @@ describe("Users, Initial Admin Setup, Admin Settings, Tokens & OAuth 2.1 + PKCE"
   });
 
   it("completes full OAuth 2.1 + PKCE S256 + DCR + RFC 9728/8414 discovery flow", async () => {
-    const h = await createTestHarness();
+    const h = await createTestHarness({
+      envOverrides: { bootstrap_admin_emails: ["oauth-user@memit.test"] },
+    });
 
     // Bootstrap user
     await h.app.request("/api/v1/admin/setup/register", {

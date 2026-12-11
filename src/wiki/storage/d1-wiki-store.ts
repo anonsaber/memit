@@ -388,6 +388,15 @@ export class D1WikiStorage implements WikiStorage {
     lockedBy: string | null,
     lockedAt: string | null,
   ): Promise<boolean> {
+    if (lockedBy !== null) {
+      const res = await this.db
+        .prepare(
+          "UPDATE pages SET locked_by = ?, locked_at = ? WHERE page_id = ? AND deleted_at IS NULL AND (locked_by IS NULL OR locked_by = ?)",
+        )
+        .bind(lockedBy, lockedAt, pageId, lockedBy)
+        .run();
+      return extractChanges(res) === 1;
+    }
     const res = await this.db
       .prepare(
         "UPDATE pages SET locked_by = ?, locked_at = ? WHERE page_id = ? AND deleted_at IS NULL",
@@ -849,7 +858,7 @@ export class D1QueryStore implements QueryStore {
     matchMode: "all" | "any",
     limit: number,
   ): Promise<StoredPageState[]> {
-    const cleanTags = [...new Set(tags.map((t) => String(t).trim()).filter(Boolean))];
+    const cleanTags = [...new Set(tags.map((t) => String(t).trim()).filter(Boolean))].slice(0, 50);
     if (cleanTags.length === 0) return [];
     const placeholders = cleanTags.map(() => "?").join(", ");
     const bounded = Math.max(1, Math.min(limit, 200));
