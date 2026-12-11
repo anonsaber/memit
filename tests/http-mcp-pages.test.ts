@@ -63,7 +63,25 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
 
     // 4. Admin & Dash HTML (/admin blocked when BOOTSTRAP_ADMIN_EMAILS is empty and no users exist)
     expect((await h.app.request("/admin")).status).toBe(403);
-    expect((await h.app.request("/dash")).status).toBe(200);
+    const dashRes = await h.app.request("/dash");
+    expect(dashRes.status).toBe(200);
+    const dashHtml = await dashRes.text();
+    expect(dashHtml).toContain('id="section-connect"');
+    expect(dashHtml).toContain('id="section-oauth"');
+    expect(dashHtml).toContain('memit_session_token');
+
+    // Configured /admin renders top-bar /dash link, shared session token, and no duplicate MCP/OAuth sections
+    const hAdmin = await createTestHarness({
+      envOverrides: { bootstrap_admin_emails: ["founder@memit.test"] },
+    });
+    const adminRes = await hAdmin.app.request("/admin?lang=zh");
+    expect(adminRes.status).toBe(200);
+    const adminHtml = await adminRes.text();
+    expect(adminHtml).toContain('id="dashLink"');
+    expect(adminHtml).toContain('href="/dash?lang=zh"');
+    expect(adminHtml).toContain('memit_session_token');
+    expect(adminHtml).not.toContain('id="section-connect"');
+    expect(adminHtml).not.toContain('id="section-oauth"');
 
     // 5. SEO/GEO endpoints
     expect((await h.app.request("/robots.txt")).status).toBe(200);
