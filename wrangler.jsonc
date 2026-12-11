@@ -1,15 +1,11 @@
-// [PLANS]: 1. Establish a reproducible Python Workers development environment and verify official MCP SDK and validation dependencies against the target runtime and free-tier CPU limits.
-// [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
-// [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The MCP implementation prioritizes Python Workers and the official Python SDK. The LLM endpoint and model are configurable through an OpenAI-compatible interface. Redis and an external executor remain conditional choices.
+// Cloudflare Workers configuration for Memit (TypeScript Workers runtime).
+// Preserves all existing D1, R2, Workers AI, Vectorize, and Cron bindings verbatim.
 {
   "name": "memit",
-  "main": "src/entry.py",
-  "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["python_workers"],
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-22",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  "build": {
-    "command": "uv run --no-sync pywrangler sync"
-  },
   "triggers": {
     "crons": ["0 3 * * *"]
   },
