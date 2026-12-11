@@ -244,12 +244,33 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          email_id: { type: "string", minLength: 1 },
-          idempotency_key: { type: "string", minLength: 1 },
+          email_id: {
+            type: "string",
+            minLength: 1,
+            description: "Identifier of the pending email being converted into a Wiki version.",
+          },
+          idempotency_key: {
+            type: "string",
+            minLength: 1,
+            description: "Caller-supplied deduplication string so retries return the same submission result.",
+          },
           page: PAGE_SCHEMA as any,
-          base_revision: { type: ["integer", "null"], minimum: 1 },
-          read_restricted: { type: ["boolean", "null"] },
-          confirm_new_page: { type: "boolean", default: false },
+          base_revision: {
+            type: ["integer", "null"],
+            minimum: 1,
+            description: "Previous revision for updates; null when creating revision 1.",
+          },
+          read_restricted: {
+            type: ["boolean", "null"],
+            description:
+              "Optional read restriction flag. Omit or pass null to keep default public read on new pages or preserve existing restrictions on updates.",
+          },
+          confirm_new_page: {
+            type: "boolean",
+            default: false,
+            description:
+              "Only for creating a genuinely new topic after a similar_page_exists rejection. Leave false otherwise.",
+          },
         },
         required: ["email_id", "idempotency_key", "page"],
         additionalProperties: false,
@@ -273,9 +294,16 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          page_id: { type: "string" },
-          revision: { type: ["integer", "null"] },
-          fields: { type: ["array", "null"], items: { type: "string" } },
+          page_id: { type: "string", description: "Unique identifier of the Wiki page to read." },
+          revision: {
+            type: ["integer", "null"],
+            description: "Optional revision number to read; omit or pass null for the latest revision.",
+          },
+          fields: {
+            type: ["array", "null"],
+            items: { type: "string" },
+            description: "Optional list of top-level field names to return instead of the full page.",
+          },
         },
         required: ["page_id"],
       },
@@ -290,9 +318,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          page_id: { type: "string" },
-          from_revision: { type: "integer" },
-          to_revision: { type: "integer" },
+          page_id: { type: "string", description: "Unique identifier of the Wiki page to diff." },
+          from_revision: { type: "integer", description: "Base revision number to compare from." },
+          to_revision: { type: "integer", description: "Target revision number to compare to." },
         },
         required: ["page_id", "from_revision", "to_revision"],
       },
@@ -304,7 +332,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { page_id: { type: "string" } },
+        properties: {
+          page_id: { type: "string", description: "Unique identifier of the Wiki page whose revision history to list." },
+        },
         required: ["page_id"],
       },
     },
@@ -318,8 +348,8 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          query: { type: "string" },
-          limit: { type: "integer", default: 10 },
+          query: { type: "string", description: "Search query text, error message, symptom, or task description." },
+          limit: { type: "integer", default: 10, description: "Maximum number of matching pages to return." },
         },
         required: ["query"],
       },
@@ -334,11 +364,23 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          title: { type: "string" },
-          symptoms: { type: "array", items: { type: "string" } },
-          search_phrases: { type: "array", items: { type: "string" } },
-          tags: { type: "array", items: { type: "string" } },
-          limit: { type: "integer", default: 10 },
+          title: { type: "string", description: "Candidate page title to compare against existing pages." },
+          symptoms: {
+            type: "array",
+            items: { type: "string" },
+            description: "Observable symptoms or failure signatures for similarity matching.",
+          },
+          search_phrases: {
+            type: "array",
+            items: { type: "string" },
+            description: "Key search phrases associated with the candidate topic.",
+          },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+            description: "Canonical tags associated with the candidate topic.",
+          },
+          limit: { type: "integer", default: 10, description: "Maximum number of similar pages to return." },
         },
         required: ["title", "symptoms", "search_phrases", "tags"],
       },
@@ -354,9 +396,17 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          tags: { type: "array", items: { type: "string" } },
-          match: { type: "string", default: "all" },
-          limit: { type: "integer", default: 50 },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+            description: "Canonical tag names to filter readable pages by.",
+          },
+          match: {
+            type: "string",
+            default: "all",
+            description: "Tag matching mode: 'all' requires every tag, 'any' matches at least one.",
+          },
+          limit: { type: "integer", default: 50, description: "Maximum number of matching pages to return." },
         },
         required: ["tags"],
       },
@@ -371,8 +421,11 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          prefix: { type: ["string", "null"] },
-          limit: { type: "integer", default: 100 },
+          prefix: {
+            type: ["string", "null"],
+            description: "Optional tag prefix filter; omit or pass null to list all tags.",
+          },
+          limit: { type: "integer", default: 100, description: "Maximum number of tags to return." },
         },
       },
     },
@@ -386,9 +439,12 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          source_ref: { type: "string" },
-          locator_prefix: { type: ["string", "null"] },
-          limit: { type: "integer", default: 50 },
+          source_ref: { type: "string", description: "Source reference identifier (e.g., asset_id or URL) to look up." },
+          locator_prefix: {
+            type: ["string", "null"],
+            description: "Optional citation locator prefix filter (e.g., 'page 7').",
+          },
+          limit: { type: "integer", default: 50, description: "Maximum number of citing pages to return." },
         },
         required: ["source_ref"],
       },
@@ -402,7 +458,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { page_id: { type: "string" } },
+        properties: {
+          page_id: { type: "string", description: "Unique identifier of the Wiki page to analyze impact for." },
+        },
         required: ["page_id"],
       },
     },
@@ -415,9 +473,16 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          root_page_id: { type: ["string", "null"] },
-          depth: { type: "integer", default: 2 },
-          include_tag_links: { type: "boolean", default: true },
+          root_page_id: {
+            type: ["string", "null"],
+            description: "Optional starting page ID for traversal; omit or pass null for the full readable graph.",
+          },
+          depth: { type: "integer", default: 2, description: "Maximum traversal hop depth from root_page_id." },
+          include_tag_links: {
+            type: "boolean",
+            default: true,
+            description: "Whether to include edges between pages that share canonical tags.",
+          },
         },
       },
     },
@@ -430,7 +495,12 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { as_of_date: { type: ["string", "null"] } },
+        properties: {
+          as_of_date: {
+            type: ["string", "null"],
+            description: "Optional ISO date (YYYY-MM-DD) used to evaluate review_by expiration; defaults to today.",
+          },
+        },
       },
     },
     {
@@ -442,7 +512,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { limit: { type: "integer", default: 100 } },
+        properties: {
+          limit: { type: "integer", default: 100, description: "Maximum number of active pages to embed in this batch." },
+        },
       },
     },
     {
@@ -452,7 +524,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { limit: { type: "integer", default: 10 } },
+        properties: {
+          limit: { type: "integer", default: 10, description: "Maximum number of maintenance run summaries to return." },
+        },
       },
     },
     {
@@ -465,9 +539,19 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          page: { type: "object" },
-          base_revision: { type: "integer" },
-          metadata_only: { type: "boolean", default: false },
+          page: {
+            type: "object",
+            description: "Complete flat Wiki page object containing the proposed maintenance update.",
+          },
+          base_revision: {
+            type: "integer",
+            description: "Expected current revision number for optimistic concurrency control.",
+          },
+          metadata_only: {
+            type: "boolean",
+            default: false,
+            description: "Set true when only tags, relations, or metadata changed without factual content edits.",
+          },
         },
         required: ["page", "base_revision"],
       },
@@ -479,7 +563,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { page_id: { type: "string" } },
+        properties: {
+          page_id: { type: "string", description: "Unique identifier of the Wiki page to lock." },
+        },
         required: ["page_id"],
       },
     },
@@ -490,7 +576,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { page_id: { type: "string" } },
+        properties: {
+          page_id: { type: "string", description: "Unique identifier of the Wiki page to unlock." },
+        },
         required: ["page_id"],
       },
     },
@@ -501,7 +589,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: DESTRUCTIVE_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { page_id: { type: "string" } },
+        properties: {
+          page_id: { type: "string", description: "Unique identifier of the Wiki page to soft-delete." },
+        },
         required: ["page_id"],
       },
     },
@@ -512,7 +602,13 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { include_cleared: { type: "boolean", default: false } },
+        properties: {
+          include_cleared: {
+            type: "boolean",
+            default: false,
+            description: "Whether to include previously cleared emails in the returned list.",
+          },
+        },
       },
     },
     {
@@ -522,7 +618,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { email_id: { type: "string" } },
+        properties: {
+          email_id: { type: "string", description: "Identifier of the pending email to claim." },
+        },
         required: ["email_id"],
       },
     },
@@ -535,7 +633,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: DESTRUCTIVE_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { email_id: { type: "string" } },
+        properties: {
+          email_id: { type: "string", description: "Identifier of the pending email to mark as cleared." },
+        },
         required: ["email_id"],
       },
     },
@@ -549,10 +649,20 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          asset_id: { type: "string" },
-          citing_page_id: { type: ["string", "null"] },
-          locator: { type: ["string", "null"] },
-          extract_page: { type: "boolean", default: false },
+          asset_id: { type: "string", description: "Immutable identifier of the retained original email or attachment." },
+          citing_page_id: {
+            type: ["string", "null"],
+            description: "Optional Wiki page ID citing this asset, used to authorize read access.",
+          },
+          locator: {
+            type: ["string", "null"],
+            description: "Optional locator within the asset (e.g., PDF page number such as 'page 3').",
+          },
+          extract_page: {
+            type: "boolean",
+            default: false,
+            description: "When true, extract and return the specific referenced PDF page instead of only metadata.",
+          },
         },
         required: ["asset_id"],
       },
@@ -574,11 +684,25 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          action: { type: "string" },
-          page_id: { type: "string" },
-          categories: { type: "array", items: { type: "string" } },
-          tags: { type: "array", items: { type: "string" } },
-          read_restricted: { type: "boolean" },
+          action: {
+            type: "string",
+            description: "Action to evaluate (read, write, modify, delete, create, lock, unlock, or manage_permissions).",
+          },
+          page_id: { type: "string", description: "Target Wiki page ID for the authorization check." },
+          categories: {
+            type: "array",
+            items: { type: "string" },
+            description: "Categories of the target page used for rule matching.",
+          },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+            description: "Canonical tags of the target page used for rule matching.",
+          },
+          read_restricted: {
+            type: "boolean",
+            description: "Whether the target page is read-restricted.",
+          },
         },
         required: ["action", "page_id", "categories", "tags", "read_restricted"],
       },
@@ -599,7 +723,12 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { rule: { type: "object" } },
+        properties: {
+          rule: {
+            type: "object",
+            description: "Authorization rule object specifying rule_id, effect, actions, and matching conditions.",
+          },
+        },
         required: ["rule"],
       },
     },
@@ -610,7 +739,9 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: DESTRUCTIVE_ANNOTATIONS,
       inputSchema: {
         type: "object",
-        properties: { rule_id: { type: "string" } },
+        properties: {
+          rule_id: { type: "string", description: "Unique identifier of the authorization rule to delete." },
+        },
         required: ["rule_id"],
       },
     },
@@ -624,8 +755,12 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          page_id: { type: "string" },
-          reader_emails: { type: "array", items: { type: "string" } },
+          page_id: { type: "string", description: "Unique identifier of the Wiki page whose readers to update." },
+          reader_emails: {
+            type: "array",
+            items: { type: "string" },
+            description: "Email addresses allowed to read the page; pass an empty array to clear the reader list.",
+          },
         },
         required: ["page_id", "reader_emails"],
       },
@@ -641,8 +776,8 @@ export function buildWikiToolDefinitions(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          page_id: { type: "string" },
-          owner_email: { type: "string" },
+          page_id: { type: "string", description: "Unique identifier of the Wiki page whose ownership to transfer." },
+          owner_email: { type: "string", description: "Email address of the user who will become the new page owner." },
         },
         required: ["page_id", "owner_email"],
       },
