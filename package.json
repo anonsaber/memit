@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "build:meta": "node scripts/write_build_info.mjs",
     "build:assets": "node scripts/generate_skill_package.mjs",
+    "build:passwords": "node scripts/generate_common_passwords.mjs",
     "check:brand": "node scripts/check_brand.mjs",
     "prebuild": "npm run build:meta"
   },

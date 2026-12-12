@@ -41,7 +41,7 @@ export function buildLlmsTxt(baseUrl: string): string {
 
 - **vs. Human-oriented AI notes / Second Brains (Notion, Obsidian, Mem.ai):** Those optimize for human reading and layout; free-form text imposes no hard constraints, so AI writes easily duplicate pages, lose context, and drift on updates.
 - **vs. Agent Memory / RAG layers (Mem0, Zep, Letta):** Those extract memories automatically into vector or graph black boxes that humans cannot audit like a Wiki to check *which email and page a conclusion came from, when it expires, or under what assumptions it changed*.
-- **Memit puts the constraint before the write:** Every submission must pass a flat 36-field zero-nesting contract and server-side LLM review that rejects **fabricated citations, inference presented as fact, and lazy placeholders** before creating an immutable version.
+- **Memit puts the constraint before the write:** Every submission must pass a flat 30+-field zero-nesting contract and server-side LLM review that rejects **fabricated citations, inference presented as fact, and lazy placeholders** before creating an immutable version.
 
 ## Read-Only MCP Quickstart (No Auth Required)
 
