@@ -184,7 +184,7 @@ export function buildPreviousVersionDiff(
 }
 
 function stripCodeFence(raw: string): string {
-  const text = raw.trim();
+  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   if (text.startsWith("```")) {
     let lines = text.split(/\r?\n/);
     if (lines.length > 0 && lines[0].startsWith("```")) {
@@ -193,7 +193,12 @@ function stripCodeFence(raw: string): string {
     if (lines.length > 0 && lines[lines.length - 1].trim() === "```") {
       lines = lines.slice(0, -1);
     }
-    return lines.join("\n").trim();
+    text = lines.join("\n").trim();
+  }
+  const firstBrace = text.indexOf("{");
+  const lastBrace = text.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return text.slice(firstBrace, lastBrace + 1);
   }
   return text;
 }
@@ -242,8 +247,57 @@ export function parseReviewJson(rawContent: string): [boolean, string, ReviewIss
   return [approved, summary, issues];
 }
 
+function extractMessageContent(message: Record<string, unknown>): string {
+  const raw = message.content;
+  if (typeof raw === "string") return raw;
+  if (Array.isArray(raw)) {
+    return raw
+      .map((part) => {
+        if (typeof part === "object" && part !== null) {
+          const text = (part as Record<string, unknown>).text;
+          return typeof text === "string" ? text : "";
+        }
+        return "";
+      })
+      .join("");
+  }
+  return "";
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function classifyReviewerActionHint(statusCode: number | null, detail: string): string {
+  const lower = detail.toLowerCase();
+  if (
+    lower.includes("finish_reason=length") ||
+    lower.includes("context_length") ||
+    lower.includes("maximum context") ||
+    lower.includes("too many tokens") ||
+    lower.includes("token limit") ||
+    lower.includes("max_tokens") ||
+    statusCode === 413
+  ) {
+    return (
+      "Upstream reviewer hit a token/length limit. Shorten or split this Wiki page into " +
+      "smaller pages, or ask the instance admin in /admin to switch to a reviewer model " +
+      "with a larger context/output window."
+    );
+  }
+  if (lower.includes("content_filter")) {
+    return (
+      "Upstream reviewer content filter blocked the response; rephrase flagged text or " +
+      "check the reviewer model policy in /admin."
+    );
+  }
+  if (statusCode === 429) {
+    return "Upstream reviewer rate limit (HTTP 429) reached; wait briefly and retry submission.";
+  }
+  if (statusCode === 401 || statusCode === 403 || statusCode === 404) {
+    return "Check LLM_BASE_URL, LLM_MODEL, and LLM_API_KEY in /admin; upstream rejected credentials or model.";
+  }
+  return "Retry submission when the review service is reachable, or inspect LLM settings in /admin.";
 }
 
 export class OpenAiContentReviewer implements ContentReviewer {
@@ -306,7 +360,6 @@ export class OpenAiContentReviewer implements ContentReviewer {
     const requestBody = {
       model: this.model,
       temperature: 0,
-      max_tokens: 1024,
       messages: [
         { role: "system", content: REVIEW_SYSTEM_PROMPT },
         { role: "user", content: JSON.stringify(userPayload) },
@@ -314,6 +367,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
     };
 
     let lastError = "unknown review error";
+    let lastStatusCode: number | null = null;
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
       let statusCode: number;
       let body: Record<string, unknown>;
@@ -324,7 +378,9 @@ export class OpenAiContentReviewer implements ContentReviewer {
           requestBody,
           this.timeoutSeconds,
         );
+        lastStatusCode = statusCode;
       } catch (err) {
+        lastStatusCode = null;
         lastError = `Transport error on attempt ${attempt}: ${String(err)}`;
         console.warn(`LLM review call failed (${lastError}); retrying.`);
         if (attempt < this.maxRetries) {
@@ -359,9 +415,20 @@ export class OpenAiContentReviewer implements ContentReviewer {
       };
 
       try {
-        const choices = body.choices as Array<Record<string, unknown>>;
-        const message = choices[0].message as Record<string, unknown>;
-        const content = String(message.content);
+        const choices = body.choices as Array<Record<string, unknown>> | undefined;
+        if (!Array.isArray(choices) || choices.length === 0) {
+          const rawPreview = String(body.raw_text ?? "").slice(0, 200);
+          throw new Error(
+            rawPreview ? `Missing choices in response (${rawPreview})` : "Missing choices in response",
+          );
+        }
+        const firstChoice = choices[0];
+        const message = (firstChoice.message ?? {}) as Record<string, unknown>;
+        const content = extractMessageContent(message);
+        if (!content.trim()) {
+          const finishReason = String(firstChoice.finish_reason ?? "unknown");
+          throw new Error(`Empty reviewer content (finish_reason=${finishReason})`);
+        }
         const [approved, summary, issues] = parseReviewJson(content);
         const elapsedMs = Math.round((performance.now() - started) * 1000) / 1000;
         return {
@@ -383,6 +450,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
     }
 
     const elapsedMs = Math.round((performance.now() - started) * 1000) / 1000;
+    const actionHint = classifyReviewerActionHint(lastStatusCode, lastError);
     return {
       status: "unavailable",
       model: this.model,
@@ -392,7 +460,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
         {
           path: "$",
           reason: `Review service unavailable: ${lastError}`,
-          needed_material: "Retry submission when the review service is reachable.",
+          needed_material: actionHint,
         },
       ],
       usage: zeroUsage,
@@ -457,7 +525,6 @@ export async function testOpenAiConnection(opts: {
   const payload = {
     model: cleanModel,
     temperature: 0,
-    max_tokens: 16,
     messages: [{ role: "user", content: "Reply with OK." }],
   };
   let statusCode: number;

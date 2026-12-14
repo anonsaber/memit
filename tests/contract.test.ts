@@ -10,7 +10,11 @@ import {
   validatePageTransition,
 } from "../src/wiki/contract.js";
 import { classifyMaintenanceDiff } from "../src/wiki/maintenance.js";
-import { parseReviewJson, buildPreviousVersionDiff } from "../src/wiki/review.js";
+import {
+  OpenAiContentReviewer,
+  buildPreviousVersionDiff,
+  parseReviewJson,
+} from "../src/wiki/review.js";
 import { makeValidPage } from "./helpers.js";
 
 describe("Flat v1 Wiki Contract (36 fields)", () => {
@@ -100,6 +104,54 @@ describe("Review JSON parsing & maintenance diff classification", () => {
     expect(ok2).toBe(false);
     expect(sum2).toBe("Missing verification step.");
     expect(issues2).toHaveLength(1);
+
+    const [ok3, sum3] = parseReviewJson(
+      '<think>reasoning with {braces} inside</think>\nSure, here is the verdict:\n{"approved": true, "summary": "Verified.", "issues": []}',
+    );
+    expect(ok3).toBe(true);
+    expect(sum3).toBe("Verified.");
+  });
+
+  it("omits max_tokens and surfaces actionable limits when upstream hits length or context limits", async () => {
+    let seenKeys: string[] = [];
+    const reviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "free-power",
+      apiKey: "test-key",
+      maxRetries: 1,
+      poster: {
+        async postJson(_url, _headers, payload) {
+          seenKeys = Object.keys(payload);
+          return [
+            200,
+            {
+              choices: [{ finish_reason: "length", message: { content: "" } }],
+            },
+          ];
+        },
+      },
+    });
+    const out = await reviewer.review(makeValidPage(), null);
+    expect(seenKeys).not.toContain("max_tokens");
+    expect(out.status).toBe("unavailable");
+    expect(out.summary).toContain("finish_reason=length");
+    expect(out.issues[0].needed_material).toContain("Shorten or split");
+
+    const ctxReviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "free-power",
+      apiKey: "test-key",
+      maxRetries: 1,
+      poster: {
+        async postJson() {
+          return [400, { error: { message: "maximum context length exceeded" } }];
+        },
+      },
+    });
+    const ctxOut = await ctxReviewer.review(makeValidPage(), null);
+    expect(ctxOut.status).toBe("unavailable");
+    expect(ctxOut.summary).toContain("maximum context length exceeded");
+    expect(ctxOut.issues[0].needed_material).toContain("Shorten or split");
   });
 
   it("computes previous-version diff and classifies metadata-only vs substantive changes", () => {
