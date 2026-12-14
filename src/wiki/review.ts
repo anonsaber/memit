@@ -569,6 +569,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
         total_tokens: Number(usageRaw.total_tokens ?? 0) || 0,
       };
 
+      let finishReason = "unknown";
       try {
         const choices = body.choices as Array<Record<string, unknown>> | undefined;
         if (!Array.isArray(choices) || choices.length === 0) {
@@ -578,10 +579,10 @@ export class OpenAiContentReviewer implements ContentReviewer {
           );
         }
         const firstChoice = choices[0];
+        finishReason = String(firstChoice.finish_reason ?? "unknown");
         const message = (firstChoice.message ?? {}) as Record<string, unknown>;
         const content = extractMessageContent(message);
         if (!content.trim()) {
-          const finishReason = String(firstChoice.finish_reason ?? "unknown");
           throw new Error(`Empty reviewer content (finish_reason=${finishReason})`);
         }
         const [approved, summary, issues] = parseReviewJson(content);
@@ -595,7 +596,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
           usage,
         };
       } catch (err) {
-        lastError = `Invalid reviewer JSON payload: ${String(err)}`;
+        lastError = `Invalid reviewer JSON payload (finish_reason=${finishReason}): ${String(err)}`;
         console.warn(`LLM review parse error on attempt ${attempt}: ${lastError}`);
         if (attempt < this.maxRetries) {
           await sleep(200 * attempt);

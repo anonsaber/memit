@@ -1290,6 +1290,9 @@ export async function dispatchWikiTool(
     }
 
     case "score_wiki_page": {
+      if (!sec.principal.authenticated) {
+        throw new McpToolError("unauthenticated: Authentication required.");
+      }
       const pageId = args.page_id != null ? String(args.page_id).trim() : "";
       let targetPage: Record<string, unknown> | null = null;
       let stored: Record<string, unknown> | null = null;

@@ -7,6 +7,7 @@ import {
   runScheduledPageScoringBatch,
   testGeminiDecisionsConnection,
 } from "../src/wiki/scorer.js";
+import { OpenAiContentReviewer } from "../src/wiki/review.js";
 import { createTestHarness, makeValidPage } from "./helpers.js";
 
 describe("Gemini Decisions Scorer, Cron Batch & MCP score_wiki_page", () => {
@@ -206,5 +207,82 @@ describe("Gemini Decisions Scorer, Cron Batch & MCP score_wiki_page", () => {
     });
     expect(connOk).toBe(true);
     expect(connMsg).toContain("100/100");
+  });
+
+  it("rejects anonymous MCP score_wiki_page calls without invoking scorer.scorePage", async () => {
+    let scorePageCalls = 0;
+    const scorer = {
+      async scorePage() {
+        scorePageCalls++;
+        return {
+          status: "scored" as const,
+          scorer_model: "test-scorer",
+          latency_ms: 1,
+          overall_score: 90,
+          evidence_score: 90,
+          grounding_score: 90,
+          freshness_score: 90,
+          needs_maintenance_prob: 0.1,
+          confidence: 0.9,
+          evidence_tier: "first-hand-verified" as const,
+          guidance: "Looks good.",
+          error_message: "",
+        };
+      },
+    };
+
+    const { app } = await createTestHarness({ scorer });
+    const res = await app.request("/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "score_wiki_page",
+          arguments: { page: makeValidPage({ page_id: "anon-score-page" }) },
+        },
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as any;
+    expect(json.result.isError).toBe(true);
+    expect(String(json.result.content?.[0]?.text ?? "")).toContain("unauthenticated");
+    expect(scorePageCalls).toBe(0);
+  });
+
+  it("surfaces token-limit action hint when OpenAiContentReviewer receives truncated JSON with finish_reason=length", async () => {
+    const reviewer = new OpenAiContentReviewer({
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      apiKey: "test-key",
+      maxRetries: 1,
+      poster: {
+        async postJson() {
+          return [
+            200,
+            {
+              choices: [
+                {
+                  finish_reason: "length",
+                  message: { content: '{"approved": false, "summary": "trun' },
+                },
+              ],
+              usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+            },
+          ];
+        },
+      },
+    });
+
+    const outcome = await reviewer.review(makeValidPage(), null);
+    expect(outcome.status).toBe("unavailable");
+    expect(outcome.summary).toContain("finish_reason=length");
+    expect(outcome.issues[0]?.needed_material).toContain("Shorten or split this Wiki page");
   });
 });
