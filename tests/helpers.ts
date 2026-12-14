@@ -17,6 +17,7 @@ import {
 } from "../src/wiki/auth/identity.js";
 import { LocalTokenIdentityAdapter, utcNowIso } from "../src/wiki/auth/users.js";
 import type { ContentReviewer, ReviewOutcome } from "../src/wiki/review.js";
+import type { PageScorer } from "../src/wiki/scorer.js";
 import type { JmapTransport } from "../src/wiki/jmap-mail.js";
 import { NullVectorIndex } from "../src/wiki/vector-index.js";
 import { ensureBootstrapAdminRule } from "../src/wiki/user-service.js";
@@ -51,6 +52,7 @@ export async function resetTestDatabase(): Promise<D1Database> {
     "pending_emails",
     "assets",
     "maintenance_runs",
+    "page_scores",
     "oauth_codes",
     "oauth_clients",
     "user_tokens",
@@ -239,6 +241,7 @@ export function makeValidPage(overrides: Record<string, unknown> = {}): Record<s
       },
     ],
     inclusion_blocks: [],
+    quality_score: -1,
     ...overrides,
   };
 }
@@ -261,6 +264,7 @@ export const EDITOR_PRINCIPAL: Principal = {
 
 export async function createTestHarness(opts?: {
   reviewer?: StubReviewer;
+  scorer?: PageScorer | null;
   envOverrides?: Partial<EnvConfigDefaults>;
   staticTokens?: Record<string, Principal>;
 }) {
@@ -326,6 +330,8 @@ export async function createTestHarness(opts?: {
     forceHttpsRedirect: false,
     publicBaseUrl: defaults.public_base_url,
     bootstrapAdminEmails: defaults.bootstrap_admin_emails ?? [],
+    scorer: opts?.scorer ?? null,
+    db,
   });
 
   return {

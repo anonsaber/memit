@@ -35,6 +35,11 @@ import {
 } from "./wiki/email-ingest.js";
 import { buildHealthHtml } from "./wiki/health-page.js";
 import {
+  DynamicGeminiDecisionsScorer,
+  type PageScorer,
+  runScheduledPageScoringBatch,
+} from "./wiki/scorer.js";
+import {
   type AppVariables,
   buildInternalApiApp,
 } from "./wiki/internal-api.js";
@@ -122,6 +127,10 @@ export interface WorkerEnv {
   OIDC_ACTOR_CLAIM?: string;
   OIDC_ROLES_CLAIM?: string;
   OIDC_PROVIDER_NAME?: string;
+  SCORER_BASE_URL?: string;
+  SCORER_MODEL?: string;
+  SCORER_API_KEY?: string;
+  SCORER_BATCH_SIZE?: string;
 }
 
 const CLOUDFLARE_TRUSTED_IP_HEADERS: readonly string[] = ["CF-Connecting-IP"];
@@ -260,6 +269,8 @@ export interface BuildAppOptions {
   runtimeConfigHolder?: RuntimeConfigHolder | null;
   llmTestPoster?: HttpJsonPoster | null;
   jmapTransport?: JmapTransport | null;
+  scorer?: PageScorer | null;
+  db?: D1Database | null;
 }
 
 export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariables }> {
@@ -286,6 +297,8 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
     runtimeConfigHolder = null,
     llmTestPoster = null,
     jmapTransport = null,
+    scorer = null,
+    db = null,
   } = options;
 
   const cleanPublicBase = publicBaseUrl.trim().replace(/\/+$/, "");
@@ -811,6 +824,8 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
     userStore,
     runtimeConfigHolder,
     allowSelfRegistration,
+    scorer,
+    db,
   });
 
   app.all("/mcp", async (c) => mcpHandler(c.req.raw, c.get("security")));
@@ -851,6 +866,11 @@ function buildEnvConfigDefaults(env: WorkerEnv): EnvConfigDefaults {
     oidc_actor_claim: readEnvStr(env, "OIDC_ACTOR_CLAIM") || "sub",
     oidc_roles_claim: readEnvStr(env, "OIDC_ROLES_CLAIM") || "groups",
     oidc_provider_name: readEnvStr(env, "OIDC_PROVIDER_NAME") || "oidc",
+    scorer_base_url:
+      readEnvStr(env, "SCORER_BASE_URL") || "https://generativelanguage.googleapis.com",
+    scorer_model: readEnvStr(env, "SCORER_MODEL") || "gemini-decision-1",
+    scorer_api_key: readEnvStr(env, "SCORER_API_KEY"),
+    scorer_batch_size: Number.parseInt(readEnvStr(env, "SCORER_BATCH_SIZE") || "10", 10) || 10,
     bootstrap_admin_emails: readBootstrapAdminEmails(env),
   };
 }
@@ -871,6 +891,11 @@ export function createWorkerApp(env: WorkerEnv): Hono<{ Variables: AppVariables 
       const cfg = await runtimeConfig.get();
       return [cfg.llm_base_url, cfg.llm_model, cfg.llm_api_key];
     }, poster, maxRetries: 2, timeoutSeconds: 20 });
+
+  const scorer = new DynamicGeminiDecisionsScorer(async () => {
+    const cfg = await runtimeConfig.get();
+    return [cfg.scorer_base_url, cfg.scorer_model, cfg.scorer_api_key];
+  }, poster, 20);
 
   const adapters: IdentityAdapter[] = [new LocalTokenIdentityAdapter(userStore)];
   const staticMap = parseStaticTokens(readEnvStr(env, "AUTH_TOKENS_JSON"));
@@ -901,6 +926,8 @@ export function createWorkerApp(env: WorkerEnv): Hono<{ Variables: AppVariables 
     runtimeConfigHolder: runtimeConfig,
     llmTestPoster: poster,
     jmapTransport,
+    scorer,
+    db: env.WIKI_DB,
   });
 }
 
@@ -1007,6 +1034,29 @@ export default {
       await userStore.purgeExpiredTokens(utcNowIso());
     } catch (err) {
       console.warn("Scheduled expired-token purge failed:", err);
+    }
+    try {
+      const runtimeConfig = new RuntimeConfigHolder(
+        buildEnvConfigDefaults(env),
+        new D1SettingsStore(env.WIKI_DB),
+      );
+      const cfg = await runtimeConfig.get();
+      const scorer = new DynamicGeminiDecisionsScorer(
+        async () => [cfg.scorer_base_url, cfg.scorer_model, cfg.scorer_api_key],
+        new FetchJsonPoster(),
+        20,
+      );
+      const scoreSummary = await runScheduledPageScoringBatch({
+        db: env.WIKI_DB,
+        scorer,
+        batchSize: cfg.scorer_batch_size,
+        nowIso: utcNowIso(),
+      });
+      console.info(
+        `Scheduled page scoring batch: scored=${scoreSummary.scored_count} failed=${scoreSummary.failed_count} skipped_unconfigured=${scoreSummary.skipped_unconfigured}`,
+      );
+    } catch (err) {
+      console.warn("Scheduled page scoring batch failed:", err);
     }
     console.info(
       `Scheduled health scan ${record.run_id} persisted: scanned=${record.scanned_page_count} past_review=${record.past_review_by_count} broken=${record.broken_inclusion_count} isolated=${record.isolated_page_count}`,

@@ -67,7 +67,10 @@ truth, not this file):
 7. Validate, then submit: `validate_wiki_page` first, fix every reported
    error, then `submit_wiki_page`. A failed submission creates no version;
    read the returned reasons, fix them, and resubmit. Never resubmit an
-   identical rejected payload.
+   identical rejected payload. (Optional: when evaluating evidence quality or
+   firsthand verification strength, call `score_wiki_page` — pages backed by
+   firsthand `observation`/`file`/`email` sources and `[passed]` execution
+   verification score highest.)
 8. For email material, see the pending-email flow in
    `references/usage.md`.
 

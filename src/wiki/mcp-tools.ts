@@ -61,6 +61,11 @@ import {
 import { BRAND_NAME, brandIconDataUri } from "./page-style.js";
 import type { ContentReviewer } from "./review.js";
 import {
+  getStoredPageScore,
+  type PageScorer,
+  upsertPageScore,
+} from "./scorer.js";
+import {
   analyzePageImpact,
   findPagesBySource,
   findPagesByTags,
@@ -166,6 +171,8 @@ export interface McpToolsDeps {
   userStore?: UserStore | null;
   runtimeConfigHolder?: RuntimeConfigHolder | null;
   allowSelfRegistration?: boolean;
+  scorer?: PageScorer | null;
+  db?: D1Database | null;
 }
 
 const VALID_ACTIONS = new Set<string>(Object.values(Action));
@@ -791,6 +798,28 @@ export function buildWikiToolDefinitions(): Tool[] {
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: { type: "object", properties: {} },
     },
+    {
+      name: "score_wiki_page",
+      title: "Score Wiki Page Evidence & Quality",
+      description:
+        "Evaluate a Wiki page or candidate draft via Gemini Decisions API across firsthand " +
+        "evidence strength (firsthand executed verification scores highest), citation grounding, " +
+        "and validity clarity. Also returns stored periodic score when page_id is given.",
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          page_id: {
+            type: ["string", "null"],
+            description: "Existing Wiki page_id to evaluate (enforces read permissions).",
+          },
+          page: {
+            type: ["object", "null"],
+            description: "Optional candidate Wiki page object to evaluate before submission.",
+          },
+        },
+      },
+    },
   ];
 }
 
@@ -810,6 +839,8 @@ export async function dispatchWikiTool(
     userStore = null,
     runtimeConfigHolder = null,
     allowSelfRegistration = true,
+    scorer = null,
+    db = null,
   } = deps;
 
   function requireVerifiedEmail(principal: Principal): void {
@@ -899,6 +930,8 @@ export async function dispatchWikiTool(
         vectorIndex,
         queryStore,
         confirmNewPage: Boolean(args.confirm_new_page ?? false),
+        scorer,
+        db,
       });
       return submissionResultToDict(result);
     }
@@ -1254,6 +1287,83 @@ export async function dispatchWikiTool(
         vectorIndex,
       });
       return submissionResultToDict(result);
+    }
+
+    case "score_wiki_page": {
+      const pageId = args.page_id != null ? String(args.page_id).trim() : "";
+      let targetPage: Record<string, unknown> | null = null;
+      let stored: Record<string, unknown> | null = null;
+      let currentRevision = 1;
+
+      if (pageId) {
+        const readRes = await readWikiPage({
+          storage,
+          principal: sec.principal,
+          sourceIp: sec.sourceIp,
+          pageId,
+          revision: null,
+          fields: null,
+        });
+        if (!readRes.ok) {
+          throw new McpToolError(`${readRes.status}: ${readRes.message}`);
+        }
+        const readPage = readRes.data.page as Record<string, unknown> | undefined;
+        if (!readPage) {
+          throw new McpToolError("not_found: Page payload missing.");
+        }
+        targetPage = readPage;
+        currentRevision = Number(readRes.data.revision ?? readPage.revision ?? 1);
+        if (db) {
+          const existing = await getStoredPageScore(db, pageId);
+          if (existing) stored = { ...existing };
+        }
+      } else if (args.page && typeof args.page === "object" && !Array.isArray(args.page)) {
+        targetPage = asRecord(args.page);
+      } else {
+        throw new McpToolError("validation_failed: Provide either page_id or page.");
+      }
+
+      if (!scorer) {
+        return {
+          status: stored ? "stored_only" : "unavailable",
+          page_id: pageId || null,
+          overall_score: stored ? stored.overall_score : 0,
+          evidence_score: stored ? stored.evidence_score : 0,
+          grounding_score: stored ? stored.grounding_score : 0,
+          freshness_score: stored ? stored.freshness_score : 0,
+          needs_maintenance_prob: stored ? stored.needs_maintenance_prob : 0,
+          confidence: stored ? stored.confidence : 0,
+          scored_at: stored ? stored.scored_at : null,
+          next_review_at: stored ? stored.next_review_at : null,
+          guidance: "Configure Gemini Decisions scorer in /admin to run live scoring.",
+        };
+      }
+
+      const outcome = await scorer.scorePage(targetPage);
+      if (outcome.status === "scored" && pageId && db) {
+        const nowIso = utcNowIso();
+        const nextDt = new Date(nowIso);
+        nextDt.setUTCDate(nextDt.getUTCDate() + 30);
+        const nextReviewAt = nextDt.toISOString().replace(/\.\d{3}Z$/, "Z");
+        await upsertPageScore(db, {
+          page_id: pageId,
+          revision: currentRevision,
+          scorer_model: outcome.scorer_model,
+          overall_score: outcome.overall_score,
+          evidence_score: outcome.evidence_score,
+          grounding_score: outcome.grounding_score,
+          freshness_score: outcome.freshness_score,
+          needs_maintenance_prob: outcome.needs_maintenance_prob,
+          confidence: outcome.confidence,
+          scored_at: nowIso,
+          next_review_at: nextReviewAt,
+        });
+      }
+      return {
+        page_id: pageId || null,
+        revision: pageId ? currentRevision : null,
+        ...outcome,
+      };
     }
 
     default:

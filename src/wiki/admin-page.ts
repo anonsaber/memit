@@ -73,6 +73,13 @@ const STRINGS: Record<UiLang, Record<string, string>> = {
     https_off_confirm: "Turn off",
     cancel: "Cancel",
     oidc_title: "Sign-in (OIDC)",
+    scorer_title: "Quality Scorer (Gemini Decisions)",
+    scorer_desc: "Optional scheduled & on-demand evidence scorer via Gemini Decisions API.",
+    scorer_base_url: "Decisions Base URL",
+    scorer_model: "Decisions Model",
+    scorer_api_key: "Decisions API Key",
+    scorer_batch_size: "Cron Batch Size",
+    scorer_batch_hint: "1-50 pages per daily cron run (30-day re-score cycle).",
     oidc_desc:
       "Only needed if you sign in with an identity provider. Otherwise leave this whole section alone.",
     oidc_issuer: "OIDC Issuer URL",
@@ -150,6 +157,13 @@ const STRINGS: Record<UiLang, Record<string, string>> = {
     oidc_actor_claim: "OIDC Actor Claim",
     oidc_roles_claim: "OIDC Roles Claim",
     oidc_provider: "OIDC Provider 名称",
+    scorer_title: "质量评分模型（Gemini Decisions）",
+    scorer_desc: "可选配置：用于定时任务分批复评与 MCP 实时证据打分（Decisions API）。",
+    scorer_base_url: "Decisions 接口地址",
+    scorer_model: "Decisions 模型名称",
+    scorer_api_key: "Decisions API Key",
+    scorer_batch_size: "每次定时批处理页数",
+    scorer_batch_hint: "每天定时处理 1-50 篇（每篇 30 天复评一次）。",
     dash_link: "用户中心",
     back_home: "返回首页",
   },
@@ -440,7 +454,10 @@ async function loadSettings() {
     oidcIssuer: s.oidc_issuer, oidcAudience: s.oidc_audience, oidcJwks: s.oidc_jwks_url,
     oidcAlgs: s.oidc_algorithms || "RS256,ES256,PS256",
     oidcActorClaim: s.oidc_actor_claim || "sub", oidcRolesClaim: s.oidc_roles_claim || "groups",
-    oidcProvider: s.oidc_provider_name || "oidc"
+    oidcProvider: s.oidc_provider_name || "oidc",
+    scorerBaseUrl: s.scorer_base_url || "https://generativelanguage.googleapis.com",
+    scorerModel: s.scorer_model || "gemini-decision-1",
+    scorerBatchSize: String(s.scorer_batch_size || 10)
   };
   Object.entries(fields).forEach(([id, v]) => { document.getElementById(id).value = v || ""; });
   document.getElementById("allowReg").checked = Boolean(s.allow_self_registration);
@@ -452,6 +469,7 @@ async function loadSettings() {
     else { b.className = "hint status-note warn"; b.textContent = T.none_status; }
   };
   setStatus("keyStatus", s.llm_api_key_source);
+  setStatus("scorerKeyStatus", s.scorer_api_key_source);
   setStatus("emailSecretStatus", s.memit_email_token_secret_source);
   setStatus("jmapPassStatus", s.jmap_password_source);
 }
@@ -551,34 +569,42 @@ document.getElementById("formSetupAdmin").addEventListener("submit", async e => 
     await refresh();
   } catch (err) { showMsg("msg-setup", false, err.message); }
 });
-document.getElementById("btnTestLlm").addEventListener("click", async () => {
-  const btn = document.getElementById("btnTestLlm");
-  if (btn.disabled) return;
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spin" aria-hidden="true"></span>' + T.testing_conn;
-  try {
-    const r = await api("/api/v1/admin/settings/test-llm", { method: "POST", body: JSON.stringify({
-      llm_base_url: val("llmBaseUrl"),
-      llm_model: val("llmModel"),
-      llm_api_key: val("llmApiKey")
-    }) });
-    showToast(Boolean(r.ok), r.message || (r.ok ? "OK" : "Failed"));
-  } catch (err) { showToast(false, err.message); }
-  finally {
-    btn.disabled = false;
-    btn.textContent = T.test_conn;
-  }
-});
+function wireConnTest(btnId, endpoint, buildPayload) {
+  document.getElementById(btnId).addEventListener("click", async () => {
+    const btn = document.getElementById(btnId);
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin" aria-hidden="true"></span>' + T.testing_conn;
+    try {
+      const r = await api(endpoint, { method: "POST", body: JSON.stringify(buildPayload()) });
+      showToast(Boolean(r.ok), r.message || (r.ok ? "OK" : "Failed"));
+    } catch (err) { showToast(false, err.message); }
+    finally {
+      btn.disabled = false;
+      btn.textContent = T.test_conn;
+    }
+  });
+}
+wireConnTest("btnTestLlm", "/api/v1/admin/settings/test-llm", () => ({
+  llm_base_url: val("llmBaseUrl"), llm_model: val("llmModel"), llm_api_key: val("llmApiKey")
+}));
+wireConnTest("btnTestScorer", "/api/v1/admin/settings/test-scorer", () => ({
+  scorer_base_url: val("scorerBaseUrl"), scorer_model: val("scorerModel"), scorer_api_key: val("scorerApiKey")
+}));
 function onSave(btnId, msgId, build, clearIds) {
   document.getElementById(btnId).addEventListener("click", async () => {
     const body = build();
     (clearIds || []).forEach(id => { if (val(id)) body[{
-      llmApiKey: "llm_api_key", emailTokenSecret: "memit_email_token_secret", jmapPass: "jmap_password"
+      llmApiKey: "llm_api_key", scorerApiKey: "scorer_api_key",
+      emailTokenSecret: "memit_email_token_secret", jmapPass: "jmap_password"
     }[id]] = val(id); });
     await saveSection(msgId, body, clearIds);
   });
 }
 onSave("btnSaveLlm", "msg-llm", () => ({ llm_base_url: val("llmBaseUrl"), llm_model: val("llmModel") }), ["llmApiKey"]);
+onSave("btnSaveScorer", "msg-scorer", () => ({
+  scorer_base_url: val("scorerBaseUrl"), scorer_model: val("scorerModel"), scorer_batch_size: val("scorerBatchSize")
+}), ["scorerApiKey"]);
 onSave("btnSaveAccess", "msg-access", () => ({
   allow_self_registration: document.getElementById("allowReg").checked,
   public_base_url: val("publicBaseUrl"), email_allowed_senders: val("emailSenders")
@@ -787,6 +813,12 @@ function renderAdminHtml(lang: UiLang): string {
     field("llmModel", t.model!, inp("llmModel", "text", "gpt-4o-mini", "", true)) +
     field("llmApiKey", t.api_key!, inp("llmApiKey", "password", t.api_key_ph!), false, "keyStatus");
 
+  const scorerBody =
+    field("scorerBaseUrl", t.scorer_base_url!, inp("scorerBaseUrl", "url", "https://generativelanguage.googleapis.com", "", true), true) +
+    field("scorerModel", t.scorer_model!, inp("scorerModel", "text", "gemini-decision-1", "", true), true) +
+    field("scorerApiKey", t.scorer_api_key!, inp("scorerApiKey", "password", t.api_key_ph!), false, "scorerKeyStatus") +
+    field("scorerBatchSize", t.scorer_batch_size!, inp("scorerBatchSize", "number", "10", "", false, ' min="1" max="50"'), true, "", t.scorer_batch_hint!);
+
   const accessBody =
     sw("allowReg", t.allow_reg!, t.allow_reg_desc!) +
     field("publicBaseUrl", t.public_url!, inp("publicBaseUrl", "url", "https://wiki.example.com", "", true), true) +
@@ -828,6 +860,16 @@ function renderAdminHtml(lang: UiLang): string {
       `<button id="btnTestLlm" class="btn-sec spacer" type="button">${esc(t.test_conn!)}</button>${save("btnSaveLlm")}`,
       "msg-llm",
       false,
+    ],
+    [
+      "section-scorer",
+      "shield",
+      t.scorer_title!,
+      t.scorer_desc!,
+      scorerBody,
+      `<button id="btnTestScorer" class="btn-sec spacer" type="button">${esc(t.test_conn!)}</button>${save("btnSaveScorer")}`,
+      "msg-scorer",
+      true,
     ],
     ["section-access", "users", t.access_title!, "", accessBody, save("btnSaveAccess"), "msg-access", false],
     ["section-email", "mail", t.email_title!, t.email_desc!, emailBody, save("btnSaveEmail"), "msg-email", false],

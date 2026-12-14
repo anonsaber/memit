@@ -83,6 +83,7 @@ export type FieldKind =
   | "scalar_str"
   | "positive_int"
   | "const_int"
+  | "quality_score"
   | "timestamp"
   | "date"
   | "enum"
@@ -291,6 +292,7 @@ export const FIELD_REGISTRY: readonly FieldSpec[] = [
   f("update_reason", "enum", "Primary reason for this version.", false, false, false, UPDATE_REASONS, null),
   f("review_by", "date", "Estimated validity date (YYYY-MM-DD).", false, false, false, [], null),
   f("review_basis", "scalar_str", "Basis for review_by validity estimate and re-verification triggers.", false, false, false, [], null),
+  f("quality_score", "quality_score", "Evidence & quality score (0-100), or -1 when Decisions API is unavailable (pending server rewrite).", false, false, false, [], null),
   // 6. Strictly 1-level flat core entities (6)
   f("sources", "entity_list", "At least one citable source {id, kind, ref, locator}.", false, false, false, [], SOURCES_SCHEMA),
   f("attachments", "entity_list", "Retained originals {asset_id, media_type, caption}.", false, true, false, [], ATTACHMENTS_SCHEMA),
@@ -316,6 +318,13 @@ function schemaForSpec(spec: FieldSpec): JsonSchema {
       return { type: "integer", const: SCHEMA_VERSION, description: spec.description };
     case "positive_int":
       return { ...positiveSchema, description: spec.description };
+    case "quality_score":
+      return {
+        type: "number",
+        minimum: -1,
+        maximum: 100,
+        description: spec.description,
+      };
     case "timestamp":
       return {
         type: "string",
@@ -598,6 +607,16 @@ function validateStructureFast(page: unknown): ValidationIssue[] {
     } else if (spec.kind === "positive_int") {
       if (!isPosInt(val)) {
         issues.push(issue(path, "Expected positive integer >= 1."));
+      }
+    } else if (spec.kind === "quality_score") {
+      if (
+        typeof val !== "number" ||
+        !Number.isFinite(val) ||
+        (val !== -1 && (val < 0 || val > 100))
+      ) {
+        issues.push(
+          issue(path, "Expected number in [0, 100], or -1 when Decisions API is unavailable."),
+        );
       }
     } else if (spec.kind === "timestamp") {
       if (!isValidTimestamp(val)) {

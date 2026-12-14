@@ -47,6 +47,7 @@ import {
   type HttpJsonPoster,
   testOpenAiConnection,
 } from "./review.js";
+import { testGeminiDecisionsConnection } from "./scorer.js";
 import {
   analyzePageImpact,
   findPagesBySource,
@@ -265,6 +266,12 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       oidc_actor_claim: cfg.oidc_actor_claim,
       oidc_roles_claim: cfg.oidc_roles_claim,
       oidc_provider_name: cfg.oidc_provider_name,
+      scorer_base_url: cfg.scorer_base_url,
+      scorer_model: cfg.scorer_model,
+      scorer_api_key_configured: Boolean(cfg.scorer_api_key),
+      scorer_api_key_masked: maskSecret(cfg.scorer_api_key),
+      scorer_api_key_source: cfg.scorer_api_key_source,
+      scorer_batch_size: cfg.scorer_batch_size,
       mcp_endpoint: `${base}/mcp`,
       skill_download_url: `${base}/download/skill.zip`,
     };
@@ -538,6 +545,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       "jmap_session_url",
       "oidc_issuer",
       "oidc_jwks_url",
+      "scorer_base_url",
     ]) {
       if (urlKey in body) {
         const cleanedUrl = String(body[urlKey] ?? "").trim().replace(/\/+$/, "");
@@ -552,6 +560,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     }
     for (const strKey of [
       "llm_model",
+      "scorer_model",
       "email_allowed_senders",
       "jmap_username",
       "jmap_from_email",
@@ -565,11 +574,46 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
         updates[strKey] = String(body[strKey] ?? "").trim();
       }
     }
-    for (const secretKey of ["llm_api_key", "memit_email_token_secret", "jmap_password"]) {
+    for (const secretKey of [
+      "llm_api_key",
+      "memit_email_token_secret",
+      "jmap_password",
+      "scorer_api_key",
+    ]) {
       if (secretKey in body) {
         const rawSecret = String(body[secretKey] ?? "").trim();
         if (rawSecret) updates[secretKey] = rawSecret;
       }
+    }
+    if (
+      "scorer_base_url" in updates &&
+      updates.scorer_base_url &&
+      updates.scorer_base_url !== currentCfg.scorer_base_url.trim().replace(/\/+$/, "") &&
+      currentCfg.scorer_api_key &&
+      !updates.scorer_api_key
+    ) {
+      return c.json(
+        {
+          ok: false,
+          status: "validation_failed",
+          message: "Changing scorer_base_url requires re-entering scorer_api_key.",
+        },
+        400,
+      );
+    }
+    if ("scorer_batch_size" in body) {
+      const rawBatch = Number.parseInt(String(body.scorer_batch_size ?? "").trim(), 10);
+      if (!Number.isFinite(rawBatch) || rawBatch < 1 || rawBatch > 50) {
+        return c.json(
+          {
+            ok: false,
+            status: "validation_failed",
+            message: "scorer_batch_size must be an integer between 1 and 50.",
+          },
+          422,
+        );
+      }
+      updates.scorer_batch_size = String(rawBatch);
     }
     if (
       "llm_base_url" in updates &&
@@ -651,6 +695,43 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     const model = String(body.llm_model || (cfg ? cfg.llm_model : "")).trim();
     const apiKey = providedApiKey || (cfg ? cfg.llm_api_key : "");
     const [ok, message] = await testOpenAiConnection({ baseUrl, model, apiKey, poster: llmTestPoster, timeoutSeconds: 15.0 });
+    return c.json({ ok, message }, ok ? 200 : 400);
+  });
+
+  api.post("/admin/settings/test-scorer", async (c) => {
+    const denied = requireAdmin(c);
+    if (denied) return denied;
+    if (!llmTestPoster) {
+      return c.json({ ok: false, message: "HTTP poster unavailable for scorer connection test." }, 503);
+    }
+    const body = await readJsonDict(c);
+    if (body instanceof Response) return body;
+    const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
+    const requestedBaseUrl = String(body.scorer_base_url ?? "").trim().replace(/\/+$/, "");
+    const configuredBaseUrl = cfg ? cfg.scorer_base_url.trim().replace(/\/+$/, "") : "";
+    const baseUrl = requestedBaseUrl || configuredBaseUrl;
+    const urlErr = validateSafeServiceUrl(baseUrl, "scorer_base_url");
+    if (urlErr) {
+      return c.json({ ok: false, message: urlErr }, 400);
+    }
+    const providedApiKey = String(body.scorer_api_key ?? "").trim();
+    if (requestedBaseUrl && requestedBaseUrl !== configuredBaseUrl && !providedApiKey) {
+      return c.json(
+        {
+          ok: false,
+          message: "Testing a different scorer_base_url requires providing scorer_api_key explicitly.",
+        },
+        400,
+      );
+    }
+    const model = String(body.scorer_model || (cfg ? cfg.scorer_model : "")).trim();
+    const apiKey = providedApiKey || (cfg ? cfg.scorer_api_key : "");
+    const [ok, message] = await testGeminiDecisionsConnection({
+      baseUrl,
+      model,
+      apiKey,
+      poster: llmTestPoster,
+    });
     return c.json({ ok, message }, ok ? 200 : 400);
   });
 

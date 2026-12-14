@@ -138,6 +138,12 @@ agents may also run it on demand:
 - `backfill_vector_index` — (re-)embed active pages into the vector index.
   Use for the initial load (after creating the index) or after an
   embedding-model change. Requires authentication.
+- `score_wiki_page` — (when Gemini Decisions scorer is configured in `/admin`)
+  evaluate an existing `page_id` or candidate `page` draft across firsthand
+  evidence strength, `[^source_id]` citation grounding, and validity clarity.
+  Firsthand `observation`/`file`/`email` sources with `[passed]` execution
+  verification score highest; secondary/unverified claims score lower and
+  surface maintenance recommendations.
 
 HTTP equivalents: `GET /api/v1/maintenance/health`,
 `POST /api/v1/maintenance/update`, `GET /api/v1/maintenance/runs`,

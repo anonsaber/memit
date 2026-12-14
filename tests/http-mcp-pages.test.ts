@@ -19,7 +19,7 @@ async function mcpPost(
   });
 }
 
-describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)", () => {
+describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)", () => {
   it("serves root JSON/HTML, /v1/health JSON/HTML, /admin, /dash, SEO/GEO, and deterministic /download/skill.zip", async () => {
     const h = await createTestHarness();
 
@@ -88,7 +88,7 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     expect((await h.app.request("/robots.txt")).status).toBe(200);
     expect(await (await h.app.request("/sitemap.xml")).text()).toContain("<urlset");
     expect(await (await h.app.request("/llms.txt")).text()).toContain("Memit");
-    expect(await (await h.app.request("/llms-full.txt")).text()).toContain("36");
+    expect(await (await h.app.request("/llms-full.txt")).text()).toContain("37");
     expect((await h.app.request("/og-image.webp")).status).toBe(200);
     for (const iconPath of ["/icon.svg", "/favicon.svg"]) {
       const iconRes = await h.app.request(iconPath);
@@ -121,7 +121,7 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     expect(serverManifest.remotes.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("handles MCP initialize, tools/list (all 33 tools), validate_wiki_page, submit_wiki_page, read_wiki_page, and search_wiki", async () => {
+  it("handles MCP initialize, tools/list (all 34 tools), validate_wiki_page, submit_wiki_page, read_wiki_page, and search_wiki", async () => {
     const h = await createTestHarness();
 
     // 1. Legacy 2025-03-26 initialize
@@ -155,9 +155,9 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
     const modernToolsJson = (await modernTools.json()) as {
       result: { tools: Array<{ name: string }> };
     };
-    expect(modernToolsJson.result.tools.length).toBe(33);
+    expect(modernToolsJson.result.tools.length).toBe(34);
 
-    // 3. tools/list returns all 33 tools
+    // 3. tools/list returns all 34 tools
     const toolsRes = await mcpPost(h.app, {
       jsonrpc: "2.0",
       id: 3,
@@ -175,7 +175,7 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (33 tools)",
         }>;
       };
     };
-    expect(toolsJson.result.tools.length).toBe(33);
+    expect(toolsJson.result.tools.length).toBe(34);
     for (const tool of toolsJson.result.tools) {
       expect(typeof tool.description === "string" && tool.description.trim().length > 0, `${tool.name} description`).toBe(true);
       expect(typeof tool.annotations?.readOnlyHint, `${tool.name} readOnlyHint`).toBe("boolean");

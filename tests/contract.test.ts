@@ -17,20 +17,20 @@ import {
 } from "../src/wiki/review.js";
 import { makeValidPage } from "./helpers.js";
 
-describe("Flat v1 Wiki Contract (36 fields)", () => {
-  it("exports exact 36 required top-level fields and flat schema", () => {
+describe("Flat v1 Wiki Contract (37 fields)", () => {
+  it("exports exact 37 required top-level fields and flat schema", () => {
     expect(API_VERSION).toBe("v1");
     expect(SCHEMA_VERSION).toBe(1);
-    expect(FIELD_COUNT).toBe(36);
-    expect(FIELD_REGISTRY.length).toBe(36);
+    expect(FIELD_COUNT).toBe(37);
+    expect(FIELD_REGISTRY.length).toBe(37);
     const doc = buildContractDocument();
     expect(doc.schema_version).toBe(1);
-    expect(doc.field_count).toBe(36);
-    expect((PAGE_SCHEMA.required as string[]).length).toBe(36);
+    expect(doc.field_count).toBe(37);
+    expect((PAGE_SCHEMA.required as string[]).length).toBe(37);
     expect(PAGE_SCHEMA.additionalProperties).toBe(false);
   });
 
-  it("validates a complete 36-field page with zero issues in <25ms", () => {
+  it("validates a complete 37-field page with zero issues in <25ms", () => {
     const page = makeValidPage();
     const t0 = performance.now();
     const issues = validatePage(page);
@@ -78,10 +78,15 @@ describe("Flat v1 Wiki Contract (36 fields)", () => {
     expect(validatePage(badDate).length).toBeGreaterThan(0);
   });
 
-  it("enforces canonical lowercase tag format", () => {
+  it("enforces canonical lowercase tag format and quality_score range (-1 or 0..100)", () => {
     const badTag = makeValidPage({ tags: ["Jenkins_Upper"] });
     const issues = validatePage(badTag);
     expect(issues.length).toBeGreaterThan(0);
+
+    expect(validatePage(makeValidPage({ quality_score: -1 }))).toEqual([]);
+    expect(validatePage(makeValidPage({ quality_score: 92.5 }))).toEqual([]);
+    expect(validatePage(makeValidPage({ quality_score: -2 })).length).toBeGreaterThan(0);
+    expect(validatePage(makeValidPage({ quality_score: 101 })).length).toBeGreaterThan(0);
   });
 });
 

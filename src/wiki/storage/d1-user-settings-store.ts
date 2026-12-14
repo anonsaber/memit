@@ -51,6 +51,10 @@ export const SETTING_KEYS = new Set<string>([
   "oidc_actor_claim",
   "oidc_roles_claim",
   "oidc_provider_name",
+  "scorer_base_url",
+  "scorer_model",
+  "scorer_api_key",
+  "scorer_batch_size",
 ]);
 
 export interface EnvConfigDefaults {
@@ -75,6 +79,10 @@ export interface EnvConfigDefaults {
   readonly oidc_actor_claim?: string;
   readonly oidc_roles_claim?: string;
   readonly oidc_provider_name?: string;
+  readonly scorer_base_url?: string;
+  readonly scorer_model?: string;
+  readonly scorer_api_key?: string;
+  readonly scorer_batch_size?: number;
 }
 
 export interface RuntimeSiteConfig {
@@ -102,6 +110,11 @@ export interface RuntimeSiteConfig {
   readonly oidc_actor_claim: string;
   readonly oidc_roles_claim: string;
   readonly oidc_provider_name: string;
+  readonly scorer_base_url: string;
+  readonly scorer_model: string;
+  readonly scorer_api_key: string;
+  readonly scorer_api_key_source: string;
+  readonly scorer_batch_size: number;
 }
 
 export interface SiteSettingsStore {
@@ -164,6 +177,10 @@ export function resolveRuntimeConfig(
     dbSettings.jmap_password ?? "",
     envDefaults.jmap_password ?? "",
   );
+  const [scorerApiKey, scorerApiKeySource] = resolveSecret(
+    dbSettings.scorer_api_key ?? "",
+    envDefaults.scorer_api_key ?? "",
+  );
 
   const baseUrl =
     dbSettings.llm_base_url && dbSettings.llm_base_url.trim()
@@ -205,6 +222,12 @@ export function resolveRuntimeConfig(
     .map((a) => a.trim())
     .filter(Boolean);
 
+  const rawBatch = Number.parseInt(
+    resolveStr(dbSettings, "scorer_batch_size", String(envDefaults.scorer_batch_size ?? 10)),
+    10,
+  );
+  const scorerBatchSize = Number.isFinite(rawBatch) ? Math.min(50, Math.max(1, rawBatch)) : 10;
+
   return {
     llm_base_url: baseUrl,
     llm_model: model,
@@ -235,6 +258,19 @@ export function resolveRuntimeConfig(
     oidc_provider_name:
       resolveStr(dbSettings, "oidc_provider_name", envDefaults.oidc_provider_name ?? "oidc") ||
       "oidc",
+    scorer_base_url:
+      resolveStr(
+        dbSettings,
+        "scorer_base_url",
+        envDefaults.scorer_base_url ?? "https://generativelanguage.googleapis.com",
+        true,
+      ) || "https://generativelanguage.googleapis.com",
+    scorer_model:
+      resolveStr(dbSettings, "scorer_model", envDefaults.scorer_model ?? "gemini-decision-1") ||
+      "gemini-decision-1",
+    scorer_api_key: scorerApiKey,
+    scorer_api_key_source: scorerApiKeySource,
+    scorer_batch_size: scorerBatchSize,
   };
 }
 
@@ -337,6 +373,7 @@ function rowToUser(row: Record<string, unknown>): UserRecord {
     row.email_verified === undefined || row.email_verified === null
       ? true
       : Boolean(row.email_verified);
+
   return {
     user_id: String(row.user_id),
     email: String(row.email),

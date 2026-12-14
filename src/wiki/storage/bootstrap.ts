@@ -34,6 +34,24 @@ export const OAUTH_BOOTSTRAP_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON oauth_codes(expires_at)`,
 ];
 
+export const PAGE_SCORES_BOOTSTRAP_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS page_scores (
+    page_id TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    scorer_model TEXT NOT NULL,
+    overall_score REAL NOT NULL,
+    evidence_score REAL NOT NULL,
+    grounding_score REAL NOT NULL,
+    freshness_score REAL NOT NULL,
+    needs_maintenance_prob REAL NOT NULL,
+    confidence REAL NOT NULL,
+    scored_at TEXT NOT NULL,
+    next_review_at TEXT NOT NULL,
+    FOREIGN KEY (page_id) REFERENCES pages(page_id) ON DELETE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_page_scores_next_review ON page_scores(next_review_at ASC)`,
+];
+
 export const BOOTSTRAP_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS pages (
     page_id TEXT PRIMARY KEY,
@@ -222,6 +240,7 @@ export const BOOTSTRAP_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   ...OAUTH_BOOTSTRAP_STATEMENTS,
+  ...PAGE_SCORES_BOOTSTRAP_STATEMENTS,
 ];
 
 export async function ensureD1Schema(db: D1Database): Promise<void> {
@@ -230,4 +249,8 @@ export async function ensureD1Schema(db: D1Database): Promise<void> {
 
 export async function ensureD1OAuthSchema(db: D1Database): Promise<void> {
   await db.batch(OAUTH_BOOTSTRAP_STATEMENTS.map((sql) => db.prepare(sql)));
+}
+
+export async function ensureD1PageScoresSchema(db: D1Database): Promise<void> {
+  await db.batch(PAGE_SCORES_BOOTSTRAP_STATEMENTS.map((sql) => db.prepare(sql)));
 }

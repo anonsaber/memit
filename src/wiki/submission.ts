@@ -31,6 +31,7 @@ import {
 import { resolvePageInclusions } from "./fragments";
 import { type OperationResult, errResult, okResult } from "./operation-result";
 import type { ContentReviewer } from "./review";
+import { type PageScorer, upsertPageScore } from "./scorer";
 import { findSimilarWikiPages, splitSimilarMatches } from "./search-graph";
 import {
   type QueryStore,
@@ -235,6 +236,8 @@ export async function submitWikiVersion(opts: {
   ownerActorId?: string | null;
   queryStore?: QueryStore | null;
   confirmNewPage?: boolean;
+  scorer?: PageScorer | null;
+  db?: D1Database | null;
 }): Promise<SubmissionResult> {
   const { storage, reviewer, principal, sourceIp, page, baseRevision, requestedReadRestricted } = opts;
   const rawPageId =
@@ -646,10 +649,24 @@ export async function submitWikiVersion(opts: {
     }
   }
 
+  let pageToSave = page;
+  let scoreOutcomeToPersist: Awaited<ReturnType<PageScorer["scorePage"]>> | null = null;
+  if (opts.scorer) {
+    try {
+      const scoreOut = await opts.scorer.scorePage(page);
+      if (scoreOut.status === "scored") {
+        pageToSave = { ...page, quality_score: scoreOut.overall_score };
+        scoreOutcomeToPersist = scoreOut;
+      }
+    } catch (err) {
+      console.warn("Decisions scoring failed during submission, keeping submitted quality_score:", err);
+    }
+  }
+
   let saved: StoredPageState;
   try {
     saved = await storage.saveVersion(
-      page,
+      pageToSave,
       baseRevision,
       effectiveRestricted,
       newlyRetired,
@@ -668,6 +685,28 @@ export async function submitWikiVersion(opts: {
       );
     }
     throw err;
+  }
+
+  if (scoreOutcomeToPersist && scoreOutcomeToPersist.status === "scored" && opts.db) {
+    try {
+      const nextDt = new Date(nowIso);
+      nextDt.setUTCDate(nextDt.getUTCDate() + 30);
+      await upsertPageScore(opts.db, {
+        page_id: saved.page_id,
+        revision: saved.current_revision,
+        scorer_model: scoreOutcomeToPersist.scorer_model,
+        overall_score: scoreOutcomeToPersist.overall_score,
+        evidence_score: scoreOutcomeToPersist.evidence_score,
+        grounding_score: scoreOutcomeToPersist.grounding_score,
+        freshness_score: scoreOutcomeToPersist.freshness_score,
+        needs_maintenance_prob: scoreOutcomeToPersist.needs_maintenance_prob,
+        confidence: scoreOutcomeToPersist.confidence,
+        scored_at: nowIso,
+        next_review_at: nextDt.toISOString().replace(/\.\d{3}Z$/, "Z"),
+      });
+    } catch (err) {
+      console.warn("Failed to persist page_scores on submission:", err);
+    }
   }
 
   if (opts.vectorIndex) {
@@ -1002,6 +1041,7 @@ export async function deleteWikiPage(opts: {
   }
   const deletedAt = utcNowIso();
   await opts.storage.softDelete(opts.pageId, deletedAt);
+
   if (opts.vectorIndex) {
     try {
       await opts.vectorIndex.deleteByIds([opts.pageId]);
