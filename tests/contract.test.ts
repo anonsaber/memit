@@ -14,6 +14,7 @@ import {
   OpenAiContentReviewer,
   buildPreviousVersionDiff,
   parseReviewJson,
+  parseSseChatCompletion,
 } from "../src/wiki/review.js";
 import { makeValidPage } from "./helpers.js";
 
@@ -196,5 +197,56 @@ describe("Review JSON parsing & maintenance diff classification", () => {
 
     const revDiff = buildPreviousVersionDiff(v1, v2Body);
     expect(JSON.stringify(revDiff)).toContain("summary");
+  });
+
+  it("uses reasoning_effort=minimal + stream=true, parses SSE chunks, and falls back on 400", async () => {
+    const sseBody = [
+      'data: {"choices":[{"delta":{"content":"{\\"approved\\":true,"}}]}',
+      "",
+      'data: {"choices":[{"delta":{"content":"\\"summary\\":\\"ok\\",\\"issues\\":[]}"},"finish_reason":"stop"}]}',
+      'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}',
+      "data: [DONE]",
+    ].join("\n");
+    const parsedSse = parseSseChatCompletion(sseBody);
+    expect((parsedSse.choices as Array<Record<string, unknown>>)[0]).toEqual({
+      message: { content: '{"approved":true,"summary":"ok","issues":[]}' },
+      finish_reason: "stop",
+    });
+    expect(parsedSse.usage).toEqual({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 });
+
+    const seenPayloads: Array<Record<string, unknown>> = [];
+    const fallbackReviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "compat-model",
+      apiKey: "test-key",
+      maxRetries: 1,
+      poster: {
+        async postJson(_url, _headers, payload) {
+          seenPayloads.push({ ...payload });
+          if ("reasoning_effort" in payload) {
+            return [400, { error: { message: "Unknown parameter: 'reasoning_effort'" } }];
+          }
+          return [
+            200,
+            {
+              choices: [
+                {
+                  finish_reason: "stop",
+                  message: { content: '{"approved":true,"summary":"ok","issues":[]}' },
+                },
+              ],
+            },
+          ];
+        },
+      },
+    });
+    const out = await fallbackReviewer.review(makeValidPage(), null);
+    expect(out.status).toBe("approved");
+    expect(seenPayloads.length).toBe(2);
+    expect(seenPayloads[0].reasoning_effort).toBe("minimal");
+    expect(seenPayloads[0].stream).toBe(true);
+    expect("reasoning_effort" in seenPayloads[1]).toBe(false);
+    expect("stream_options" in seenPayloads[1]).toBe(false);
+    expect(seenPayloads[1].stream).toBe(true);
   });
 });

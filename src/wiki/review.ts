@@ -67,6 +67,70 @@ export interface ContentReviewer {
   ): Promise<ReviewOutcome>;
 }
 
+/**
+ * Parse an OpenAI-compatible SSE (`text/event-stream`) response into a single
+ * chat-completion JSON object (`{ choices, usage }`).
+ *
+ * // [ACCEPTANCE]: 10. Automated server-side LLM review gates formal persistence and writes review logs.
+ * // [PLANS]: 3. Keep external LLM verification resilient against upstream proxy idle timeouts.
+ */
+export function parseSseChatCompletion(rawSse: string): Record<string, unknown> {
+  let content = "";
+  let finishReason: string | null = null;
+  let usage: Record<string, unknown> | undefined;
+  let streamError: unknown;
+
+  for (const rawLine of rawSse.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) continue;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") continue;
+    let event: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(data);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
+      event = parsed as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (event.error !== undefined) {
+      streamError = event.error;
+    }
+    if (typeof event.usage === "object" && event.usage !== null && !Array.isArray(event.usage)) {
+      usage = event.usage as Record<string, unknown>;
+    }
+    const choices = event.choices as Array<Record<string, unknown>> | undefined;
+    if (!Array.isArray(choices) || choices.length === 0) continue;
+    const first = choices[0];
+    if (typeof first.finish_reason === "string" && first.finish_reason) {
+      finishReason = first.finish_reason;
+    }
+    const delta = first.delta as Record<string, unknown> | undefined;
+    if (delta && typeof delta.content === "string") {
+      content += delta.content;
+    }
+    const msg = first.message as Record<string, unknown> | undefined;
+    if (msg && typeof msg.content === "string" && !content) {
+      content = msg.content;
+    }
+  }
+
+  if (!content && finishReason === null && !usage) {
+    return streamError !== undefined
+      ? { error: streamError, raw_text: rawSse }
+      : { raw_text: rawSse };
+  }
+  return {
+    choices: [
+      {
+        message: { content },
+        finish_reason: finishReason ?? "stop",
+      },
+    ],
+    ...(usage ? { usage } : {}),
+  };
+}
+
 export class FetchJsonPoster implements HttpJsonPoster {
   async postJson(
     url: string,
@@ -86,6 +150,14 @@ export class FetchJsonPoster implements HttpJsonPoster {
         ...(controller ? { signal: controller.signal } : {}),
       });
       const text = await resp.text();
+      const contentType = (resp.headers.get("content-type") ?? "").toLowerCase();
+      if (
+        resp.status === 200 &&
+        (contentType.includes("text/event-stream") ||
+          (payload.stream === true && text.trimStart().startsWith("data:")))
+      ) {
+        return [resp.status, parseSseChatCompletion(text)];
+      }
       let body: Record<string, unknown>;
       try {
         const parsed = JSON.parse(text);
@@ -315,6 +387,51 @@ function classifyReviewerActionHint(statusCode: number | null, detail: string): 
   return "Retry submission when the review service is reachable, or inspect LLM settings in /admin.";
 }
 
+const RETRY_TIMEOUT_BUDGET_MS = 45_000;
+
+function stripUnsupportedOptionalParams(
+  statusCode: number,
+  body: Record<string, unknown>,
+  requestBody: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (statusCode !== 400 && statusCode !== 422) return null;
+  const text = JSON.stringify(body.error ?? body).toLowerCase();
+  const looksLikeParamError =
+    text.includes("reasoning_effort") ||
+    text.includes("stream_options") ||
+    text.includes("stream") ||
+    text.includes("unknown parameter") ||
+    text.includes("unrecognized") ||
+    text.includes("extra_forbidden");
+  if (!looksLikeParamError) return null;
+
+  const next = { ...requestBody };
+  let changed = false;
+  if ("reasoning_effort" in next || "stream_options" in next) {
+    delete next.reasoning_effort;
+    delete next.stream_options;
+    changed = true;
+  }
+  const mentionsBareStream = text.replace(/stream_options/g, "").includes("stream");
+  if ("stream" in next && (mentionsBareStream || !changed)) {
+    delete next.stream;
+    changed = true;
+  }
+  return changed ? next : null;
+}
+
+function isTimeoutFailure(statusCode: number | null, detail: string): boolean {
+  const lower = detail.toLowerCase();
+  return (
+    statusCode === 504 ||
+    statusCode === 524 ||
+    lower.includes("aborterror") ||
+    lower.includes("aborted") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out")
+  );
+}
+
 export class OpenAiContentReviewer implements ContentReviewer {
   private readonly baseUrl: string;
   private readonly model: string;
@@ -372,14 +489,19 @@ export class OpenAiContentReviewer implements ContentReviewer {
       submission: page,
       previous_version_diff: buildPreviousVersionDiff(previousPage, page),
     };
-    const requestBody = {
+    // [PLANS]: Keep review latency well under Cloudflare's 100s proxy timeout via minimal reasoning and SSE streaming.
+    let requestBody: Record<string, unknown> = {
       model: this.model,
       temperature: 0,
+      reasoning_effort: "minimal",
+      stream: true,
+      stream_options: { include_usage: true },
       messages: [
         { role: "system", content: REVIEW_SYSTEM_PROMPT },
         { role: "user", content: JSON.stringify(userPayload) },
       ],
     };
+    let compatFallbackCount = 0;
 
     let lastError = "unknown review error";
     let lastStatusCode: number | null = null;
@@ -398,19 +520,37 @@ export class OpenAiContentReviewer implements ContentReviewer {
         lastStatusCode = null;
         lastError = `Transport error on attempt ${attempt}: ${String(err)}`;
         console.warn(`LLM review call failed (${lastError}); retrying.`);
-        if (attempt < this.maxRetries) {
+        if (
+          attempt < this.maxRetries &&
+          !(isTimeoutFailure(null, lastError) && performance.now() - started >= RETRY_TIMEOUT_BUDGET_MS)
+        ) {
           await sleep(200 * attempt + Math.random() * 150);
+          continue;
         }
-        continue;
+        break;
+      }
+
+      if (compatFallbackCount < 2) {
+        const strippedBody = stripUnsupportedOptionalParams(statusCode, body, requestBody);
+        if (strippedBody) {
+          compatFallbackCount += 1;
+          requestBody = strippedBody;
+          attempt -= 1;
+          continue;
+        }
       }
 
       if ([429, 500, 502, 503, 504, 524].includes(statusCode)) {
         lastError = `Upstream HTTP ${statusCode} on attempt ${attempt}`;
         console.warn(`LLM review transient error (${lastError}); retrying.`);
-        if (attempt < this.maxRetries) {
+        if (
+          attempt < this.maxRetries &&
+          !(isTimeoutFailure(statusCode, lastError) && performance.now() - started >= RETRY_TIMEOUT_BUDGET_MS)
+        ) {
           await sleep(200 * attempt);
+          continue;
         }
-        continue;
+        break;
       }
 
       if (statusCode !== 200) {
