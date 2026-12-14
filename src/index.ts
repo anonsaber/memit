@@ -890,7 +890,7 @@ export function createWorkerApp(env: WorkerEnv): Hono<{ Variables: AppVariables 
   const reviewer = new DynamicOpenAiContentReviewer({ configProvider: async () => {
       const cfg = await runtimeConfig.get();
       return [cfg.llm_base_url, cfg.llm_model, cfg.llm_api_key];
-    }, poster, maxRetries: 2, timeoutSeconds: 20 });
+    }, poster, maxRetries: 2, timeoutSeconds: 180 });
 
   const scorer = new DynamicGeminiDecisionsScorer(async () => {
     const cfg = await runtimeConfig.get();

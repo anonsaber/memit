@@ -157,6 +157,22 @@ describe("Review JSON parsing & maintenance diff classification", () => {
     expect(ctxOut.status).toBe("unavailable");
     expect(ctxOut.summary).toContain("maximum context length exceeded");
     expect(ctxOut.issues[0].needed_material).toContain("Shorten or split");
+
+    const timeoutReviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "free-power",
+      apiKey: "test-key",
+      maxRetries: 1,
+      poster: {
+        async postJson(_url, _headers, _payload, timeoutSeconds) {
+          expect(timeoutSeconds).toBe(180);
+          throw new Error("AbortError: The operation was aborted");
+        },
+      },
+    });
+    const timeoutOut = await timeoutReviewer.review(makeValidPage(), null);
+    expect(timeoutOut.status).toBe("unavailable");
+    expect(timeoutOut.issues[0].needed_material).toContain("timed out");
   });
 
   it("computes previous-version diff and classifies metadata-only vs substantive changes", () => {

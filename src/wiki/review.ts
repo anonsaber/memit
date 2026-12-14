@@ -74,14 +74,16 @@ export class FetchJsonPoster implements HttpJsonPoster {
     payload: Record<string, unknown>,
     timeoutSeconds: number,
   ): Promise<[number, Record<string, unknown>]> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.max(100, timeoutSeconds * 1000));
+    const controller = timeoutSeconds > 0 ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(() => controller.abort(), Math.max(100, timeoutSeconds * 1000))
+      : null;
     try {
       const resp = await fetch(url, {
         method: "POST",
         headers,
         body: JSON.stringify(payload),
-        signal: controller.signal,
+        ...(controller ? { signal: controller.signal } : {}),
       });
       const text = await resp.text();
       let body: Record<string, unknown>;
@@ -96,7 +98,7 @@ export class FetchJsonPoster implements HttpJsonPoster {
       }
       return [resp.status, body];
     } finally {
-      clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
     }
   }
 }
@@ -297,6 +299,19 @@ function classifyReviewerActionHint(statusCode: number | null, detail: string): 
   if (statusCode === 401 || statusCode === 403 || statusCode === 404) {
     return "Check LLM_BASE_URL, LLM_MODEL, and LLM_API_KEY in /admin; upstream rejected credentials or model.";
   }
+  if (
+    statusCode === 504 ||
+    statusCode === 524 ||
+    lower.includes("aborterror") ||
+    lower.includes("aborted") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out")
+  ) {
+    return (
+      "Upstream reviewer timed out before completing review. Retry submission, split very large " +
+      "pages, or use a faster reviewer model in /admin."
+    );
+  }
   return "Retry submission when the review service is reachable, or inspect LLM settings in /admin.";
 }
 
@@ -321,7 +336,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
     this.apiKey = opts.apiKey;
     this.poster = opts.poster ?? new FetchJsonPoster();
     this.maxRetries = Math.max(1, opts.maxRetries ?? 2);
-    this.timeoutSeconds = opts.timeoutSeconds ?? 30;
+    this.timeoutSeconds = opts.timeoutSeconds ?? 180;
   }
 
   async review(
@@ -389,7 +404,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
         continue;
       }
 
-      if ([429, 500, 502, 503, 504].includes(statusCode)) {
+      if ([429, 500, 502, 503, 504, 524].includes(statusCode)) {
         lastError = `Upstream HTTP ${statusCode} on attempt ${attempt}`;
         console.warn(`LLM review transient error (${lastError}); retrying.`);
         if (attempt < this.maxRetries) {
@@ -483,7 +498,7 @@ export class DynamicOpenAiContentReviewer implements ContentReviewer {
     this.configProvider = opts.configProvider;
     this.poster = opts.poster ?? new FetchJsonPoster();
     this.maxRetries = Math.max(1, opts.maxRetries ?? 2);
-    this.timeoutSeconds = opts.timeoutSeconds ?? 30;
+    this.timeoutSeconds = opts.timeoutSeconds ?? 180;
   }
 
   async review(
