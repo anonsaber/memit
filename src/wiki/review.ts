@@ -365,6 +365,11 @@ function classifyReviewerActionHint(statusCode: number | null, detail: string): 
       "check the reviewer model policy in /admin."
     );
   }
+  if (statusCode === 402 || lower.includes("plan_allowance_exhausted")) {
+    // [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
+    // [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
+    return "Upstream reviewer quota/billing limit (HTTP 402) exhausted; top up or switch the reviewer model in /admin.";
+  }
   if (statusCode === 429) {
     return "Upstream reviewer rate limit (HTTP 429) reached; wait briefly and retry submission.";
   }
@@ -387,7 +392,8 @@ function classifyReviewerActionHint(statusCode: number | null, detail: string): 
   return "Retry submission when the review service is reachable, or inspect LLM settings in /admin.";
 }
 
-const RETRY_TIMEOUT_BUDGET_MS = 45_000;
+// [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
+export const RETRY_TIMEOUT_BUDGET_MS = 45_000;
 
 function stripUnsupportedOptionalParams(
   statusCode: number,
@@ -505,7 +511,9 @@ export class OpenAiContentReviewer implements ContentReviewer {
 
     let lastError = "unknown review error";
     let lastStatusCode: number | null = null;
+    let attemptsMade = 0;
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
+      attemptsMade += 1;
       let statusCode: number;
       let body: Record<string, unknown>;
       try {
@@ -535,6 +543,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
         if (strippedBody) {
           compatFallbackCount += 1;
           requestBody = strippedBody;
+          attemptsMade -= 1;
           attempt -= 1;
           continue;
         }
@@ -598,6 +607,15 @@ export class OpenAiContentReviewer implements ContentReviewer {
       } catch (err) {
         lastError = `Invalid reviewer JSON payload (finish_reason=${finishReason}): ${String(err)}`;
         console.warn(`LLM review parse error on attempt ${attempt}: ${lastError}`);
+        // [ACCEPTANCE]: 2. External agents submit over standard HTTPS MCP. Background agents may submit through the internal API. Both paths enforce authorization, structural and version checks, and automated LLM content review before saving. Failure does not create a formal version.
+        // [PLANS]: 4. Implement version storage and a shared authorized submission pipeline with concurrency checks and automated LLM review. Connect external MCP and the internal API to it.
+        if (
+          finishReason === "length" ||
+          finishReason === "content_filter" ||
+          performance.now() - started >= RETRY_TIMEOUT_BUDGET_MS
+        ) {
+          break;
+        }
         if (attempt < this.maxRetries) {
           await sleep(200 * attempt);
         }
@@ -611,7 +629,7 @@ export class OpenAiContentReviewer implements ContentReviewer {
       status: "unavailable",
       model: this.model,
       latency_ms: elapsedMs,
-      summary: `Automated content review unavailable after ${this.maxRetries} attempt(s): ${lastError}`,
+      summary: `Automated content review unavailable after ${attemptsMade} attempt(s): ${lastError}`,
       issues: [
         {
           path: "$",

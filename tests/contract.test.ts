@@ -12,6 +12,7 @@ import {
 import { classifyMaintenanceDiff } from "../src/wiki/maintenance.js";
 import {
   OpenAiContentReviewer,
+  RETRY_TIMEOUT_BUDGET_MS,
   buildPreviousVersionDiff,
   parseReviewJson,
   parseSseChatCompletion,
@@ -248,5 +249,125 @@ describe("Review JSON parsing & maintenance diff classification", () => {
     expect("reasoning_effort" in seenPayloads[1]).toBe(false);
     expect("stream_options" in seenPayloads[1]).toBe(false);
     expect(seenPayloads[1].stream).toBe(true);
+  });
+
+  it("stops retrying on length/content_filter/402 or exceeded retry budget while still retrying fast malformed JSON", async () => {
+    let lengthCalls = 0;
+    const lengthReviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "paid-light",
+      apiKey: "test-key",
+      maxRetries: 2,
+      poster: {
+        async postJson() {
+          lengthCalls += 1;
+          return [200, { choices: [{ finish_reason: "length", message: { content: "" } }] }];
+        },
+      },
+    });
+    const lengthOut = await lengthReviewer.review(makeValidPage(), null);
+    expect(lengthCalls).toBe(1);
+    expect(lengthOut.status).toBe("unavailable");
+    expect(lengthOut.summary).toContain("after 1 attempt(s)");
+    expect(lengthOut.summary).toContain("finish_reason=length");
+    expect(lengthOut.issues[0].needed_material).toContain("Shorten or split");
+
+    let filterCalls = 0;
+    const filterReviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "paid-light",
+      apiKey: "test-key",
+      maxRetries: 2,
+      poster: {
+        async postJson() {
+          filterCalls += 1;
+          return [200, { choices: [{ finish_reason: "content_filter", message: { content: "" } }] }];
+        },
+      },
+    });
+    const filterOut = await filterReviewer.review(makeValidPage(), null);
+    expect(filterCalls).toBe(1);
+    expect(filterOut.status).toBe("unavailable");
+    expect(filterOut.summary).toContain("after 1 attempt(s)");
+    expect(filterOut.issues[0].needed_material).toContain("content filter");
+
+    let quotaCalls = 0;
+    const quotaReviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "paid-light",
+      apiKey: "test-key",
+      maxRetries: 2,
+      poster: {
+        async postJson() {
+          quotaCalls += 1;
+          return [
+            402,
+            { error: { code: "plan_allowance_exhausted", message: "weekly allowance is spent" } },
+          ];
+        },
+      },
+    });
+    const quotaOut = await quotaReviewer.review(makeValidPage(), null);
+    expect(quotaCalls).toBe(1);
+    expect(quotaOut.status).toBe("unavailable");
+    expect(quotaOut.summary).toContain("after 1 attempt(s)");
+    expect(quotaOut.issues[0].needed_material).toContain("HTTP 402");
+    expect(quotaOut.issues[0].needed_material).toContain("/admin");
+
+    let fastParseCalls = 0;
+    const fastParseReviewer = new OpenAiContentReviewer({
+      baseUrl: "https://example.invalid/v1",
+      model: "paid-light",
+      apiKey: "test-key",
+      maxRetries: 2,
+      poster: {
+        async postJson() {
+          fastParseCalls += 1;
+          if (fastParseCalls === 1) {
+            return [200, { choices: [{ finish_reason: "stop", message: { content: "not json" } }] }];
+          }
+          return [
+            200,
+            {
+              choices: [
+                {
+                  finish_reason: "stop",
+                  message: { content: '{"approved":true,"summary":"ok","issues":[]}' },
+                },
+              ],
+            },
+          ];
+        },
+      },
+    });
+    const fastParseOut = await fastParseReviewer.review(makeValidPage(), null);
+    expect(fastParseCalls).toBe(2);
+    expect(fastParseOut.status).toBe("approved");
+
+    const origNow = performance.now.bind(performance);
+    let fakeNow = 1_000;
+    performance.now = () => fakeNow;
+    try {
+      let slowParseCalls = 0;
+      const slowParseReviewer = new OpenAiContentReviewer({
+        baseUrl: "https://example.invalid/v1",
+        model: "paid-light",
+        apiKey: "test-key",
+        maxRetries: 2,
+        poster: {
+          async postJson() {
+            slowParseCalls += 1;
+            fakeNow += RETRY_TIMEOUT_BUDGET_MS + 500;
+            return [200, { choices: [{ finish_reason: "stop", message: { content: "not json" } }] }];
+          },
+        },
+      });
+      const slowParseOut = await slowParseReviewer.review(makeValidPage(), null);
+      expect(slowParseCalls).toBe(1);
+      expect(slowParseOut.status).toBe("unavailable");
+      expect(slowParseOut.summary).toContain("after 1 attempt(s)");
+    } finally {
+      performance.now = origNow;
+    }
   });
 });
