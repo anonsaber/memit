@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  DEFAULT_SCORER_MODEL,
   DynamicGeminiDecisionsScorer,
   GeminiDecisionsScorer,
   getStoredPageScore,
@@ -254,6 +255,195 @@ describe("Gemini Decisions Scorer, Cron Batch & MCP score_wiki_page", () => {
     expect(json.result.isError).toBe(true);
     expect(String(json.result.content?.[0]?.text ?? "")).toContain("unauthenticated");
     expect(scorePageCalls).toBe(0);
+  });
+
+  it("exposes gemini-decision-2 as the default model constant", () => {
+    expect(DEFAULT_SCORER_MODEL).toBe("gemini-decision-2");
+  });
+
+  it("preserves exact noul boundary values 0 and 1 from gemini-decision-2", async () => {
+    const makePoster = (noulValue: number) => ({
+      async postJson(): Promise<[number, Record<string, unknown>]> {
+        return [
+          200,
+          {
+            answers: {
+              evidence_first_hand: { score: 3.9, confidence: 0.95 },
+              claim_grounding: { score: 3.8, confidence: 0.92 },
+              freshness_and_validity: { score: 3.5, confidence: 0.9 },
+              needs_maintenance: { noul: noulValue, confidence: 0.91 },
+            },
+          },
+        ];
+      },
+    });
+
+    const zeroOut = await new GeminiDecisionsScorer({
+      baseUrl: "https://generativelanguage.googleapis.com",
+      model: "gemini-decision-2",
+      apiKey: "goog-test-key",
+      poster: makePoster(0),
+    }).scorePage(makeValidPage());
+    expect(zeroOut.status).toBe("scored");
+    expect(zeroOut.needs_maintenance_prob).toBe(0);
+    expect(zeroOut.overall_score).toBeGreaterThan(85);
+    expect(zeroOut.guidance).toContain("Strong firsthand verified evidence");
+
+    const oneOut = await new GeminiDecisionsScorer({
+      baseUrl: "https://generativelanguage.googleapis.com",
+      model: "gemini-decision-2",
+      apiKey: "goog-test-key",
+      poster: makePoster(1),
+    }).scorePage(makeValidPage());
+    expect(oneOut.status).toBe("scored");
+    expect(oneOut.needs_maintenance_prob).toBe(1);
+    // needs_maintenance_prob === 1 fails the strong-evidence branch and prompts improvement.
+    expect(oneOut.guidance).not.toContain("Strong firsthand verified evidence");
+    expect(
+      oneOut.guidance.includes("To improve score") ||
+        oneOut.guidance.includes("Strengthen [^source_id]"),
+    ).toBe(true);
+  });
+
+  it("falls back to answer.score for noul and clamps out-of-range scores/probabilities", async () => {
+    const out = await new GeminiDecisionsScorer({
+      baseUrl: "https://generativelanguage.googleapis.com",
+      model: "gemini-decision-2",
+      apiKey: "goog-test-key",
+      poster: {
+        async postJson(): Promise<[number, Record<string, unknown>]> {
+          return [
+            200,
+            {
+              answers: {
+                evidence_first_hand: { score: 9.5, confidence: 2.4 },
+                claim_grounding: { score: -2, confidence: 1.5 },
+                freshness_and_validity: { score: 4.2, confidence: 0.9 },
+                // noul omitted; REST schema proxy mirrors it as `score` on type: "noul".
+                needs_maintenance: { score: 0.3, confidence: 0.8 },
+              },
+            },
+          ];
+        },
+      },
+    }).scorePage(makeValidPage());
+    expect(out.status).toBe("scored");
+    expect(out.evidence_score).toBe(4);
+    expect(out.grounding_score).toBe(0);
+    expect(out.freshness_score).toBe(4);
+    expect(out.needs_maintenance_prob).toBe(0.3);
+    expect(out.confidence).toBeLessThanOrEqual(1);
+    expect(out.overall_score).toBeLessThanOrEqual(100);
+    expect(out.overall_score).toBeGreaterThanOrEqual(0);
+
+    const neutralOut = await new GeminiDecisionsScorer({
+      baseUrl: "https://generativelanguage.googleapis.com",
+      model: "gemini-decision-2",
+      apiKey: "goog-test-key",
+      poster: {
+        async postJson(): Promise<[number, Record<string, unknown>]> {
+          return [
+            200,
+            {
+              answers: {
+                evidence_first_hand: { score: 3, confidence: 0.9 },
+                claim_grounding: { score: 3, confidence: 0.9 },
+                freshness_and_validity: { score: 3, confidence: 0.9 },
+                needs_maintenance: { confidence: 0.9 },
+              },
+            },
+          ];
+        },
+      },
+    }).scorePage(makeValidPage());
+    expect(neutralOut.status).toBe("scored");
+    expect(neutralOut.needs_maintenance_prob).toBe(0.5);
+  });
+
+  it("returns unavailable on non-finite noul or confidence", async () => {
+    const makePoster = (answers: Record<string, Record<string, unknown>>) => ({
+      async postJson(): Promise<[number, Record<string, unknown>]> {
+        return [200, { answers }];
+      },
+    });
+    const baseAnswers = {
+      evidence_first_hand: { score: 3, confidence: 0.9 },
+      claim_grounding: { score: 3, confidence: 0.9 },
+      freshness_and_validity: { score: 3, confidence: 0.9 },
+    };
+    const cfg = {
+      baseUrl: "https://generativelanguage.googleapis.com",
+      model: "gemini-decision-2",
+      apiKey: "goog-test-key",
+    };
+
+    const noulOut = await new GeminiDecisionsScorer({
+      ...cfg,
+      poster: makePoster({ ...baseAnswers, needs_maintenance: { noul: "not-a-number" } }),
+    }).scorePage(makeValidPage());
+    expect(noulOut.status).toBe("unavailable");
+    expect(noulOut.error_message).toContain("Invalid numeric scores");
+
+    const confOut = await new GeminiDecisionsScorer({
+      ...cfg,
+      poster: makePoster({
+        ...baseAnswers,
+        needs_maintenance: { noul: 0.2, confidence: "oops" },
+      }),
+    }).scorePage(makeValidPage());
+    expect(confOut.status).toBe("unavailable");
+    expect(confOut.error_message).toContain("Invalid numeric scores");
+  });
+
+  it("renders the /admin scorer model datalist with both decision models and accepts both in settings", async () => {
+    const scorer = new DynamicGeminiDecisionsScorer(
+      async () => ["https://generativelanguage.googleapis.com", "gemini-decision-2", "test-goog-key"],
+      {
+        async postJson() {
+          return [
+            200,
+            {
+              answers: {
+                evidence_first_hand: { score: 3.7, confidence: 0.93 },
+                claim_grounding: { score: 3.6, confidence: 0.9 },
+                freshness_and_validity: { score: 3.4, confidence: 0.88 },
+                needs_maintenance: { noul: 0.12, confidence: 0.9 },
+              },
+            },
+          ];
+        },
+      },
+    );
+
+    const { app, runtimeConfigHolder } = await createTestHarness({
+      scorer,
+      envOverrides: { bootstrap_admin_emails: ["admin@memit.test"] },
+    });
+
+    for (const lang of ["en", "zh"]) {
+      const adminHtml = await (await app.request(`/admin?lang=${lang}`)).text();
+      expect(adminHtml).toContain('<datalist id="scorerModels">');
+      expect(adminHtml).toContain('<option value="gemini-decision-2">');
+      expect(adminHtml).toContain('<option value="gemini-decision-1">');
+      expect(adminHtml).toContain('list="scorerModels"');
+    }
+
+    for (const model of ["gemini-decision-2", "gemini-decision-1"]) {
+      const putRes = await app.request("/api/v1/admin/settings", {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer admin-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          scorer_base_url: "https://generativelanguage.googleapis.com",
+          scorer_model: model,
+        }),
+      });
+      expect(putRes.status).toBe(200);
+      const cfg = await runtimeConfigHolder.reload();
+      expect(cfg.scorer_model).toBe(model);
+    }
   });
 
   it("surfaces token-limit action hint when OpenAiContentReviewer receives truncated JSON with finish_reason=length", async () => {

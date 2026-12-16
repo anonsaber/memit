@@ -3,6 +3,7 @@
  */
 
 import { ensureD1OAuthSchema, ensureD1Schema } from "./bootstrap";
+import { DEFAULT_SCORER_MODEL } from "../scorer";
 import {
   DuplicateEmailError,
   type OAuthClientRecord,
@@ -265,9 +266,10 @@ export function resolveRuntimeConfig(
         envDefaults.scorer_base_url ?? "https://generativelanguage.googleapis.com",
         true,
       ) || "https://generativelanguage.googleapis.com",
+    // [ACCEPTANCE]: 8. The LLM endpoint and model are configurable through an OpenAI-compatible interface.
     scorer_model:
-      resolveStr(dbSettings, "scorer_model", envDefaults.scorer_model ?? "gemini-decision-1") ||
-      "gemini-decision-1",
+      resolveStr(dbSettings, "scorer_model", envDefaults.scorer_model ?? DEFAULT_SCORER_MODEL) ||
+      DEFAULT_SCORER_MODEL,
     scorer_api_key: scorerApiKey,
     scorer_api_key_source: scorerApiKeySource,
     scorer_batch_size: scorerBatchSize,

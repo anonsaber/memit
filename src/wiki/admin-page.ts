@@ -13,6 +13,7 @@ import {
   svgIcon,
   type UiLang,
 } from "./page-style.js";
+import { DEFAULT_SCORER_MODEL, SUPPORTED_DECISION_MODELS } from "./scorer.js";
 
 const STRINGS: Record<UiLang, Record<string, string>> = {
   en: {
@@ -77,6 +78,7 @@ const STRINGS: Record<UiLang, Record<string, string>> = {
     scorer_desc: "Optional scheduled & on-demand evidence scorer via Gemini Decisions API.",
     scorer_base_url: "Decisions Base URL",
     scorer_model: "Decisions Model",
+    scorer_model_hint: "Compatible with gemini-decision-2 (recommended) and gemini-decision-1.",
     scorer_api_key: "Decisions API Key",
     scorer_batch_size: "Cron Batch Size",
     scorer_batch_hint: "1-50 pages per daily cron run (30-day re-score cycle).",
@@ -161,6 +163,7 @@ const STRINGS: Record<UiLang, Record<string, string>> = {
     scorer_desc: "可选配置：用于定时任务分批复评与 MCP 实时证据打分（Decisions API）。",
     scorer_base_url: "Decisions 接口地址",
     scorer_model: "Decisions 模型名称",
+    scorer_model_hint: "兼容 gemini-decision-2（推荐）与 gemini-decision-1。",
     scorer_api_key: "Decisions API Key",
     scorer_batch_size: "每次定时批处理页数",
     scorer_batch_hint: "每天定时处理 1-50 篇（每篇 30 天复评一次）。",
@@ -456,7 +459,7 @@ async function loadSettings() {
     oidcActorClaim: s.oidc_actor_claim || "sub", oidcRolesClaim: s.oidc_roles_claim || "groups",
     oidcProvider: s.oidc_provider_name || "oidc",
     scorerBaseUrl: s.scorer_base_url || "https://generativelanguage.googleapis.com",
-    scorerModel: s.scorer_model || "gemini-decision-1",
+    scorerModel: s.scorer_model || "${DEFAULT_SCORER_MODEL}",
     scorerBatchSize: String(s.scorer_batch_size || 10)
   };
   Object.entries(fields).forEach(([id, v]) => { document.getElementById(id).value = v || ""; });
@@ -813,9 +816,23 @@ function renderAdminHtml(lang: UiLang): string {
     field("llmModel", t.model!, inp("llmModel", "text", "gpt-4o-mini", "", true)) +
     field("llmApiKey", t.api_key!, inp("llmApiKey", "password", t.api_key_ph!), false, "keyStatus");
 
+  const scorerModelOptions = SUPPORTED_DECISION_MODELS.map(
+    (m) => `<option value="${esc(m)}"></option>`,
+  ).join("");
+
   const scorerBody =
+    // [ACCEPTANCE]: 8. The LLM endpoint and model are configurable through an OpenAI-compatible interface.
+    // [PLANS]: 7. Add unattended agent maintenance and measure the end-to-end scenarios described in ACCEPTANCE.md.
     field("scorerBaseUrl", t.scorer_base_url!, inp("scorerBaseUrl", "url", "https://generativelanguage.googleapis.com", "", true), true) +
-    field("scorerModel", t.scorer_model!, inp("scorerModel", "text", "gemini-decision-1", "", true), true) +
+    field(
+      "scorerModel",
+      t.scorer_model!,
+      inp("scorerModel", "text", DEFAULT_SCORER_MODEL, "", true, ' list="scorerModels"'),
+      true,
+      "",
+      t.scorer_model_hint!,
+    ) +
+    `<datalist id="scorerModels">${scorerModelOptions}</datalist>` +
     field("scorerApiKey", t.scorer_api_key!, inp("scorerApiKey", "password", t.api_key_ph!), false, "scorerKeyStatus") +
     field("scorerBatchSize", t.scorer_batch_size!, inp("scorerBatchSize", "number", "10", "", false, ' min="1" max="50"'), true, "", t.scorer_batch_hint!);
 

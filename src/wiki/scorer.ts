@@ -8,6 +8,17 @@
 import { FetchJsonPoster, type HttpJsonPoster } from "./review";
 import { ensureD1PageScoresSchema } from "./storage/bootstrap";
 
+// [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The MCP implementation prioritizes
+// Python Workers and the official Python SDK. The LLM endpoint and model are configurable through
+// an OpenAI-compatible interface.
+// [PLANS]: 7. Add unattended agent maintenance and measure the end-to-end scenarios described in ACCEPTANCE.md.
+
+/** Single-source default scorer model (gemini-decision-2, new Decisions generation). */
+export const DEFAULT_SCORER_MODEL = "gemini-decision-2";
+
+/** Models the scorer is compatible with; custom model IDs remain accepted via configuration. */
+export const SUPPORTED_DECISION_MODELS = ["gemini-decision-2", "gemini-decision-1"] as const;
+
 export type EvidenceTier = "first-hand-verified" | "partial-evidence" | "unverified-or-secondary";
 
 export interface PageScoreOutcome {
@@ -115,6 +126,35 @@ function classifyEvidenceTier(evidenceScore: number): EvidenceTier {
   if (evidenceScore >= 3.2) return "first-hand-verified";
   if (evidenceScore >= 1.8) return "partial-evidence";
   return "unverified-or-secondary";
+}
+
+/**
+ * Clamp a number into [min, max]. Pure; used to guarantee contract bounds
+ * (rubric scores in [0, 4], probabilities in [0, 1]) across Decision 1 and
+ * Decision 2 boundary values.
+ */
+export function clampNumber(value: number, min: number, max: number): number {
+  // [ACCEPTANCE]: 7. Background maintenance supports unattended updates of content, tags and relationships.
+  // Factual changes require evidence and automated review.
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Parse the needs-maintenance probability from a Decisions `type: "noul"` answer.
+ * Prefers `answer.noul` (gemini-decision-2 emits the full [0.0, 1.0] range, and exact 0/1 must be
+ * preserved), falls back to `answer.score` (REST schemas/proxies that mirror noul into `score`),
+ * then to the neutral 0.5.
+ */
+export function parseNoulProbability(answer: Record<string, unknown>): number {
+  // [ACCEPTANCE]: 2. Both paths enforce authorization, structural and version checks, and automated LLM
+  // content review before saving. Failure does not create a formal version.
+  if (answer.noul !== undefined && answer.noul !== null) {
+    return Number(answer.noul);
+  }
+  if (answer.score !== undefined && answer.score !== null) {
+    return Number(answer.score);
+  }
+  return 0.5;
 }
 
 function buildScoringGuidance(tier: EvidenceTier, grounding: number, needsMaintProb: number): string {
@@ -236,22 +276,33 @@ export class GeminiDecisionsScorer implements PageScorer {
     const fr = answers.freshness_and_validity ?? {};
     const nm = answers.needs_maintenance ?? {};
 
-    const evidenceScore = Number(ev.score ?? 0);
-    const groundingScore = Number(gr.score ?? 0);
-    const freshnessScore = Number(fr.score ?? 0);
-    const needsMaintProb = Number(nm.noul ?? 0.5);
-    const confidence =
+    const rawEvidence = Number(ev.score ?? 0);
+    const rawGrounding = Number(gr.score ?? 0);
+    const rawFreshness = Number(fr.score ?? 0);
+    const rawNeedsMaint = parseNoulProbability(nm);
+    const rawConfidence =
       [ev.confidence, gr.confidence, fr.confidence, nm.confidence]
         .map((v) => Number(v ?? 0))
         .reduce((a, b) => a + b, 0) / 4;
 
     if (
-      !Number.isFinite(evidenceScore) ||
-      !Number.isFinite(groundingScore) ||
-      !Number.isFinite(freshnessScore)
+      !Number.isFinite(rawEvidence) ||
+      !Number.isFinite(rawGrounding) ||
+      !Number.isFinite(rawFreshness) ||
+      !Number.isFinite(rawNeedsMaint) ||
+      !Number.isFinite(rawConfidence)
     ) {
       return unavailableScore(this.model, started, "Invalid numeric scores in Decisions response.");
     }
+
+    // Clamp before computing derived values so contract bounds ([0, 100], [0, 1]) hold
+    // even across Decision 1 / Decision 2 boundary values (0.0 / 1.0).
+    // [ACCEPTANCE]: 7. Background maintenance supports unattended updates of content, tags and relationships.
+    const evidenceScore = clampNumber(rawEvidence, 0, 4);
+    const groundingScore = clampNumber(rawGrounding, 0, 4);
+    const freshnessScore = clampNumber(rawFreshness, 0, 4);
+    const needsMaintProb = clampNumber(rawNeedsMaint, 0, 1);
+    const confidence = clampNumber(rawConfidence, 0, 1);
 
     const overallScore = round1(
       ((evidenceScore * 0.5 + groundingScore * 0.3 + freshnessScore * 0.2) / 4) * 100,

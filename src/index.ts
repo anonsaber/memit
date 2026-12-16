@@ -35,6 +35,7 @@ import {
 } from "./wiki/email-ingest.js";
 import { buildHealthHtml } from "./wiki/health-page.js";
 import {
+  DEFAULT_SCORER_MODEL,
   DynamicGeminiDecisionsScorer,
   type PageScorer,
   runScheduledPageScoringBatch,
@@ -868,7 +869,8 @@ function buildEnvConfigDefaults(env: WorkerEnv): EnvConfigDefaults {
     oidc_provider_name: readEnvStr(env, "OIDC_PROVIDER_NAME") || "oidc",
     scorer_base_url:
       readEnvStr(env, "SCORER_BASE_URL") || "https://generativelanguage.googleapis.com",
-    scorer_model: readEnvStr(env, "SCORER_MODEL") || "gemini-decision-1",
+    // [ACCEPTANCE]: 8. The LLM endpoint and model are configurable through an OpenAI-compatible interface.
+    scorer_model: readEnvStr(env, "SCORER_MODEL") || DEFAULT_SCORER_MODEL,
     scorer_api_key: readEnvStr(env, "SCORER_API_KEY"),
     scorer_batch_size: Number.parseInt(readEnvStr(env, "SCORER_BATCH_SIZE") || "10", 10) || 10,
     bootstrap_admin_emails: readBootstrapAdminEmails(env),
