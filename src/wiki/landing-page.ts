@@ -15,65 +15,13 @@ import {
   svgIcon,
   type UiLang,
 } from "./page-style.js";
+import { en } from "./locales/en.js";
+import { zh } from "./locales/zh.js";
 
-export const LANDING_I18N: Record<UiLang, Record<string, string>> = {
-  en: {
-    title: BRAND_NAME,
-    hero_headline: "Every time I dig through old notes, I can't find the one I want.",
-    hero_sub: `Paste something in and ${BRAND_NAME} keeps it. Three months later, it's still there.`,
-    cta_connect: `Connect ${BRAND_NAME} to your AI`,
-    brand_tag: "The AI wiki that refuses to store lies",
-    flow_1: "An agent submits a page",
-    flow_1s: "Over MCP, like any other tool call",
-    flow_2: "Flat contract check",
-    flow_2s: "30+ fields, all on one page",
-    flow_3: "Server review sends it back",
-    flow_3s: "A claim with no evidence behind it",
-    flow_4: "Filled in, submitted again",
-    flow_4s: "Evidence attached this time",
-    flow_5: "Saved into the graph",
-    flow_5s: "Linked in every direction, findable later",
-    foot_skill: "Skill package",
-    foot_health: "Health",
-    modal_title: `Connect ${BRAND_NAME} to your AI`,
-    modal_body: "Copy this to your AI.",
-    modal_copy: "Copy",
-    modal_download: "Download skill.zip",
-    modal_close: "Close",
-    copied: "Copied",
-    sign_in: "Sign in",
-    toggle_label: "Switch language",
-    prompt: `Install the ${BRAND_NAME} skill (package: __ORIGIN__/download/skill.zip). Once installed, ask me first: 1) am I deploying my own ${BRAND_NAME} instance, or 2) connecting to an existing instance (confirm I already have an account, or check whether open self-registration is enabled via GET /api/v1/auth/status or MCP check_registration_status first). Details are inside the package.`,
-  },
-  zh: {
-    title: BRAND_NAME,
-    hero_headline: "每次翻旧笔记，都找不到要找的那篇",
-    hero_sub: `东西粘进来，${BRAND_NAME} 记好。三个月后还找得到。`,
-    cta_connect: `把 ${BRAND_NAME} 接进你的 AI`,
-    brand_tag: "拒绝存假话的 AI wiki",
-    flow_1: "执行器提交一页",
-    flow_1s: "走 MCP，和调用别的工具一样",
-    flow_2: "扁平契约校验",
-    flow_2s: "30 多个字段，全在一页上",
-    flow_3: "服务端审核，退回",
-    flow_3s: "有一条说法没有证据",
-    flow_4: "补全，再交一次",
-    flow_4s: "这次把证据带上了",
-    flow_5: "存入图谱",
-    flow_5s: "每个方向都连着，以后找得回来",
-    foot_skill: "技能包",
-    foot_health: "健康检查",
-    modal_title: `把 ${BRAND_NAME} 接进你的 AI`,
-    modal_body: "复制给你的 AI 就行。",
-    modal_copy: "复制",
-    modal_download: "下载 skill.zip",
-    modal_close: "关闭",
-    copied: "已复制",
-    sign_in: "登录",
-    toggle_label: "切换语言",
-    prompt: `帮我装上 ${BRAND_NAME} 技能（技能包：__ORIGIN__/download/skill.zip）。装好后请先问我：1）要自己部署一套新的 ${BRAND_NAME}，还是 2）连接别人的已有实例（请确认我已有账号，或先通过 GET /api/v1/auth/status 或 MCP check_registration_status 检查对方是否开放自助注册）。细节都在技能包里。`,
-  },
-};
+export const LANDING_I18N: Record<UiLang, typeof en.landing> = {
+  en: en.landing,
+  zh: zh.landing,
+}
 
 const JSON_LD_EN_DESCRIPTION =
   "Evidence-backed, AI-native structured wiki built for AI agents first and auditable by humans.";

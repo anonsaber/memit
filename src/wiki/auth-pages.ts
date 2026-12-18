@@ -12,6 +12,8 @@ import {
   svgIcon,
   brandMark,
 } from "./page-style.js";
+import { en } from "./locales/en.js";
+import { zh } from "./locales/zh.js";
 
 const AUTH_PAGE_STYLE =
   PAGE_STYLE +
@@ -120,40 +122,7 @@ ${note}
 <p class="back"><a href="/" data-i18n="back_link">Back to ${BRAND_NAME}</a></p>
 <script>
 (function () {
-  var I18N = {
-    en: {
-      title: "Reset your ${BRAND_NAME} password",
-      heading: "Reset your ${BRAND_NAME} password",
-      hint: "At least 12 characters.",
-      pw_label: "New password",
-      confirm_label: "Confirm new password",
-      submit: "Set new password",
-      missing_token: "This link is incomplete. Request a new reset email.",
-      mismatch: "The two passwords do not match.",
-      setting: "Setting your new password…",
-      network_error: "Network error. Please try again.",
-      back_link: "Back to ${BRAND_NAME}",
-      foot_skill: "Skill package",
-      foot_health: "Health",
-      toggle_label: "Switch language"
-    },
-    zh: {
-      title: "重置 ${BRAND_NAME} 密码",
-      heading: "重置 ${BRAND_NAME} 密码",
-      hint: "至少 12 个字符。",
-      pw_label: "新密码",
-      confirm_label: "确认新密码",
-      submit: "设置新密码",
-      missing_token: "这个链接不完整，请重新申请一封重置邮件。",
-      mismatch: "两次输入的密码不一致。",
-      setting: "正在设置新密码…",
-      network_error: "网络出错，请重试。",
-      back_link: "回到 ${BRAND_NAME}",
-      foot_skill: "技能包",
-      foot_health: "健康检查",
-      toggle_label: "切换语言"
-    }
-  };
+  var I18N = ${JSON.stringify({ en: en.auth, zh: zh.auth })};
 ${LANG_DETECT_JS}
 
   function applyLang(next) {
@@ -241,28 +210,7 @@ ${faviconLink()}
 <p class="back"><a class="btn-sec" href="/" data-i18n="back_link">Back to ${BRAND_NAME}</a></p>
 <script>
 (function () {
-  var I18N = {
-    en: {
-      title_ok: "Email verified",
-      title_fail: "Verification failed",
-      heading_ok: "Your email is verified.",
-      heading_fail: "This link did not work.",
-      back_link: "Back to ${BRAND_NAME}",
-      foot_skill: "Skill package",
-      foot_health: "Health",
-      toggle_label: "Switch language"
-    },
-    zh: {
-      title_ok: "邮箱已验证",
-      title_fail: "验证失败",
-      heading_ok: "邮箱验证好了。",
-      heading_fail: "这个链接已经不能用了。",
-      back_link: "回到 ${BRAND_NAME}",
-      foot_skill: "技能包",
-      foot_health: "健康检查",
-      toggle_label: "切换语言"
-    }
-  };
+  var I18N = ${JSON.stringify({ en: en.authVerify, zh: zh.authVerify })};
 ${LANG_DETECT_JS}
 
   function applyLang(next) {

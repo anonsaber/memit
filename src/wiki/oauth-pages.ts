@@ -11,31 +11,13 @@ import {
   pageFooter,
   type UiLang,
 } from "./page-style.js";
+import { en } from "./locales/en.js";
+import { zh } from "./locales/zh.js";
 
-const STRINGS: Record<UiLang, Record<string, string>> = {
-  en: {
-    title: "Authorize MCP Access",
-    subtitle: `Sign in with your ${BRAND_NAME} account to grant this client MCP access.`,
-    client_label: "Client",
-    redirect_label: "Redirect URI",
-    email: "Email",
-    password: "Password",
-    approve: "Authorize & Continue",
-    invalid_title: "Invalid OAuth Request",
-    back_home: "Back to Home",
-  },
-  zh: {
-    title: "授权 MCP 访问",
-    subtitle: `使用你的 ${BRAND_NAME} 账号登录并授权该客户端访问 MCP。`,
-    client_label: "客户端名称",
-    redirect_label: "回调地址",
-    email: "邮箱",
-    password: "密码",
-    approve: "登录并授权",
-    invalid_title: "无效的 OAuth 请求",
-    back_home: "返回首页",
-  },
-};
+const STRINGS: Record<UiLang, typeof en.oauth> = {
+  en: en.oauth,
+  zh: zh.oauth,
+}
 
 const AUTHORIZE_STYLE =
   PAGE_STYLE +

@@ -12,47 +12,13 @@ import {
   svgIcon,
   type UiLang,
 } from "./page-style.js";
+import { en } from "./locales/en.js";
+import { zh } from "./locales/zh.js";
 
-const STRINGS: Record<UiLang, Record<string, string>> = {
-  en: {
-    title: `${BRAND_NAME} Health`,
-    status_ok: "Healthy",
-    status_bad: "Unhealthy",
-    explain_ok: "The empty-page probe found the expected 36 errors.",
-    explain_bad: "The empty-page probe did not find the expected 36 errors.",
-    service: "Service",
-    api_version: "API version",
-    schema_version: "Schema version",
-    field_count: "Field count",
-    contract_self_check: "Contract self-check",
-    probe_errors: "Probe errors",
-    probe_expected: "Expected probe errors",
-    probe_ms: "Probe time (ms)",
-    commit: "Commit",
-    runtime: "Runtime",
-    back_home: "Back to Home",
-    expected_note: "errors from an empty page",
-  },
-  zh: {
-    title: `${BRAND_NAME} 健康检查`,
-    status_ok: "正常",
-    status_bad: "异常",
-    explain_ok: "空页面探针找到的 36 个错误都在预期内。",
-    explain_bad: "空页面探针没找到预期的 36 个错误。",
-    service: "服务",
-    api_version: "API 版本",
-    schema_version: "Schema 版本",
-    field_count: "字段数",
-    contract_self_check: "合约自检",
-    probe_errors: "探针错误数",
-    probe_expected: "预期探针错误数",
-    probe_ms: "探针耗时（毫秒）",
-    commit: "提交",
-    runtime: "运行环境",
-    back_home: "返回首页",
-    expected_note: "空页面应有的错误数",
-  },
-};
+const STRINGS: Record<UiLang, typeof en.health> = {
+  en: en.health,
+  zh: zh.health,
+}
 
 const HEALTH_CSS =
   PAGE_STYLE +
