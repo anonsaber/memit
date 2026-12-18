@@ -38,7 +38,7 @@
 | Field | Type | Notes |
 | --- | --- | --- |
 | `title` | string | Self-identifying topic title. |
-| `page_kind` | enum | `安装` / `排障` / `配置` / `决策` / `参考` / `项目记录` / `流程` / `指南` / `规范` |
+| `page_kind` | enum[] | Page motives, at least one, several may apply: `问题` / `需求` / `调研` / `证据` / `分析` / `讨论` / `草案` / `结论` / `现象` / `决策` / `经验` / `指南` / `记录` / `想法` / `定义` / `规范` / `复盘` / `假设` / `档案` / `排障` / `配置` |
 | `language` | string | Primary language tag, e.g. `zh-CN`. |
 | `summary` | string | 1-3 sentences: topic, purpose, problem, and conclusion. This is where "why this was saved" and "what problem it solves" live. |
 | `search_phrases` | string[] | User-facing search questions, aliases, abbreviations. Deduplicated, at least 1. |

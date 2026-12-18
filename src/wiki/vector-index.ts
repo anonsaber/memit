@@ -215,7 +215,7 @@ export interface VectorPageInput {
   readonly page_id: string;
   readonly title: string;
   readonly revision: number;
-  readonly page_kind: string;
+  readonly page_kind: readonly string[];
   readonly text: string;
 }
 
@@ -229,7 +229,7 @@ export interface VectorIndex {
 }
 
 function metadataFor(page: VectorPageInput): Record<string, string | number> {
-  return { title: page.title, revision: page.revision, page_kind: page.page_kind };
+  return { title: page.title, revision: page.revision, page_kind: page.page_kind.join(",") };
 }
 
 export interface VectorizeBindingLike {

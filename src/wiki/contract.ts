@@ -15,17 +15,78 @@ export interface ValidationIssue {
 export const API_VERSION = "v1";
 export const SCHEMA_VERSION = 1;
 
+// Page motives: why a page exists. A page carries at least one; several may
+// apply at once (e.g. a 排障 page that is also 经验 and 指南).
 export const PAGE_KINDS = [
-  "安装",
+  "问题",
+  "需求",
+  "调研",
+  "证据",
+  "分析",
+  "讨论",
+  "草案",
+  "结论",
+  "现象",
+  "决策",
+  "经验",
+  "指南",
+  "记录",
+  "想法",
+  "定义",
+  "规范",
+  "复盘",
+  "假设",
+  "档案",
   "排障",
   "配置",
-  "决策",
-  "参考",
-  "项目记录",
-  "流程",
-  "指南",
-  "规范",
 ] as const;
+
+export type PageKind = (typeof PAGE_KINDS)[number];
+
+const PAGE_KINDS_SET = new Set<string>(PAGE_KINDS);
+
+// Pre-motives single-value page_kind values, mapped onto the motive set so
+// pages written before the multi-value contract keep reading correctly:
+// 安装/流程 are kinds of 指南, 参考 is 档案, 项目记录 is 记录.
+export const LEGACY_PAGE_KIND_MAP: Readonly<Record<string, PageKind>> = {
+  "安装": "指南",
+  "流程": "指南",
+  "参考": "档案",
+  "项目记录": "记录",
+};
+
+/**
+ * Normalize any stored page_kind shape into the motive list: a legacy single
+ * string, a JSON-array string from the pages table, or an array. Unknown
+ * values are dropped; duplicates collapse, first occurrence wins.
+ */
+export function normalizePageKinds(value: unknown): PageKind[] {
+  let items: unknown[] = [];
+  if (Array.isArray(value)) {
+    items = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) items = parsed;
+      } catch {
+        items = [];
+      }
+    } else if (trimmed) {
+      items = [trimmed];
+    }
+  }
+  const out: PageKind[] = [];
+  for (const item of items) {
+    if (typeof item !== "string") continue;
+    const mapped = LEGACY_PAGE_KIND_MAP[item] ?? item;
+    if (PAGE_KINDS_SET.has(mapped) && !out.includes(mapped as PageKind)) {
+      out.push(mapped as PageKind);
+    }
+  }
+  return out;
+}
 
 export const UPDATE_REASONS = [
   "建页",
@@ -87,6 +148,7 @@ export type FieldKind =
   | "timestamp"
   | "date"
   | "enum"
+  | "enum_list"
   | "str_list"
   | "tag_list"
   | "cited_str"
@@ -258,7 +320,7 @@ export const FIELD_REGISTRY: readonly FieldSpec[] = [
   f("change_note", "scalar_str", "Change summary and rationale or creation reason.", false, false, false, [], null),
   // 2. Subject, discovery, and core vertical-weaving tags (7)
   f("title", "scalar_str", "Independently recognizable topic title.", false, false, false, [], null),
-  f("page_kind", "enum", "Primary page purpose (technical or general knowledge).", false, false, false, PAGE_KINDS, null),
+  f("page_kind", "enum_list", "Page motives: why this page exists; at least one of the registered kinds, several may apply.", false, false, true, PAGE_KINDS, null),
   f("language", "scalar_str", "Primary language tag (e.g. zh-CN).", false, false, false, [], null),
   f("summary", "scalar_str", "One to three sentences summarizing topic, purpose, problem, and conclusion.", false, false, false, [], null),
   f("search_phrases", "str_list", "User-oriented search questions, aliases, and abbreviations (at least one, deduplicated).", false, false, true, [], null),
@@ -336,6 +398,13 @@ function schemaForSpec(spec: FieldSpec): JsonSchema {
       return { type: "string", format: "date", description: spec.description };
     case "enum":
       return { ...choicesSchema(spec.enum_values), description: spec.description };
+    case "enum_list": {
+      const minItems = spec.allow_empty ? 0 : 1;
+      return {
+        ...sequenceSchema(choicesSchema(spec.enum_values), minItems, spec.unique_items),
+        description: spec.description,
+      };
+    }
     case "scalar_str":
     case "cited_str":
       return { ...textSchema, description: spec.description };
@@ -404,6 +473,7 @@ export const UNKNOWN_ALLOWED_FIELDS: readonly string[] = FIELD_REGISTRY.filter(
 ).map((s) => s.name);
 
 const ARRAY_FIELD_KINDS = new Set<FieldKind>([
+  "enum_list",
   "str_list",
   "cited_list",
   "anchored_step_list",
@@ -629,6 +699,29 @@ function validateStructureFast(page: unknown): ValidationIssue[] {
     } else if (spec.kind === "enum") {
       if (typeof val !== "string" || !spec.enum_values.includes(val)) {
         issues.push(issue(path, `Expected one of ${JSON.stringify(spec.enum_values)}.`));
+      }
+    } else if (spec.kind === "enum_list") {
+      const minItems = spec.allow_empty ? 0 : 1;
+      if (!Array.isArray(val)) {
+        issues.push(
+          issue(path, `Expected array with at least ${minItems} of ${JSON.stringify(spec.enum_values)}.`),
+        );
+      } else if (val.length < minItems) {
+        issues.push(issue(path, `${path} requires at least ${minItems} item(s).`));
+      } else {
+        for (let idx = 0; idx < val.length; idx++) {
+          if (typeof val[idx] !== "string" || !spec.enum_values.includes(val[idx])) {
+            issues.push(
+              issue(
+                `${path}[${idx}]`,
+                `Expected one of ${JSON.stringify(spec.enum_values)} at ${path}[${idx}].`,
+              ),
+            );
+          }
+        }
+        if (spec.unique_items && new Set(val).size !== val.length) {
+          issues.push(issue(path, `Duplicate items are not allowed in ${path}.`));
+        }
       }
     } else if (spec.kind === "scalar_str" || spec.kind === "cited_str") {
       if (!isNonBlankStr(val)) {

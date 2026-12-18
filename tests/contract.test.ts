@@ -6,6 +6,7 @@ import {
   PAGE_SCHEMA,
   SCHEMA_VERSION,
   buildContractDocument,
+  normalizePageKinds,
   validatePage,
   validatePageTransition,
 } from "../src/wiki/contract.js";
@@ -39,6 +40,21 @@ describe("Flat v1 Wiki Contract (37 fields)", () => {
     const elapsed = performance.now() - t0;
     expect(issues).toEqual([]);
     expect(elapsed).toBeLessThan(25);
+  });
+
+  it("page_kind is a non-empty motive list; legacy single values normalize", () => {
+    expect(validatePage(makeValidPage({ page_kind: ["问题", "排障", "经验"] }))).toEqual([]);
+    for (const bad of [[], "指南", ["安装"], ["指南", "指南"], ["不存在的动机"]]) {
+      const issues = validatePage(makeValidPage({ page_kind: bad }));
+      expect(issues.some((e) => e.path.startsWith("$.page_kind"))).toBe(true);
+    }
+    expect(normalizePageKinds("安装")).toEqual(["指南"]);
+    expect(normalizePageKinds("流程")).toEqual(["指南"]);
+    expect(normalizePageKinds("参考")).toEqual(["档案"]);
+    expect(normalizePageKinds("项目记录")).toEqual(["记录"]);
+    expect(normalizePageKinds('["排障","经验"]')).toEqual(["排障", "经验"]);
+    expect(normalizePageKinds(["安装", "指南", "bogus"])).toEqual(["指南"]);
+    expect(normalizePageKinds(null)).toEqual([]);
   });
 
   it("rejects missing required fields and unknown top-level fields", () => {

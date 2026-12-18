@@ -161,7 +161,7 @@ export function makeValidPage(overrides: Record<string, unknown> = {}): Record<s
     policy_ref: "policy-public-read-default",
     change_note: "Initial installation guide extracted from vendor PDF manual page 7.",
     title: "Install EPEL Repository on Rocky Linux 9",
-    page_kind: "安装",
+    page_kind: ["指南", "配置"],
     language: "zh-CN",
     summary: "Install epel-release via dnf on Rocky Linux 9 and verify repository metadata.",
     search_phrases: ["Rocky Linux 9 安装 EPEL", "EPEL 9 安装", "dnf install epel-release"],

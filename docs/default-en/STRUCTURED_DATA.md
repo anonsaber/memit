@@ -39,7 +39,7 @@ Memit is designed for AI agents and both technical and non-technical knowledge w
 | Field | Type | Purpose and constraints |
 | --- | --- | --- |
 | title | string | Independently recognizable topic title. |
-| page_kind | enum | Primary purpose: 安装, 排障, 配置, 决策, 参考, 项目记录, 流程, 指南 or 规范. |
+| page_kind | enum[] | Page motives: why the page exists; at least one, several may apply. One of 问题、需求、调研、证据、分析、讨论、草案、结论、现象、决策、经验、指南、记录、想法、定义、规范、复盘、假设、档案、排障、配置. |
 | language | string | Primary language tag, such as `zh-CN`. |
 | summary | string | One to three sentences summarizing the topic, purpose, problem, and conclusion. |
 | search_phrases | string array | User-oriented search questions, aliases, and abbreviations (deduplicated, at least one). |

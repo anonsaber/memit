@@ -245,7 +245,7 @@ async function safeQueryText(vectorIndex: VectorIndex, text: string): Promise<Ve
   }
 }
 
-type VectorDisplayTuple = [string, number, string, string, string];
+type VectorDisplayTuple = [string, number, readonly string[], string, string];
 
 async function vectorSearchBranch(
   queryStore: QueryStore,
@@ -453,7 +453,7 @@ export async function searchWikiPages(opts: {
   for (const pageId of orderedIds.slice(0, bounded)) {
     let title: string;
     let revision: number;
-    let pageKind: string;
+    let pageKind: readonly string[];
     let summary: string;
     let reviewBy: string;
     let matchedFields: string[];

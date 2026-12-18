@@ -4,7 +4,7 @@
  */
 
 import { type AccessRule, deserializeRule, serializeRule } from "../auth/policy";
-import { extractAllRelations, iterAllBlocks } from "../contract";
+import { extractAllRelations, iterAllBlocks, normalizePageKinds } from "../contract";
 import {
   type EmailAssetStore,
   type IdempotencyRecord,
@@ -60,7 +60,7 @@ function stateFromPageRow(
     page_id: String(row.page_id),
     current_revision: Number(row.current_revision),
     title: String(row.title),
-    page_kind: String(row.page_kind),
+    page_kind: normalizePageKinds(payload.page_kind ?? row.page_kind),
     policy_ref: String(row.policy_ref),
     read_restricted: Boolean(row.read_restricted),
     locked_by: row.locked_by != null ? String(row.locked_by) : null,
@@ -152,7 +152,7 @@ export class D1WikiStorage implements WikiStorage {
           .bind(
             revision,
             String(page.title),
-            String(page.page_kind),
+            JSON.stringify(normalizePageKinds(page.page_kind)),
             String(page.policy_ref),
             readRestricted ? 1 : 0,
             savedAt,
@@ -197,7 +197,7 @@ export class D1WikiStorage implements WikiStorage {
             pageId,
             revision,
             String(page.title),
-            String(page.page_kind),
+            JSON.stringify(normalizePageKinds(page.page_kind)),
             String(page.policy_ref),
             readRestricted ? 1 : 0,
             savedAt,
@@ -820,7 +820,7 @@ export class D1QueryStore implements QueryStore {
         title: String(ftsRow?.title ?? ""),
         current_revision: Number(row.current_revision),
         summary: String(ftsRow?.summary ?? ""),
-        page_kind: String(row.page_kind ?? ""),
+        page_kind: normalizePageKinds(row.page_kind),
         symptoms_text: String(ftsRow?.symptoms ?? ""),
         phrases_text: String(ftsRow?.search_phrases ?? ""),
         review_by: String(row.review_by ?? ""),

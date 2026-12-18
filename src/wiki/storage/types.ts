@@ -3,7 +3,7 @@
  */
 
 import type { AccessRule } from "../auth/policy";
-import { FIELD_REGISTRY, iterAllBlocks } from "../contract";
+import { FIELD_REGISTRY, type PageKind, iterAllBlocks } from "../contract";
 
 export type ReviewStatus = "approved" | "rejected" | "unavailable";
 export type PendingEmailStatus = "pending" | "claimed" | "submitted" | "cleared";
@@ -28,7 +28,7 @@ export interface StoredPageState {
   readonly page_id: string;
   readonly current_revision: number;
   readonly title: string;
-  readonly page_kind: string;
+  readonly page_kind: readonly PageKind[];
   readonly policy_ref: string;
   readonly read_restricted: boolean;
   readonly locked_by: string | null;
@@ -111,7 +111,7 @@ export interface PageSummary {
   readonly title: string;
   readonly current_revision: number;
   readonly summary: string;
-  readonly page_kind: string;
+  readonly page_kind: readonly PageKind[];
   readonly symptoms_text: string;
   readonly phrases_text: string;
   readonly review_by: string;
