@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { unzipSync } from "fflate";
+import { createWorkerApp } from "../src/index.js";
 import { createTestHarness, makeValidPage } from "./helpers.js";
 import serverManifest from "../server.json";
 
@@ -240,5 +241,47 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
     const unauth = await h.app.request("/api/v1/users/me");
     expect(unauth.status).toBe(401);
     expect(unauth.headers.get("www-authenticate")).toContain("resource_metadata=");
+  });
+
+  it("serves anonymous HTML /, /v1/health, and /download/skill.zip without touching D1 even when D1 is over quota", async () => {
+    let d1PrepareCalls = 0;
+    const quotaError = new Error(
+      "D1_ERROR: Your account has exceeded D1's free tier daily row read limit.",
+    );
+    const failingDb = {
+      prepare() {
+        d1PrepareCalls += 1;
+        throw quotaError;
+      },
+      batch() {
+        d1PrepareCalls += 1;
+        return Promise.reject(quotaError);
+      },
+    } as unknown as D1Database;
+
+    const app = createWorkerApp({ WIKI_DB: failingDb });
+
+    const htmlRoot = await app.request("https://memit.motofans.club/", {
+      headers: { Accept: "text/html" },
+    });
+    expect(htmlRoot.status).toBe(200);
+    expect(await htmlRoot.text()).toContain("Memit");
+
+    const healthJson = await app.request("https://memit.motofans.club/v1/health", {
+      headers: { Accept: "application/json" },
+    });
+    expect(healthJson.status).toBe(200);
+    expect(((await healthJson.json()) as Record<string, unknown>).status).toBe("ok");
+
+    const healthHtml = await app.request("https://memit.motofans.club/v1/health", {
+      headers: { Accept: "text/html" },
+    });
+    expect(healthHtml.status).toBe(200);
+    expect(await healthHtml.text()).toContain("Memit");
+
+    const skillZip = await app.request("https://memit.motofans.club/download/skill.zip");
+    expect(skillZip.status).toBe(200);
+
+    expect(d1PrepareCalls).toBe(0);
   });
 });

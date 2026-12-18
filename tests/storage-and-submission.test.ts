@@ -18,6 +18,7 @@ import {
   searchWikiPages,
 } from "../src/wiki/search-graph.js";
 import { ANONYMOUS_PRINCIPAL } from "../src/wiki/auth/identity.js";
+import { D1QueryStore } from "../src/wiki/storage/d1-wiki-store.js";
 import { ADMIN_PRINCIPAL, StubReviewer, createTestHarness, makeValidPage } from "./helpers.js";
 
 describe("D1 Storage, Submission Pipeline, Concurrency, Lock/Delete & Search/Graph", () => {
@@ -366,5 +367,110 @@ describe("D1 Storage, Submission Pipeline, Concurrency, Lock/Delete & Search/Gra
     });
     expect((graph.nodes as unknown[]).length).toBe(2);
     expect((graph.edges as unknown[]).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("listActivePageSummaries avoids unindexed pages_fts SQL joins and merges FTS/tag fields accurately", async () => {
+    const h = await createTestHarness();
+
+    const pageA = makeValidPage({
+      page_id: "page-summary-a",
+      title: "Alpha Summary Page",
+      summary: "Summary for Alpha testing active page summaries without unindexed joins.",
+      symptoms: ["alpha-symptom [^src-pdf-p7]"],
+      search_phrases: ["alpha phrase one", "alpha phrase two"],
+      tags: ["alpha", "shared-tag", "summary-test"],
+      recorded_at: "2026-12-01T10:00:00Z",
+    });
+    const pageB = makeValidPage({
+      page_id: "page-summary-b",
+      title: "Beta Summary Page",
+      summary: "Summary for Beta testing graceful fallback when FTS and tags are absent.",
+      tags: ["beta-temp", "shared-tag", "summary-test"],
+      recorded_at: "2026-12-02T10:00:00Z",
+    });
+    const pageDeleted = makeValidPage({
+      page_id: "page-summary-deleted",
+      title: "Deleted Summary Page",
+      recorded_at: "2026-12-03T10:00:00Z",
+    });
+
+    for (const page of [pageA, pageB, pageDeleted]) {
+      const res = await submitWikiVersion({
+        storage: h.storage,
+        reviewer: h.reviewer,
+        principal: ADMIN_PRINCIPAL,
+        sourceIp: "10.0.0.1",
+        page,
+        baseRevision: null,
+        requestedReadRestricted: null,
+        confirmNewPage: true,
+        queryStore: h.queryStore,
+      });
+      expect(res.ok).toBe(true);
+    }
+
+    // Force deterministic updated_at ordering (pageB newer than pageA)
+    await h.db
+      .prepare("UPDATE pages SET updated_at = ? WHERE page_id = ?")
+      .bind("2026-12-01T10:00:00Z", "page-summary-a")
+      .run();
+    await h.db
+      .prepare("UPDATE pages SET updated_at = ? WHERE page_id = ?")
+      .bind("2026-12-02T10:00:00Z", "page-summary-b")
+      .run();
+
+    // Remove FTS row and tags for pageB to verify graceful defaults
+    await h.db.prepare("DELETE FROM pages_fts WHERE page_id = ?").bind("page-summary-b").run();
+    await h.db.prepare("DELETE FROM page_tags WHERE page_id = ?").bind("page-summary-b").run();
+
+    // Soft-delete pageDeleted to verify exclusion
+    const delRes = await deleteWikiPage({
+      storage: h.storage,
+      principal: ADMIN_PRINCIPAL,
+      sourceIp: "10.0.0.1",
+      pageId: "page-summary-deleted",
+    });
+    expect(delRes.ok).toBe(true);
+
+    const preparedSql: string[] = [];
+    const spyDb = new Proxy(h.db, {
+      get(target, prop, receiver) {
+        if (prop === "prepare") {
+          return (query: string) => {
+            preparedSql.push(query);
+            return target.prepare(query);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const summaries = await new D1QueryStore(spyDb).listActivePageSummaries();
+
+    expect(preparedSql.length).toBeGreaterThanOrEqual(2);
+    for (const sql of preparedSql) {
+      expect(sql.toLowerCase()).not.toContain("join pages_fts");
+    }
+
+    expect(summaries.map((s) => s.page_id)).toEqual(["page-summary-b", "page-summary-a"]);
+
+    const summaryB = summaries[0];
+    expect(summaryB.title).toBe("");
+    expect(summaryB.summary).toBe("");
+    expect(summaryB.symptoms_text).toBe("");
+    expect(summaryB.phrases_text).toBe("");
+    expect(summaryB.tags).toEqual([]);
+    expect(summaryB.current_revision).toBe(1);
+
+    const summaryA = summaries[1];
+    expect(summaryA.title).toBe("Alpha Summary Page");
+    expect(summaryA.summary).toBe(
+      "Summary for Alpha testing active page summaries without unindexed joins.",
+    );
+    expect(summaryA.symptoms_text).toContain("alpha-symptom");
+    expect(summaryA.phrases_text).toContain("alpha phrase one");
+    expect([...summaryA.tags].sort()).toEqual(["alpha", "shared-tag", "summary-test"]);
+    expect(summaryA.current_revision).toBe(1);
   });
 });

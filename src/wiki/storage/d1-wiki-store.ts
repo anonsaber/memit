@@ -778,35 +778,55 @@ export class D1QueryStore implements QueryStore {
   }
 
   async listActivePageSummaries(): Promise<PageSummary[]> {
-    const res = await this.db
-      .prepare(
-        `SELECT p.page_id, p.policy_ref, p.read_restricted,
-                f.title, f.summary, p.page_kind, f.symptoms, f.search_phrases, r.review_by,
-                p.current_revision,
-                GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
-         FROM pages p
-         LEFT JOIN pages_fts f ON f.page_id = p.page_id
-         JOIN page_revisions r
-           ON r.page_id = p.page_id AND r.revision = p.current_revision
-         LEFT JOIN page_tags t ON t.page_id = p.page_id
-         WHERE p.deleted_at IS NULL
-         GROUP BY p.page_id
-         ORDER BY p.updated_at DESC`,
-      )
-      .all<Record<string, unknown>>();
-    return (res.results ?? []).map((row) => ({
-      page_id: String(row.page_id),
-      policy_ref: String(row.policy_ref),
-      read_restricted: Boolean(row.read_restricted),
-      title: String(row.title ?? ""),
-      current_revision: Number(row.current_revision),
-      summary: String(row.summary ?? ""),
-      page_kind: String(row.page_kind ?? ""),
-      symptoms_text: String(row.symptoms ?? ""),
-      phrases_text: String(row.search_phrases ?? ""),
-      review_by: String(row.review_by ?? ""),
-      tags: splitTagsCsv(row.tags_csv),
-    }));
+    // [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred.
+    // Query pages_fts once separately instead of LEFT JOIN pages_fts ON f.page_id = p.page_id,
+    // because pages_fts.page_id is UNINDEXED in FTS5 and joining it causes an O(N^2) full scan.
+    const [pageRes, ftsRes] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT p.page_id, p.policy_ref, p.read_restricted,
+                  p.page_kind, r.review_by,
+                  p.current_revision,
+                  GROUP_CONCAT(t.tag, CHAR(31)) AS tags_csv
+           FROM pages p
+           JOIN page_revisions r
+             ON r.page_id = p.page_id AND r.revision = p.current_revision
+           LEFT JOIN page_tags t ON t.page_id = p.page_id
+           WHERE p.deleted_at IS NULL
+           GROUP BY p.page_id
+           ORDER BY p.updated_at DESC`,
+        )
+        .all<Record<string, unknown>>(),
+      this.db
+        .prepare("SELECT page_id, title, summary, symptoms, search_phrases FROM pages_fts")
+        .all<Record<string, unknown>>(),
+    ]);
+
+    const ftsByPageId = new Map<string, Record<string, unknown>>();
+    for (const ftsRow of ftsRes.results ?? []) {
+      const pid = String(ftsRow.page_id ?? "");
+      if (pid) {
+        ftsByPageId.set(pid, ftsRow);
+      }
+    }
+
+    return (pageRes.results ?? []).map((row) => {
+      const pageId = String(row.page_id);
+      const ftsRow = ftsByPageId.get(pageId);
+      return {
+        page_id: pageId,
+        policy_ref: String(row.policy_ref),
+        read_restricted: Boolean(row.read_restricted),
+        title: String(ftsRow?.title ?? ""),
+        current_revision: Number(row.current_revision),
+        summary: String(ftsRow?.summary ?? ""),
+        page_kind: String(row.page_kind ?? ""),
+        symptoms_text: String(ftsRow?.symptoms ?? ""),
+        phrases_text: String(ftsRow?.search_phrases ?? ""),
+        review_by: String(row.review_by ?? ""),
+        tags: splitTagsCsv(row.tags_csv),
+      };
+    });
   }
 
   async listActivePageRelations(): Promise<[string, string, string][]> {

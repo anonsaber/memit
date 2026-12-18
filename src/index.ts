@@ -11,6 +11,7 @@ import {
   FetchJsonGetter,
   type IdentityAdapter,
   OidcJwksIdentityAdapter,
+  parseBearerToken,
   type Principal,
   type RequestAuthContext,
   type SecurityState,
@@ -209,6 +210,9 @@ class DynamicOidcIdentityAdapter implements IdentityAdapter {
   ) {}
 
   async authenticate(context: RequestAuthContext): Promise<Principal | null> {
+    // [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred.
+    // Short-circuit before loading runtime config from D1 when no Bearer token is present.
+    if (!parseBearerToken(context.authorization_header)) return null;
     const cfg = await this.runtimeConfig.get();
     if (!cfg.oidc_issuer || !cfg.oidc_audience) return null;
     const jwksUrl = cfg.oidc_jwks_url || null;
