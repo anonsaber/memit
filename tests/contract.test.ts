@@ -6,6 +6,7 @@ import {
   PAGE_SCHEMA,
   SCHEMA_VERSION,
   buildContractDocument,
+  normalizeContractEnums,
   normalizePageKinds,
   validatePage,
   validatePageTransition,
@@ -43,18 +44,35 @@ describe("Flat v1 Wiki Contract (37 fields)", () => {
   });
 
   it("page_kind is a non-empty motive list; legacy single values normalize", () => {
-    expect(validatePage(makeValidPage({ page_kind: ["问题", "排障", "经验"] }))).toEqual([]);
-    for (const bad of [[], "指南", ["安装"], ["指南", "指南"], ["不存在的动机"]]) {
+    expect(validatePage(makeValidPage({ page_kind: ["question", "troubleshooting", "experience"] }))).toEqual([]);
+    for (const bad of [[], "guide", ["guide", "guide"], ["not_a_motive"]]) {
       const issues = validatePage(makeValidPage({ page_kind: bad }));
       expect(issues.some((e) => e.path.startsWith("$.page_kind"))).toBe(true);
     }
-    expect(normalizePageKinds("安装")).toEqual(["指南"]);
-    expect(normalizePageKinds("流程")).toEqual(["指南"]);
-    expect(normalizePageKinds("参考")).toEqual(["档案"]);
-    expect(normalizePageKinds("项目记录")).toEqual(["记录"]);
-    expect(normalizePageKinds('["排障","经验"]')).toEqual(["排障", "经验"]);
-    expect(normalizePageKinds(["安装", "指南", "bogus"])).toEqual(["指南"]);
+    expect(normalizePageKinds("安装")).toEqual(["guide"]);
+    expect(normalizePageKinds("流程")).toEqual(["guide"]);
+    expect(normalizePageKinds("参考")).toEqual(["archive"]);
+    expect(normalizePageKinds("项目记录")).toEqual(["record"]);
+    expect(normalizePageKinds('["排障","经验"]')).toEqual(["troubleshooting", "experience"]);
+    expect(normalizePageKinds(["安装", "指南", "bogus"])).toEqual(["guide"]);
     expect(normalizePageKinds(null)).toEqual([]);
+  });
+
+  it("Chinese enum input normalizes to canonical English", () => {
+    const zh = makeValidPage({
+      page_kind: ["问题", "排障"],
+      update_reason: "纠错",
+      claims: ["[推断] #blk-install-cmd Something inferred. [^src-obs-run1]"],
+      text_blocks: [
+        { id: "blk-overview", position: 1, role: "原文", text: "Quoted.", source_ids: ["src-pdf-p7"] },
+      ],
+    });
+    const normalized = normalizeContractEnums(zh);
+    expect(normalized.page_kind).toEqual(["question", "troubleshooting"]);
+    expect(normalized.update_reason).toBe("correction");
+    expect((normalized.claims as string[])[0]).toContain("[inference]");
+    expect((normalized.text_blocks as Record<string, unknown>[])[0].role).toBe("source");
+    expect(validatePage(normalized)).toEqual([]);
   });
 
   it("rejects missing required fields and unknown top-level fields", () => {
@@ -85,8 +103,8 @@ describe("Flat v1 Wiki Contract (37 fields)", () => {
   it("rejects duplicate block IDs and invalid review_by date", () => {
     const dupBlock = makeValidPage({
       text_blocks: [
-        { id: "blk-dup", position: 1, role: "摘要", text: "One", source_ids: ["src-pdf-p7"] },
-        { id: "blk-dup", position: 2, role: "摘要", text: "Two", source_ids: ["src-pdf-p7"] },
+        { id: "blk-dup", position: 1, role: "summary", text: "One", source_ids: ["src-pdf-p7"] },
+        { id: "blk-dup", position: 2, role: "summary", text: "Two", source_ids: ["src-pdf-p7"] },
       ],
       changed_blocks: ["blk-dup", "blk-install-cmd", "blk-pdf-asset"],
     });

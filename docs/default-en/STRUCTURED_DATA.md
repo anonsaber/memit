@@ -39,7 +39,7 @@ Memit is designed for AI agents and both technical and non-technical knowledge w
 | Field | Type | Purpose and constraints |
 | --- | --- | --- |
 | title | string | Independently recognizable topic title. |
-| page_kind | enum[] | Page motives: why the page exists; at least one, several may apply. One of 问题、需求、调研、证据、分析、讨论、草案、结论、现象、决策、经验、指南、记录、想法、定义、规范、复盘、假设、档案、排障、配置. |
+| page_kind | enum[] | Page motives: why the page exists; at least one, several may apply. One of question, requirement, research, evidence, analysis, discussion, draft, conclusion, phenomenon, decision, experience, guide, record, idea, definition, specification, retrospective, hypothesis, archive, troubleshooting, configuration. Chinese motive names are accepted and normalized to these canonical values. |
 | language | string | Primary language tag, such as `zh-CN`. |
 | summary | string | One to three sentences summarizing the topic, purpose, problem, and conclusion. |
 | search_phrases | string array | User-oriented search questions, aliases, and abbreviations (deduplicated, at least one). |
@@ -68,7 +68,7 @@ Every entry in these 8 converged, domain-agnostic top-level `string[]` fields MU
 - **Verification checks (1 field)**:
   - `verification`: Format `[documented|passed|failed] <method> => <expected> [^src-id]`. `passed` and `failed` must cite at least one execution-record source (`observation`, `file`, or `email`).
 - **Claims (1 field)**:
-  - `claims`: Format `[引文|观察|推断] #<block_id> <statement> [^src-id]`, referencing at least one block ID in this version.
+  - `claims`: Format `[quote|observation|inference] #<block_id> <statement> [^src-id]`, referencing at least one block ID in this version.
 - **Conflicts (1 field)**:
   - `conflicts`: Format `[open|resolved] <description> [^src-1,src-2]`, requiring at least two distinct locatable sources.
 
@@ -78,7 +78,7 @@ Every entry in these 8 converged, domain-agnostic top-level `string[]` fields MU
 | --- | --- | --- |
 | relations | string array | Flat explicit relation strings `"<registered_type>:<target_page_id>"` (e.g. `"depends_on:page-rocky9-crb"`). Deduplicated; self-relation forbidden. |
 | changed_blocks | string array | Added, changed or removed block IDs (deduplicated). Initial submission (`revision=1`) lists all block IDs; deleted IDs must exist in the previous version. |
-| update_reason | enum | One of 建页, 新资料, 纠错, 环境变化, 关系整理 or 元数据维护. |
+| update_reason | enum | One of create, new_material, correction, environment_change, relation_maintenance or metadata_maintenance. Chinese values are accepted and normalized. |
 | review_by | date | Estimated validity date (`YYYY-MM-DD`) presented to readers without requiring reminders. |
 | review_basis | string | Basis for `review_by` and triggers/events requiring re-verification. |
 
@@ -86,7 +86,7 @@ Every entry in these 8 converged, domain-agnostic top-level `string[]` fields MU
 
 - `sources` (at least 1): `{ id, kind, ref, locator }` — `kind` in `email|file|web|observation|wiki_revision`; unique `id`; use `"全文"` for an entire record.
 - `attachments` (empty allowed): `{ asset_id, media_type, caption }` — unique `asset_id`.
-- `text_blocks`: `{ id, position, role, text, source_ids }` — `role` in `原文|摘要|观察|推断`.
+- `text_blocks`: `{ id, position, role, text, source_ids }` — `role` in `source|summary|observation|inference` (Chinese role names accepted and normalized).
 - `code_blocks`: `{ id, position, language, code, source_ids }`.
 - `asset_blocks`: `{ id, position, asset_id, source_ids }` — `asset_id` must exist in `attachments`.
 - `inclusion_blocks`: `{ id, position, target_page_id, target_block_id, target_revision, source_ids }` — server checks target existence, anchor existence, and caller read permission on both submit and read.

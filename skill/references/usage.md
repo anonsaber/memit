@@ -162,6 +162,6 @@ HTTP equivalents: `GET /api/v1/maintenance/health`,
   array (dangling citation).
 - Putting the same "not found" excuse on several `unknown` fields.
 - Mixing source text and inference in one `text_blocks` entry instead of
-  separating `原文` / `摘要` / `观察` / `推断` blocks.
+  separating `source` / `summary` / `observation` / `inference` blocks.
 - Assuming a rejected submission created a partial version: it did not.
   Read the reasons, fix, resubmit.

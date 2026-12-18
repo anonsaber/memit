@@ -39,7 +39,7 @@ Memit 面向 AI Agent 以及跨领域知识协作者（覆盖运维、研发、�
 | 字段 | 类型 | 用途与约束 |
 | --- | --- | --- |
 | title | 字符串 | 可独立辨认主题的标题。 |
-| page_kind | 枚举数组 | 页面动机：这页为什么存在；至少一个，可多选。取值：问题、需求、调研、证据、分析、讨论、草案、结论、现象、决策、经验、指南、记录、想法、定义、规范、复盘、假设、档案、排障、配置。 |
+| page_kind | 枚举数组 | 页面动机：这页为什么存在；至少一个，可多选。规范值为英文：question, requirement, research, evidence, analysis, discussion, draft, conclusion, phenomenon, decision, experience, guide, record, idea, definition, specification, retrospective, hypothesis, archive, troubleshooting, configuration；中文动机名可提交，服务端自动转换。 |
 | language | 字符串 | 主要语言标签，如 `zh-CN`。 |
 | summary | 字符串 | 一至三句概括主题、记录目的、问题与结论，供检索预览。 |
 | search_phrases | 字符串数组 | 面向使用者的检索问句、别名与缩写（去重，至少 1 项）。 |
@@ -68,7 +68,7 @@ Memit 面向 AI Agent 以及跨领域知识协作者（覆盖运维、研发、�
 - **验证检查（1 项）**：
   - `verification`：格式 `[documented|passed|failed] <验证方法> => <预期结果> [^src-id]`；`passed` 与 `failed` 必须引用至少一条实际执行记录来源（`observation`、`file` 或 `email`）。
 - **结论（1 项）**：
-  - `claims`：格式 `[引文|观察|推断] #<block_id> <结论陈述> [^src-id]`，必须引用至少一个本版本块 ID。
+  - `claims`：格式 `[quote|observation|inference] #<block_id> <结论陈述> [^src-id]`，必须引用至少一个本版本块 ID。
 - **来源分歧（1 项）**：
   - `conflicts`：格式 `[open|resolved] <分歧说明> [^src-1,src-2]`，必须引用至少 2 个独立可定位来源。
 
@@ -78,7 +78,7 @@ Memit 面向 AI Agent 以及跨领域知识协作者（覆盖运维、研发、�
 | --- | --- | --- |
 | relations | 字符串数组 | 扁平显式关系字符串 `"<已注册关系类型>:<目标page_id>"`（如 `"depends_on:page-rocky9-crb"`），去重且禁止自引用。 |
 | changed_blocks | 字符串数组 | 新增、修改或删除的稳定块 ID（去重）；首版（`revision=1`）须列出全部块 ID；删除的 ID 须存在于上一版本。 |
-| update_reason | 枚举 | 建页、新资料、纠错、环境变化、关系整理或元数据维护之一。 |
+| update_reason | 枚举 | create、new_material、correction、environment_change、relation_maintenance、metadata_maintenance 之一；中文值可提交，服务端自动转换。 |
 | review_by | 日期 | 预计有效期（`YYYY-MM-DD`），直接向读者展示，无需提醒。 |
 | review_basis | 字符串 | 预计有效期的依据及触发重新核验的条件或事件。 |
 
@@ -86,7 +86,7 @@ Memit 面向 AI Agent 以及跨领域知识协作者（覆盖运维、研发、�
 
 - `sources`（至少 1 项）：`{ id, kind, ref, locator }` —— `kind` 取 `email|file|web|observation|wiki_revision`；`id` 唯一；引用整份记录时写 `"全文"`。
 - `attachments`（允许 `[]`）：`{ asset_id, media_type, caption }` —— `asset_id` 唯一。
-- `text_blocks`：`{ id, position, role, text, source_ids }` —— `role` 取 `原文|摘要|观察|推断`。
+- `text_blocks`：`{ id, position, role, text, source_ids }` —— `role` 取 `source|summary|observation|inference`（中文角色名可提交，服务端自动转换）。
 - `code_blocks`：`{ id, position, language, code, source_ids }`。
 - `asset_blocks`：`{ id, position, asset_id, source_ids }` —— `asset_id` 必须存在于 `attachments`。
 - `inclusion_blocks`：`{ id, position, target_page_id, target_block_id, target_revision, source_ids }` —— 提交与读取时服务端均校验目标页存在性、锚点存在性与读权限。

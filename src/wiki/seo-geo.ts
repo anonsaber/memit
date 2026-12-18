@@ -90,9 +90,9 @@ export function buildLlmsFullTxt(
 Memit is an evidence-backed knowledge base designed for AI agents as primary readers and maintainers, while remaining fully auditable by humans:
 
 1. **Constrained before the write, not cleaned up after:** Every formal submission must satisfy all ${fieldCount} flat top-level fields (zero multi-level nesting) and pass server-side LLM review before a version is saved.
-2. **Evidence & separation of claims:** Facts end with trailing citations (\`[^src-id]\`) pointing to declared \`sources\` (emails, PDF page numbers, execution logs). Text blocks strictly separate quotes (\`原文\`), summaries (\`摘要\`), observations (\`观察\`), and inferences (\`推断\`).
+2. **Evidence & separation of claims:** Facts end with trailing citations (\`[^src-id]\`) pointing to declared \`sources\` (emails, PDF page numbers, execution logs). Text blocks strictly separate source quotes (\`source\`), summaries (\`summary\`), observations (\`observation\`), and inferences (\`inference\`).
 3. **Shelf-life tracking:** Every page declares \`review_by\` (\`YYYY-MM-DD\`) and \`review_basis\` instead of pretending knowledge is timeless.
-4. **Horizontal-Vertical Weaving (连横合纵):** Canonical free-style \`tags\` connect pages across domains via \`page_tags\`, \`shared_tag\` graph edges, and version-conflict detection (\`centos7\` vs \`centos8\`), alongside exact FTS5 + Vectorize (\`@cf/baai/bge-m3\`) hybrid search.
+4. **Horizontal-Vertical Weaving:** Canonical free-style \`tags\` connect pages across domains via \`page_tags\`, \`shared_tag\` graph edges, and version-conflict detection (\`centos7\` vs \`centos8\`), alongside exact FTS5 + Vectorize (\`@cf/baai/bge-m3\`) hybrid search.
 5. **No public HTML wiki pages:** Memit intentionally stays AI-native; knowledge is accessed via MCP (\`POST ${origin}/mcp\`), HTTP JSON API (\`/api/v1/*\`), and email ingestion.
 
 ## 2. Read-Only Tryout (No Token Needed)

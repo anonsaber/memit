@@ -97,7 +97,7 @@ submission that breaks them is rejected whole; no version is created.
 - **Every fact carries its evidence.** Fact strings end with a trailing
   citation `[^src-id]` (or `[^src-1,src-2]`) pointing at an entry in the
   page's own `sources` array. Claims distinguish quote, observation, and
-  inference via block roles (`原文` / `摘要` / `观察` / `推断`); never mix
+  inference via block roles (`source` / `summary` / `observation` / `inference`); never mix
   source text and inference in one block.
 - **Tags are canonical and free-form.** Lowercase ASCII/digits/Chinese,
   single `-` separators, 1-48 chars, deduplicated, at least one tag. Tags

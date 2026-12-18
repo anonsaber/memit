@@ -26,6 +26,7 @@ import {
   extractAllBlockIds,
   iterAllBlocks,
   validatePage,
+  normalizeContractEnums,
   validatePageTransition,
 } from "./contract";
 import { resolvePageInclusions } from "./fragments";
@@ -239,7 +240,9 @@ export async function submitWikiVersion(opts: {
   scorer?: PageScorer | null;
   db?: D1Database | null;
 }): Promise<SubmissionResult> {
-  const { storage, reviewer, principal, sourceIp, page, baseRevision, requestedReadRestricted } = opts;
+  const { storage, reviewer, principal, sourceIp, baseRevision, requestedReadRestricted } = opts;
+  // Accept Chinese enum input; store canonical English values.
+  const page = normalizeContractEnums(opts.page);
   const rawPageId =
     typeof page === "object" && page !== null && page.page_id ? String(page.page_id) : null;
 

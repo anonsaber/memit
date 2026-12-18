@@ -4,7 +4,12 @@
  */
 
 import { type AccessRule, deserializeRule, serializeRule } from "../auth/policy";
-import { extractAllRelations, iterAllBlocks, normalizePageKinds } from "../contract";
+import {
+  extractAllRelations,
+  iterAllBlocks,
+  normalizeContractEnums,
+  normalizePageKinds,
+} from "../contract";
 import {
   type EmailAssetStore,
   type IdempotencyRecord,
@@ -68,7 +73,7 @@ function stateFromPageRow(
     deleted_at: row.deleted_at != null ? String(row.deleted_at) : null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
-    latest_payload: payload,
+    latest_payload: normalizeContractEnums(payload),
     retired_block_ids: retiredOverride ?? retiredIdsFromCsv(row.retired_ids),
   };
 }
@@ -110,7 +115,9 @@ export class D1WikiStorage implements WikiStorage {
       .bind(pageId, revision)
       .first<{ payload_json: string }>();
     if (!row) return null;
-    return JSON.parse(row.payload_json) as Record<string, unknown>;
+    return normalizeContractEnums(
+      JSON.parse(row.payload_json) as Record<string, unknown>,
+    );
   }
 
   async listRevisions(pageId: string): Promise<Record<string, unknown>[]> {

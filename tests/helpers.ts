@@ -161,7 +161,7 @@ export function makeValidPage(overrides: Record<string, unknown> = {}): Record<s
     policy_ref: "policy-public-read-default",
     change_note: "Initial installation guide extracted from vendor PDF manual page 7.",
     title: "Install EPEL Repository on Rocky Linux 9",
-    page_kind: ["指南", "配置"],
+    page_kind: ["guide", "configuration"],
     language: "zh-CN",
     summary: "Install epel-release via dnf on Rocky Linux 9 and verify repository metadata.",
     search_phrases: ["Rocky Linux 9 安装 EPEL", "EPEL 9 安装", "dnf install epel-release"],
@@ -183,14 +183,14 @@ export function makeValidPage(overrides: Record<string, unknown> = {}): Record<s
     constraints: [],
     decisions: [],
     claims: [
-      "[观察] #blk-install-cmd epel-release installs cleanly via dnf on Rocky Linux 9. [^src-pdf-p7,src-obs-run1]",
+      "[observation] #blk-install-cmd epel-release installs cleanly via dnf on Rocky Linux 9. [^src-pdf-p7,src-obs-run1]",
     ],
     conflicts: [],
     relations: [
       "depends_on:page-rocky9-crb",
     ],
     changed_blocks: ["blk-overview", "blk-install-cmd", "blk-pdf-asset"],
-    update_reason: "建页",
+    update_reason: "create",
     review_by: "2027-06-04",
     review_basis: "Rocky Linux 9 minor release cycle is roughly 6 months; re-verify on EOL or repo rename.",
     sources: [
@@ -218,7 +218,7 @@ export function makeValidPage(overrides: Record<string, unknown> = {}): Record<s
       {
         id: "blk-overview",
         position: 1,
-        role: "摘要",
+        role: "summary",
         text: "Vendor guide page 7 specifies installing epel-release with dnf.",
         source_ids: ["src-pdf-p7"],
       },

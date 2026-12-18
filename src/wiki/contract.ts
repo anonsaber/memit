@@ -1,8 +1,8 @@
 /**
- * Wiki v1 Horizontal-Vertical Weaving (连横合纵) universal flat contract shared by MCP & API.
+ * Wiki v1 Horizontal-Vertical Weaving universal flat contract shared by MCP & API.
  *
- * # [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
- * # [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving (连横合纵) architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
+ * # [PLANS]: 2. Complete the universal declarative flat v1 field registry under the Horizontal-Vertical Weaving design (zero multi-level nested objects, domain-agnostic top-level fields, one-line extensibility, canonical free-style `tags` with cross-page tag correlation) with cross-reference and citation validation. Auto-advertise the latest contract dynamically on `/mcp` alongside versioned `/api/v1/*` routes.
+ * # [ACCEPTANCE]: 1. A Wiki version conforms to the active declarative flat v1 field registry under the Horizontal-Vertical Weaving architecture (all registered universal top-level fields required, zero multi-level nested objects, one-line extensibility, and canonical free-style `tags` with cross-page tag correlation). Structural validation reports missing, extra, invalid, malformed-tag and dangling citation fields with paths. Agents connect to `/mcp` and automatically discover the latest active API/schema version, dynamic field count, canonical tag rules and rejection consequences before submitting.
  */
 
 export type JsonSchema = Record<string, unknown>;
@@ -16,49 +16,74 @@ export const API_VERSION = "v1";
 export const SCHEMA_VERSION = 1;
 
 // Page motives: why a page exists. A page carries at least one; several may
-// apply at once (e.g. a 排障 page that is also 经验 and 指南).
+// apply at once (e.g. a troubleshooting page that is also experience and a
+// guide). Canonical values are English; Chinese input is accepted and
+// normalized to the canonical value at the submission boundary.
 export const PAGE_KINDS = [
-  "问题",
-  "需求",
-  "调研",
-  "证据",
-  "分析",
-  "讨论",
-  "草案",
-  "结论",
-  "现象",
-  "决策",
-  "经验",
-  "指南",
-  "记录",
-  "想法",
-  "定义",
-  "规范",
-  "复盘",
-  "假设",
-  "档案",
-  "排障",
-  "配置",
+  "question",
+  "requirement",
+  "research",
+  "evidence",
+  "analysis",
+  "discussion",
+  "draft",
+  "conclusion",
+  "phenomenon",
+  "decision",
+  "experience",
+  "guide",
+  "record",
+  "idea",
+  "definition",
+  "specification",
+  "retrospective",
+  "hypothesis",
+  "archive",
+  "troubleshooting",
+  "configuration",
 ] as const;
 
 export type PageKind = (typeof PAGE_KINDS)[number];
 
 const PAGE_KINDS_SET = new Set<string>(PAGE_KINDS);
 
-// Pre-motives single-value page_kind values, mapped onto the motive set so
-// pages written before the multi-value contract keep reading correctly:
-// 安装/流程 are kinds of 指南, 参考 is 档案, 项目记录 is 记录.
-export const LEGACY_PAGE_KIND_MAP: Readonly<Record<string, PageKind>> = {
-  "安装": "指南",
-  "流程": "指南",
-  "参考": "档案",
-  "项目记录": "记录",
+// Chinese motive names (and the pre-motives single-value kinds) mapped onto
+// the canonical English values, so pages written before this contract and
+// submitters writing in Chinese keep working: install/flow fold into guide,
+// reference into archive, project-record into record.
+export const PAGE_KIND_ALIASES: Readonly<Record<string, PageKind>> = {
+  "问题": "question",
+  "需求": "requirement",
+  "调研": "research",
+  "证据": "evidence",
+  "分析": "analysis",
+  "讨论": "discussion",
+  "草案": "draft",
+  "结论": "conclusion",
+  "现象": "phenomenon",
+  "决策": "decision",
+  "经验": "experience",
+  "指南": "guide",
+  "记录": "record",
+  "想法": "idea",
+  "定义": "definition",
+  "规范": "specification",
+  "复盘": "retrospective",
+  "假设": "hypothesis",
+  "档案": "archive",
+  "排障": "troubleshooting",
+  "配置": "configuration",
+  "安装": "guide",
+  "流程": "guide",
+  "参考": "archive",
+  "项目记录": "record",
 };
 
 /**
  * Normalize any stored page_kind shape into the motive list: a legacy single
- * string, a JSON-array string from the pages table, or an array. Unknown
- * values are dropped; duplicates collapse, first occurrence wins.
+ * string, a JSON-array string from the pages table, or an array. Chinese
+ * aliases map to canonical English; unknown values are dropped; duplicates
+ * collapse, first occurrence wins.
  */
 export function normalizePageKinds(value: unknown): PageKind[] {
   let items: unknown[] = [];
@@ -80,7 +105,7 @@ export function normalizePageKinds(value: unknown): PageKind[] {
   const out: PageKind[] = [];
   for (const item of items) {
     if (typeof item !== "string") continue;
-    const mapped = LEGACY_PAGE_KIND_MAP[item] ?? item;
+    const mapped = PAGE_KIND_ALIASES[item] ?? item;
     if (PAGE_KINDS_SET.has(mapped) && !out.includes(mapped as PageKind)) {
       out.push(mapped as PageKind);
     }
@@ -89,13 +114,22 @@ export function normalizePageKinds(value: unknown): PageKind[] {
 }
 
 export const UPDATE_REASONS = [
-  "建页",
-  "新资料",
-  "纠错",
-  "环境变化",
-  "关系整理",
-  "元数据维护",
+  "create",
+  "new_material",
+  "correction",
+  "environment_change",
+  "relation_maintenance",
+  "metadata_maintenance",
 ] as const;
+
+export const UPDATE_REASON_ALIASES: Readonly<Record<string, string>> = {
+  "建页": "create",
+  "新资料": "new_material",
+  "纠错": "correction",
+  "环境变化": "environment_change",
+  "关系整理": "relation_maintenance",
+  "元数据维护": "metadata_maintenance",
+};
 
 export const SOURCE_KINDS = [
   "email",
@@ -111,8 +145,62 @@ export const EXECUTION_RECORD_SOURCE_KINDS = new Set<string>([
   "email",
 ]);
 
-export const BLOCK_ROLES = ["原文", "摘要", "观察", "推断"] as const;
-export const CLAIM_BASES = ["引文", "观察", "推断"] as const;
+export const BLOCK_ROLES = ["source", "summary", "observation", "inference"] as const;
+
+export const BLOCK_ROLE_ALIASES: Readonly<Record<string, string>> = {
+  "原文": "source",
+  "摘要": "summary",
+  "观察": "observation",
+  "推断": "inference",
+};
+export const CLAIM_BASES = ["quote", "observation", "inference"] as const;
+
+export const CLAIM_BASIS_ALIASES: Readonly<Record<string, string>> = {
+  "引文": "quote",
+  "观察": "observation",
+  "推断": "inference",
+};
+/**
+ * Return a copy of a page payload with every contract enum normalized to its
+ * canonical English value: page_kind motives, update_reason, text block
+ * roles, and claim basis prefixes. Chinese input is accepted everywhere and
+ * stored canonically; unknown values pass through untouched so validation
+ * still reports them.
+ */
+export function normalizeContractEnums(
+  page: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...page };
+  if (Array.isArray(page.page_kind)) {
+    out.page_kind = page.page_kind.map((k) =>
+      typeof k === "string" ? (PAGE_KIND_ALIASES[k] ?? k) : k,
+    );
+  } else if (typeof page.page_kind === "string") {
+    out.page_kind = normalizePageKinds(page.page_kind);
+  }
+  if (typeof page.update_reason === "string") {
+    out.update_reason = UPDATE_REASON_ALIASES[page.update_reason] ?? page.update_reason;
+  }
+  if (Array.isArray(page.text_blocks)) {
+    out.text_blocks = page.text_blocks.map((b) => {
+      if (typeof b !== "object" || b === null) return b;
+      const block = b as Record<string, unknown>;
+      if (typeof block.role !== "string") return b;
+      return { ...block, role: BLOCK_ROLE_ALIASES[block.role] ?? block.role };
+    });
+  }
+  if (Array.isArray(page.claims)) {
+    out.claims = page.claims.map((c) => {
+      if (typeof c !== "string") return c;
+      const m = /^\[([^\]]+)\]/.exec(c);
+      if (!m) return c;
+      const mapped = CLAIM_BASIS_ALIASES[m[1]];
+      return mapped ? `[${mapped}]${c.slice(m[0].length)}` : c;
+    });
+  }
+  return out;
+}
+
 export const VERIFICATION_STATUSES = ["documented", "passed", "failed"] as const;
 export const CONFLICT_STATUSES = ["open", "resolved"] as const;
 
@@ -328,7 +416,7 @@ export const FIELD_REGISTRY: readonly FieldSpec[] = [
   f(
     "tags",
     "tag_list",
-    "Core canonical free-style tags (at least 1, deduplicated, lowercase/CJK hyphenated e.g. centos7, jenkins, jdk, rocky-linux-9, 财务报销) covering tools, environments, projects, and topics; drives cross-page correlation, shared_tag graph links, permissions, and fragment conflict checks.",
+    "Core canonical free-style tags (at least 1, deduplicated, lowercase/CJK hyphenated e.g. centos7, jenkins, jdk, rocky-linux-9) covering tools, environments, projects, and topics; drives cross-page correlation, shared_tag graph links, permissions, and fragment conflict checks.",
     false,
     false,
     true,
@@ -346,7 +434,7 @@ export const FIELD_REGISTRY: readonly FieldSpec[] = [
   f("verification", "verification_list", "Checks: '[documented|passed|failed] <method> => <expected> [^src-id]'.", false, true, false, [], null),
   f("constraints", "cited_list", "Explicit restrictions, exclusions, pitfalls, and failure modes ending with [^src-id].", false, true, false, [], null),
   f("decisions", "cited_list", "Chosen approaches/policies, considered alternatives, tradeoffs, and rationale ending with [^src-id].", false, true, false, [], null),
-  f("claims", "claim_list", "Verifiable claims: '[引文|观察|推断] #<block_id> <statement> [^src-id]'.", false, true, false, [], null),
+  f("claims", "claim_list", "Verifiable claims: '[quote|observation|inference] #<block_id> <statement> [^src-id]'.", false, true, false, [], null),
   f("conflicts", "conflict_list", "Source disagreements: '[open|resolved] <description> [^s1,s2]'.", false, true, false, [], null),
   // 5. Relationships and maintenance (5)
   f("relations", "relation_list", "Flat explicit graph relations '<registered_type>:<target_page_id>' (deduplicated).", false, true, true, REGISTERED_RELATION_TYPES, null),
@@ -446,8 +534,8 @@ export function isCanonicalTag(raw: string): boolean {
 export function buildMcpInstructions(registry: readonly FieldSpec[]): string {
   return (
     `Submit all ${registry.length} top-level fields defined in the active Horizontal-Vertical ` +
-    "Weaving (连横合纵) flat v1 contract. Provide at least 1 canonical lowercase/CJK " +
-    "hyphenated tag (e.g. centos7, jenkins, jdk, 财务报销; call list_wiki_tags to reuse " +
+    "Weaving flat v1 contract. Provide at least 1 canonical lowercase/CJK " +
+    "hyphenated tag (e.g. centos7, jenkins, jdk; call list_wiki_tags to reuse " +
     "existing tags for cross-page correlation). Use source-backed facts with trailing " +
     "[^source_id] citations. Use empty arrays or evidence-backed unknown only where the " +
     "contract permits. Missing or extra fields, malformed tags, dangling references, " +
@@ -1163,7 +1251,7 @@ function validateCrossReferences(page: Record<string, unknown>): ValidationIssue
           issues.push(
             issue(
               `$.${spec.name}[${idx}]`,
-              "Claim must match '[引文|观察|推断] #<block_id> <statement> [^src-id]'.",
+              "Claim must match '[quote|observation|inference] #<block_id> <statement> [^src-id]'.",
             ),
           );
         } else {
@@ -1358,7 +1446,7 @@ export function buildContractDocument(): Record<string, unknown> {
       pattern: CANONICAL_TAG_PATTERN,
       max_length: TAG_MAX_LENGTH,
       min_items: 1,
-      examples: ["centos7", "jenkins", "jdk", "rocky-linux-9", "财务报销", "入职流程"],
+      examples: ["centos7", "jenkins", "jdk", "rocky-linux-9"],
       correlation_note:
         "Always use plural 'tags'. Every saved page syncs the dedicated page_tags index " +
         "for cross-page lookup (find_pages_by_tags, list_wiki_tags), shared_tag graph " +
@@ -1371,7 +1459,7 @@ export function buildContractDocument(): Record<string, unknown> {
       evidence_backed_unknown: "unknown: <checked material and reason> [^src-id]",
       anchored_steps: "#<block_id> <purpose> [^src-id]",
       verification: "[documented|passed|failed] <method> => <expected> [^src-id]",
-      claims: "[引文|观察|推断] #<block_id> <statement> [^src-id]",
+      claims: "[quote|observation|inference] #<block_id> <statement> [^src-id]",
       conflicts: "[open|resolved] <description> [^s1,s2]",
       relations: "<registered_type>:<target_page_id>",
     },

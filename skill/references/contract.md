@@ -38,7 +38,7 @@
 | Field | Type | Notes |
 | --- | --- | --- |
 | `title` | string | Self-identifying topic title. |
-| `page_kind` | enum[] | Page motives, at least one, several may apply: `问题` / `需求` / `调研` / `证据` / `分析` / `讨论` / `草案` / `结论` / `现象` / `决策` / `经验` / `指南` / `记录` / `想法` / `定义` / `规范` / `复盘` / `假设` / `档案` / `排障` / `配置` |
+| `page_kind` | enum[] | Page motives, at least one, several may apply: `question` / `requirement` / `research` / `evidence` / `analysis` / `discussion` / `draft` / `conclusion` / `phenomenon` / `decision` / `experience` / `guide` / `record` / `idea` / `definition` / `specification` / `retrospective` / `hypothesis` / `archive` / `troubleshooting` / `configuration`. Chinese motive names are accepted and normalized server-side. |
 | `language` | string | Primary language tag, e.g. `zh-CN`. |
 | `summary` | string | 1-3 sentences: topic, purpose, problem, and conclusion. This is where "why this was saved" and "what problem it solves" live. |
 | `search_phrases` | string[] | User-facing search questions, aliases, abbreviations. Deduplicated, at least 1. |
@@ -65,7 +65,7 @@ arrays `[]` are allowed where the material has no record.
 - `decisions` — chosen approach / rule, alternatives considered, trade-offs and reasons.
 - `steps` — ordered actions, config, or rollback steps. Format: `#<block_id> <step purpose> [^src-id]`; `<block_id>` must exist in this version's block set.
 - `verification` — format: `[documented|passed|failed] <method> => <expected result> [^src-id]`. `passed`/`failed` must cite at least one real execution record (`observation`, `file`, or `email` source).
-- `claims` — format: `[引文|观察|推断] #<block_id> <conclusion> [^src-id]`; must cite at least one block id of this version.
+- `claims` — format: `[quote|observation|inference] #<block_id> <conclusion> [^src-id]`; must cite at least one block id of this version.
 - `conflicts` — format: `[open|resolved] <disagreement> [^src-1,src-2]`; must cite at least 2 independently locatable sources.
 
 ### 5. Relations and maintenance (5 flat fields)
@@ -74,7 +74,7 @@ arrays `[]` are allowed where the material has no record.
 | --- | --- | --- |
 | `relations` | string[] | Flat explicit relations `"<registered-type>:<target-page_id>"`, e.g. `"depends_on:page-rocky9-crb"`. Deduplicated, no self-reference. Registered types: `depends_on`, `supersedes`, `relates_to`, `part_of`, `conflicts_with`, `duplicates`, `references`, `causes`, `mitigates`. |
 | `changed_blocks` | string[] | Added/modified/deleted stable block ids (deduplicated). Revision 1 lists all block ids; a deleted id must exist in the previous version. |
-| `update_reason` | enum | `建页` / `新资料` / `纠错` / `环境变化` / `关系整理` / `元数据维护` |
+| `update_reason` | enum | `create` / `new_material` / `correction` / `environment_change` / `relation_maintenance` / `metadata_maintenance` (Chinese values accepted and normalized) |
 | `review_by` | date | Expected shelf-life date (`YYYY-MM-DD`). Shown to readers; no reminders are ever sent. |
 | `review_basis` | string | Basis for the shelf-life estimate and the conditions/events that should trigger re-verification. |
 
@@ -86,7 +86,7 @@ arrays `[]` are allowed where the material has no record.
 - `attachments` (may be `[]`): `{ asset_id, media_type, caption }`.
   `asset_id` unique.
 - `text_blocks`: `{ id, position, role, text, source_ids }`. `role` is
-  `原文` | `摘要` | `观察` | `推断`.
+  `source` | `summary` | `observation` | `inference` (Chinese role names accepted and normalized).
 - `code_blocks`: `{ id, position, language, code, source_ids }`.
 - `asset_blocks`: `{ id, position, asset_id, source_ids }`. `asset_id`
   must exist in `attachments`.

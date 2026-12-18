@@ -44,6 +44,7 @@ import {
   FIELD_COUNT,
   MCP_CONTRACT_INSTRUCTIONS,
   PAGE_SCHEMA,
+  normalizeContractEnums,
   validatePage,
 } from "./contract.js";
 import {
@@ -866,7 +867,7 @@ export async function dispatchWikiTool(
   switch (name) {
     case "validate_wiki_page": {
       const started = performance.now();
-      const errors = validatePage(args.page);
+      const errors = validatePage(normalizeContractEnums(args.page as Record<string, unknown>));
       const elapsedMs = performance.now() - started;
       return {
         valid: errors.length === 0,
