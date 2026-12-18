@@ -5,6 +5,7 @@
  * // [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred.
  */
 
+import { normalizeContractEnums } from "./contract";
 import { FetchJsonPoster, type HttpJsonPoster } from "./review";
 import { ensureD1PageScoresSchema } from "./storage/bootstrap";
 
@@ -473,7 +474,9 @@ export async function runScheduledPageScoringBatch(opts: {
   for (const row of due.results ?? []) {
     let pageObj: Record<string, unknown>;
     try {
-      pageObj = JSON.parse(row.payload_json) as Record<string, unknown>;
+      pageObj = normalizeContractEnums(
+        JSON.parse(row.payload_json) as Record<string, unknown>,
+      );
     } catch {
       failedCount++;
       continue;

@@ -169,28 +169,34 @@ export const CLAIM_BASIS_ALIASES: Readonly<Record<string, string>> = {
  */
 export function normalizeContractEnums(
   page: Record<string, unknown>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...page };
-  if (Array.isArray(page.page_kind)) {
-    out.page_kind = page.page_kind.map((k) =>
+): Record<string, unknown>;
+export function normalizeContractEnums(page: unknown): unknown;
+export function normalizeContractEnums(page: unknown): unknown {
+  if (typeof page !== "object" || page === null || Array.isArray(page)) {
+    return page;
+  }
+  const obj = page as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...obj };
+  if (Array.isArray(obj.page_kind)) {
+    out.page_kind = obj.page_kind.map((k) =>
       typeof k === "string" ? (PAGE_KIND_ALIASES[k] ?? k) : k,
     );
-  } else if (typeof page.page_kind === "string") {
-    out.page_kind = normalizePageKinds(page.page_kind);
+  } else if (typeof obj.page_kind === "string") {
+    out.page_kind = normalizePageKinds(obj.page_kind);
   }
-  if (typeof page.update_reason === "string") {
-    out.update_reason = UPDATE_REASON_ALIASES[page.update_reason] ?? page.update_reason;
+  if (typeof obj.update_reason === "string") {
+    out.update_reason = UPDATE_REASON_ALIASES[obj.update_reason] ?? obj.update_reason;
   }
-  if (Array.isArray(page.text_blocks)) {
-    out.text_blocks = page.text_blocks.map((b) => {
+  if (Array.isArray(obj.text_blocks)) {
+    out.text_blocks = obj.text_blocks.map((b) => {
       if (typeof b !== "object" || b === null) return b;
       const block = b as Record<string, unknown>;
       if (typeof block.role !== "string") return b;
       return { ...block, role: BLOCK_ROLE_ALIASES[block.role] ?? block.role };
     });
   }
-  if (Array.isArray(page.claims)) {
-    out.claims = page.claims.map((c) => {
+  if (Array.isArray(obj.claims)) {
+    out.claims = obj.claims.map((c) => {
       if (typeof c !== "string") return c;
       const m = /^\[([^\]]+)\]/.exec(c);
       if (!m) return c;

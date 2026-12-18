@@ -73,6 +73,14 @@ describe("Flat v1 Wiki Contract (37 fields)", () => {
     expect((normalized.claims as string[])[0]).toContain("[inference]");
     expect((normalized.text_blocks as Record<string, unknown>[])[0].role).toBe("source");
     expect(validatePage(normalized)).toEqual([]);
+
+    // Non-object inputs must pass through untouched so validatePage reports "$" object errors.
+    for (const nonObj of [null, undefined, "not-an-object", ["array"]]) {
+      expect(normalizeContractEnums(nonObj)).toBe(nonObj);
+      const issues = validatePage(normalizeContractEnums(nonObj));
+      expect(issues).toHaveLength(1);
+      expect(issues[0].path).toBe("$");
+    }
   });
 
   it("rejects missing required fields and unknown top-level fields", () => {

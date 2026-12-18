@@ -5,6 +5,7 @@
 
 import { type AccessRule, deserializeRule, serializeRule } from "../auth/policy";
 import {
+  UPDATE_REASON_ALIASES,
   extractAllRelations,
   iterAllBlocks,
   normalizeContractEnums,
@@ -131,7 +132,11 @@ export class D1WikiStorage implements WikiStorage {
       )
       .bind(pageId)
       .all<Record<string, unknown>>();
-    return res.results ?? [];
+    return (res.results ?? []).map((row) =>
+      typeof row.update_reason === "string" && row.update_reason in UPDATE_REASON_ALIASES
+        ? { ...row, update_reason: UPDATE_REASON_ALIASES[row.update_reason] }
+        : row,
+    );
   }
 
   async saveVersion(

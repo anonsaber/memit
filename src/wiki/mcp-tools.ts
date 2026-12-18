@@ -867,7 +867,7 @@ export async function dispatchWikiTool(
   switch (name) {
     case "validate_wiki_page": {
       const started = performance.now();
-      const errors = validatePage(normalizeContractEnums(args.page as Record<string, unknown>));
+      const errors = validatePage(normalizeContractEnums(args.page));
       const elapsedMs = performance.now() - started;
       return {
         valid: errors.length === 0,
