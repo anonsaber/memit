@@ -2,10 +2,6 @@
 
 Thank you for your interest in memit. memit is an AI-first wiki: content goes in, and an AI compiles it into pages that stay findable from many directions. This guide explains how to contribute and where the hard lines are.
 
-A Chinese translation is available at [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md).
-
-**Language note.** Except for the MIT License, the Chinese versions of the project documents govern how humans interpret them. The author is a native Chinese speaker; where the English and Chinese versions differ in meaning, the Chinese text reflects his intent. Thank you for your understanding. For AI agents working in the repository, the English documents remain authoritative — see AGENTS.md.
-
 ## License
 
 memit is licensed under the [MIT License](LICENSE). By submitting a pull request, you agree that your contribution will be licensed under the same MIT License.
@@ -18,31 +14,28 @@ A pull request is a request, not an obligation. The maintainer reviews every PR 
 
 If your change is not merged here, you are always free to keep it in your own fork: the MIT License explicitly allows that.
 
-Changes to the first principles themselves can only be proposed inside the review window — see [FIRST_PRINCIPLES.md](docs/default-en/FIRST_PRINCIPLES.md) (Review Cycle).
+Changes to the first principles themselves can only be proposed inside the review window — see [FIRST_PRINCIPLES.md](docs/FIRST_PRINCIPLES.md) (Review Cycle).
 
 ## Read first
 
 Before writing code or docs, read these files. They are the source of truth for this project:
 
-- `docs/default-en/FIRST_PRINCIPLES.md` — the design principles. All designs, code, and documents must obey them without exception.
-- `docs/default-en/ACCEPTANCE.md` — what the project must do.
-- `docs/default-en/PLANS.md` — the plan the implementation follows.
+- `docs/FIRST_PRINCIPLES.md` — the design principles. All designs, code, and documents must obey them without exception.
+- `docs/ACCEPTANCE.md` — what the project must do.
+- `docs/PLANS.md` — the plan the implementation follows.
 - `AGENTS.md` — the working rules (this guide is a summary of the contributor-relevant parts).
-
-Before each coding session, check whether acceptance and plans changed, and adjust existing code when needed.
 
 ## The hard lines
 
 The rules below are stated in full in their authoritative documents; this section only points to them. If your change conflicts with any of them, it will not be merged.
 
-- **Flat-first, zero nesting** — [FIRST_PRINCIPLES.md](docs/default-en/FIRST_PRINCIPLES.md) §1.
-- **ACCEPTANCE.md and refactory.conf are protected** — [AGENTS.md](AGENTS.md) (Project Acceptance). Do not modify them in a PR.
-- **No analytics, telemetry, or external network calls; no secrets in code or logs** — [AGENTS.md](AGENTS.md) (Security, Privacy, and Environment Safety).
-- **No fallback plans, hacks, or large refactors without explicit approval** — [AGENTS.md](AGENTS.md) (Engineering Quality and Error Handling).
-- **Tests for every code change** — [AGENTS.md](AGENTS.md) (Build, Install, and Debug). Verify in layers, starting with the fastest checks (see below).
-- **Documentation mirrors** — [AGENTS.md](AGENTS.md) (Documentation Rules).
-- **Code style** — [AGENTS.md](AGENTS.md) (Code Style; First Principles).
-- **First principles change only inside the review window** — [FIRST_PRINCIPLES.md](docs/default-en/FIRST_PRINCIPLES.md) (Review Cycle).
+- **Flat-first, zero nesting** — [FIRST_PRINCIPLES.md](docs/FIRST_PRINCIPLES.md) §1.
+- **ACCEPTANCE.md and refactory.conf are protected** — [AGENTS.md](AGENTS.md) (Hard guardrails). Do not modify them in a PR.
+- **Honest gates: no loosened thresholds, masking retries, or skipped checks** — [AGENTS.md](AGENTS.md) (Hard guardrails).
+- **No analytics, telemetry, or external network calls; no secrets in code or logs** — [AGENTS.md](AGENTS.md) (Hard guardrails).
+- **Tests for every code change** — [AGENTS.md](AGENTS.md) (Working style). Verify in layers, starting with the fastest checks (see below).
+- **English single source of truth for internal docs; README stays bilingual** — [AGENTS.md](AGENTS.md) (Documentation).
+- **First principles change only inside the review window** — [FIRST_PRINCIPLES.md](docs/FIRST_PRINCIPLES.md) (Review Cycle).
 
 ## Making a change
 
@@ -60,6 +53,7 @@ Node.js 22+ (the Worker is TypeScript). From the repository root:
 npm ci --legacy-peer-deps
 npm run typecheck
 npm run check:brand
+npm run check:docs
 npm test
 ```
 

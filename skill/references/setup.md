@@ -40,6 +40,7 @@ Local checks (also what CI runs):
 ```bash
 npm run typecheck
 npm run check:brand
+npm run check:docs
 npm test
 ```
 
@@ -181,24 +182,10 @@ process them through the MCP pending-email tools (see
 
 ## Skill package (how `/download/skill.zip` stays current)
 
-- Source: the `skill/` directory in this repository
-  (`SKILL.md` + `references/` + `scripts/`).
-- Generate: `scripts/generate_skill_package.mjs` renders `skill/` into
-  `src/wiki/skill-package.ts`, an embedded copy that deploys with the
-  Worker. Run it whenever `skill/` changes and commit the regenerated
-  module in the same change:
-  `node scripts/generate_skill_package.mjs`.
-  The deploy triggers on `src/` changes, so the new skill ships with the
-  next deploy.
-- Serve: the Worker answers `GET /download/skill.zip` by zipping the
-  embedded files in memory on first request (cached after;
-  `application/zip`, `Content-Disposition: attachment`).
-  `GET /` lists it under `endpoints.skill_download`. The embedded
-  `skill.json` carries the live contract values and the deployed commit
-  from `BUILD_INFO`. No object is uploaded to R2 and no CI step publishes
-  anything.
-- Verify locally: download `GET /download/skill.zip` from a running
-  Worker (`wrangler dev`) and inspect the zip contents.
-- Rule for contributors: if a change alters the contract, the endpoints,
-  or the setup steps, update the matching file under `skill/` in the same
-  change. The skill is documentation that ships; a stale skill is a bug.
+`scripts/generate_skill_package.mjs` renders `skill/` into
+`src/wiki/skill-package.ts`, which deploys with the Worker; run it
+whenever `skill/` changes and commit the regenerated module in the same
+change. No R2 upload, no CI publish step. Details in `SKILL.md`
+(Freshness). A stale shipped skill is a bug: if a change alters the
+contract, endpoints, or setup steps, update the matching file under
+`skill/` in the same change.

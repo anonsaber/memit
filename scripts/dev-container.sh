@@ -49,7 +49,7 @@ case "${cmd}" in
         run_in_container bash -c "npm ci --legacy-peer-deps"
         ;;
     lint)
-        run_in_container bash -c "npm run typecheck && npm run check:brand"
+        run_in_container bash -c "npm run typecheck && npm run check:brand && npm run check:docs"
         ;;
     test)
         run_in_container bash -c "npm test -- $*"

@@ -17,7 +17,7 @@ The interface is not the difference. Most tools now have MCP plugins, yet Memit 
 
 Memit puts the constraint **before** the write lands, turning agent memory into an auditable, versioned Wiki:
 
-- **Constrained before the write, not cleaned up after.** A submission must satisfy a flat 30+-field contract — title, summary, why it was kept, what problem it solved, tags, keywords, separate quote/observation/inference blocks, and citations — enforced by the tool rather than asked politely in a prompt. Structural checks and server-side LLM review reject the whole submission if it commits classic AI doc failures: **fabricating citations, presenting inference as fact, or padding fields with lazy placeholders**. Similar-page warnings also fire before duplicates can be created.
+- **Constrained before the write, not cleaned up after.** A submission must satisfy a flat, all-fields-required contract (37 fields today; always discover the live count from `get_wiki_contract`) — title, summary, why it was kept, what problem it solved, tags, keywords, separate quote/observation/inference blocks, and citations — enforced by the tool rather than asked politely in a prompt. Structural checks and server-side LLM review reject the whole submission if it commits classic AI doc failures: **fabricating citations, presenting inference as fact, or padding fields with lazy placeholders**. Similar-page warnings also fire before duplicates can be created.
 - **Compiled, not appended.** New content is merged into the existing page it belongs to instead of creating another near-duplicate page. One subject, one page — not a pile of overlapping notes.
 - **Evidence with an expiry date.** Every claim cites a real, locatable source, and every page carries a shelf-life date — the knowledge shows when it expires instead of pretending to be timeless.
 - **Exact + semantic hybrid search.** Exact keyword matching (CVEs, versions, commands) together with semantic search, so both precise lookups and near-matches come back.
@@ -59,8 +59,8 @@ The fastest way to try Memit is to install the **Agent Skill** and read the two 
 ## Documentation
 
 - [Agent Skill](skill/SKILL.md)
-- [First Principles](docs/default-en/FIRST_PRINCIPLES.md)
-- [Requirements](docs/default-en/REQUIREMENTS.md)
-- [Structured Data Contract](docs/default-en/STRUCTURED_DATA.md)
-- [Acceptance Criteria](docs/default-en/ACCEPTANCE.md)
-- [Runtime Limits](docs/default-en/LIMITED.md)
+- [First Principles](docs/FIRST_PRINCIPLES.md)
+- [Requirements](docs/REQUIREMENTS.md)
+- [Structured Data Contract](docs/STRUCTURED_DATA.md)
+- [Acceptance Criteria](docs/ACCEPTANCE.md)
+- [Runtime Limits](docs/LIMITED.md)

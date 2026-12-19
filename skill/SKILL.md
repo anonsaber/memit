@@ -20,8 +20,8 @@ truth, not this file):
   (attachments) + Vectorize (one vector per page, bge-m3 via Workers AI,
   for semantic search). No Redis, no Docker/Kubernetes in the reference
   deployment.
-- Contract: flat v1, 37 required top-level fields, zero nesting. Schema
-  version 1. Field count may grow; always discover it live.
+- Contract: flat v1, all fields required, zero nesting. Schema version 1.
+  Field count may grow; always discover it live.
 - LLM review is server-side over an OpenAI-compatible endpoint. The
   reference deployment uses a self-hosted gateway, not Workers AI.
 - Identity: local email+password accounts with personal MCP tokens
@@ -83,40 +83,32 @@ Optional: Dex OIDC and Cloudflare Email Routing.
 
 ## Rules that are enforced, not suggested
 
-These are checked by the server (structural validation + LLM review). A
-submission that breaks them is rejected whole; no version is created.
+The server (structural validation + LLM review) rejects a submission that
+breaks any contract rule — whole, with no version created. The condensed
+anti-prior list lives in `references/contract.md`: required-field
+discipline, evidence-backed `unknown`, trailing citations, canonical tags,
+server-owned `quality_score`, and the fix-and-resubmit loop. Key points
+worth repeating here:
 
-- **All 37 fields are required.** There are no optional fields. When a
-  value genuinely cannot be determined, the field may carry `unknown` only
-  where the contract allows it, and only with evidence: state which
-  materials were checked, their exact locations, and why they are
-  insufficient. "Not found", copy-pasted filler, or the same excuse on
-  multiple fields is rejected.
-- **Flat only.** No nested objects, no grouping wrappers, no `blocks[]`
-  polymorphism. New fields are added as one top-level `FieldSpec` each.
-- **Every fact carries its evidence.** Fact strings end with a trailing
-  citation `[^src-id]` (or `[^src-1,src-2]`) pointing at an entry in the
-  page's own `sources` array. Claims distinguish quote, observation, and
-  inference via block roles (`source` / `summary` / `observation` / `inference`); never mix
-  source text and inference in one block.
-- **Tags are canonical and free-form.** Lowercase ASCII/digits/Chinese,
-  single `-` separators, 1-48 chars, deduplicated, at least one tag. Tags
-  drive cross-page lookup, the knowledge graph, permission rules, and
-  version-conflict detection.
-- **Shelf-life, not reminders.** Every page carries `review_by`
-  (a `YYYY-MM-DD` date) and `review_basis`. The date is shown to readers;
-  Memit never sends reminders about it.
-- **Updates are versioned and concurrent-safe.** Pass `base_revision`
-  (the revision you read) when updating; a stale base is rejected.
-  Every update records `change_note` (what changed and on what basis) and
-  `changed_blocks`.
-- **Permissions are independent.** Read, write, modify, delete, create,
-  lock, unlock, and `manage_permissions` are separate grants. A rule may
-  combine page, identity, source IP/CIDR, and actions. See `references/auth.md`.
+- **Search before create.** `search_wiki`, then `find_similar_pages`. A
+  close match means update it (with `base_revision`), not create a
+  duplicate; the server rejects near-duplicates with
+  `similar_page_exists` (HTTP 409). Only a genuinely different topic
+  resubmits with `confirm_new_page: true`.
+- **Never work around a rejection** (`similar_page_exists` or
+  `version_conflict`) by renaming `page_id` and creating a duplicate.
+- **Updates are concurrent-safe.** Pass `base_revision` (the revision you
+  read); a stale base is rejected. Record the returned `page_id` and
+  `revision`.
+- **Shelf-life is data, not reminders.** Every page carries `review_by`
+  (`YYYY-MM-DD`) + `review_basis`, shown to readers; Memit never sends
+  reminders.
+- **Permissions are independent grants** (read, write, modify, delete,
+  create, lock, unlock, `manage_permissions`). See `references/auth.md`.
 
 ## References
 
-- `references/contract.md` — the 37-field flat v1 contract, condensed.
+- `references/contract.md` — enforced contract rules, condensed.
 - `references/usage.md` — MCP tool catalog and the read/search/submit/
   email/maintenance flows.
 - `references/setup.md` — self-hosting: deploy, D1/R2, LLM, identity,
@@ -133,10 +125,10 @@ from the `skill/` directory embedded in the deployment:
 `src/wiki/skill-package.ts`, and `GET /download/skill.zip` zips it in
 memory on first request (cached after). No object is uploaded anywhere
 and no CI step is involved — a skill change ships by regenerating the
-module and committing it with the change, which deploys like any other
-source file. The zip contains `skill.json` with the deployed commit,
-`schema_version`, and `field_count` it was built from. If the live
-`get_wiki_contract` disagrees with this skill, the live contract wins.
-When working inside the Memit repository, keep this skill in sync: if a
-change alters the contract, the endpoints, or the setup steps, update the
-matching reference file in the same change.
+module and committing it with the change. The zip's `skill.json` carries
+the deployed commit, `schema_version`, and `field_count` it was built
+from. If the live `get_wiki_contract` disagrees with this skill, the
+live contract wins. When working inside the Memit repository: if a
+change alters the contract, the endpoints, or the setup steps, update
+the matching reference file in the same change — a stale shipped skill
+is a bug.

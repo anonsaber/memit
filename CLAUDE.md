@@ -1,1 +1,1 @@
-docs/default-en/AGENTS.md
+docs/AGENTS.md
