@@ -20,7 +20,7 @@ truth, not this file):
   (attachments) + Vectorize (one vector per page, bge-m3 via Workers AI,
   for semantic search). No Redis, no Docker/Kubernetes in the reference
   deployment.
-- Contract: flat v1, 36 required top-level fields, zero nesting. Schema
+- Contract: flat v1, 37 required top-level fields, zero nesting. Schema
   version 1. Field count may grow; always discover it live.
 - LLM review is server-side over an OpenAI-compatible endpoint. The
   reference deployment uses a self-hosted gateway, not Workers AI.
@@ -86,7 +86,7 @@ Optional: Dex OIDC and Cloudflare Email Routing.
 These are checked by the server (structural validation + LLM review). A
 submission that breaks them is rejected whole; no version is created.
 
-- **All 36 fields are required.** There are no optional fields. When a
+- **All 37 fields are required.** There are no optional fields. When a
   value genuinely cannot be determined, the field may carry `unknown` only
   where the contract allows it, and only with evidence: state which
   materials were checked, their exact locations, and why they are
@@ -116,7 +116,7 @@ submission that breaks them is rejected whole; no version is created.
 
 ## References
 
-- `references/contract.md` — the 36-field flat v1 contract, condensed.
+- `references/contract.md` — the 37-field flat v1 contract, condensed.
 - `references/usage.md` — MCP tool catalog and the read/search/submit/
   email/maintenance flows.
 - `references/setup.md` — self-hosting: deploy, D1/R2, LLM, identity,

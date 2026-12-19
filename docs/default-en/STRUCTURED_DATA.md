@@ -1,4 +1,4 @@
-# Structured Data (v1 Horizontal-Vertical Weaving / 连横合纵 36-Field Flat Contract)
+# Structured Data (v1 Horizontal-Vertical Weaving / 连横合纵 37-Field Flat Contract)
 
 This specification defines the `schema_version = 1` converged universal flat Wiki version contract.
 
@@ -6,8 +6,8 @@ This specification defines the `schema_version = 1` converged universal flat Wik
 
 Memit is designed for AI agents and both technical and non-technical knowledge workers (operations, engineering, HR, finance, legal, product, and personal knowledge). Its data model follows two complementary principles called **Horizontal-Vertical Weaving (连横合纵)**, governed by the **flat-first First Principle** (no nested structures unless strictly unavoidable and personally approved):
 
-1. **Horizontal Flattening (连横 — Converged 36-Field Single-Level Plane)**:
-   - Every piece of page metadata and structured evidence sits on a single top-level plane registered in `FIELD_REGISTRY` (currently 36 converged, zero-overlap, domain-agnostic required fields).
+1. **Horizontal Flattening (连横 — Converged 37-Field Single-Level Plane)**:
+   - Every piece of page metadata and structured evidence sits on a single top-level plane registered in `FIELD_REGISTRY` (currently 37 converged, zero-overlap, domain-agnostic required fields (including quality_score)).
    - There are no optional fields, no 2nd-level grouping objects, no 3rd-level polymorphic `blocks[].value` wrappers, and no domain-locked mandatory fields.
    - Adding a new universal mandatory field requires adding one `FieldSpec` line to `FIELD_REGISTRY`, automatically updating JSON Schema validation, `/mcp` auto-discovery, dynamic field counts, citation checks, FTS5 indexing, and health scans.
 2. **Vertical Weaving (合纵 — First-Class `tags` Correlation & Graph Weaving)**:
@@ -72,7 +72,7 @@ Every entry in these 8 converged, domain-agnostic top-level `string[]` fields MU
 - **Conflicts (1 field)**:
   - `conflicts`: Format `[open|resolved] <description> [^src-1,src-2]`, requiring at least two distinct locatable sources.
 
-## 5. Relationships and maintenance (5 flat fields)
+## 5. Relationships and maintenance (6 flat fields)
 
 | Field | Type | Purpose and constraints |
 | --- | --- | --- |
@@ -81,6 +81,7 @@ Every entry in these 8 converged, domain-agnostic top-level `string[]` fields MU
 | update_reason | enum | One of create, new_material, correction, environment_change, relation_maintenance or metadata_maintenance. Chinese values are accepted and normalized. |
 | review_by | date | Estimated validity date (`YYYY-MM-DD`) presented to readers without requiring reminders. |
 | review_basis | string | Basis for `review_by` and triggers/events requiring re-verification. |
+| quality_score | number | Evidence & quality score: a finite decimal in `[0, 100]`, or `-1`. Clients typically submit `-1` as the required placeholder; the server-side scorer overwrites it with the real score whenever available (`-1` remains only when the Decisions API is unavailable). |
 
 ## 6. Flat 1-level core entities (6 arrays, zero multi-level nesting)
 
@@ -98,4 +99,4 @@ Across `text_blocks`, `code_blocks`, `asset_blocks`, and `inclusion_blocks`:
 
 ## MCP auto-discovery before the first submission
 
-Connecting to `/mcp` dynamically publishes the latest active API/schema version, `FIELD_REGISTRY` field count (`36`), canonical `tags` style rules (`centos7`, `jenkins`, `jdk`, etc.), flat citation syntax, allowed `unknown` fields, allowed empty arrays, and rejection consequences.
+Connecting to `/mcp` dynamically publishes the latest active API/schema version, `FIELD_REGISTRY` field count (`37`), canonical `tags` style rules (`centos7`, `jenkins`, `jdk`, etc.), flat citation syntax, allowed `unknown` fields, allowed empty arrays, and rejection consequences.

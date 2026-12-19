@@ -442,7 +442,7 @@ export const FIELD_REGISTRY: readonly FieldSpec[] = [
   f("decisions", "cited_list", "Chosen approaches/policies, considered alternatives, tradeoffs, and rationale ending with [^src-id].", false, true, false, [], null),
   f("claims", "claim_list", "Verifiable claims: '[quote|observation|inference] #<block_id> <statement> [^src-id]'.", false, true, false, [], null),
   f("conflicts", "conflict_list", "Source disagreements: '[open|resolved] <description> [^s1,s2]'.", false, true, false, [], null),
-  // 5. Relationships and maintenance (5)
+  // 5. Relationships and maintenance (6)
   f("relations", "relation_list", "Flat explicit graph relations '<registered_type>:<target_page_id>' (deduplicated).", false, true, true, REGISTERED_RELATION_TYPES, null),
   f("changed_blocks", "str_list", "Added, modified, or removed block IDs (deduplicated; revision=1 lists all).", false, true, true, [], null),
   f("update_reason", "enum", "Primary reason for this version.", false, false, false, UPDATE_REASONS, null),

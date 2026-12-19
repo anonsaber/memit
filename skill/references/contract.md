@@ -1,15 +1,15 @@
 # Memit v1 contract (condensed reference)
 
 > Mirror of `docs/default-en/STRUCTURED_DATA.md` in the Memit repository
-> (`schema_version = 1`, 36 fields). The live contract returned by the
+> (`schema_version = 1`, 37 fields). The live contract returned by the
 > `get_wiki_contract` MCP tool always wins over this file. If the field
-> count there is larger than 36, the contract has grown: read the new
+> count there is larger than 37, the contract has grown: read the new
 > fields from the tool output, do not guess them.
 
 ## Design: Horizontal-Vertical Weaving (连横合纵)
 
 - **连横 (horizontal):** all page metadata and structured evidence lie flat
-  on one top level. 36 required fields, zero semantic overlap, no optional
+  on one top level. 37 required fields, zero semantic overlap, no optional
   fields, no second-level grouping objects, no third-level polymorphic
   `blocks[].value`. A new mandatory field is one added `FieldSpec` row in
   `FIELD_REGISTRY`; it then flows automatically into JSON Schema
@@ -19,7 +19,7 @@
   `page_tags` index), permission matching, version-tag conflict detection
   (e.g. `centos7` vs `centos8`), and graph edges (`shared_tag`).
 
-## The 36 fields
+## The 37 fields
 
 ### 1. Version and permission (7 scalars)
 
@@ -68,7 +68,7 @@ arrays `[]` are allowed where the material has no record.
 - `claims` — format: `[quote|observation|inference] #<block_id> <conclusion> [^src-id]`; must cite at least one block id of this version.
 - `conflicts` — format: `[open|resolved] <disagreement> [^src-1,src-2]`; must cite at least 2 independently locatable sources.
 
-### 5. Relations and maintenance (5 flat fields)
+### 5. Relations and maintenance (6 flat fields)
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -77,6 +77,7 @@ arrays `[]` are allowed where the material has no record.
 | `update_reason` | enum | `create` / `new_material` / `correction` / `environment_change` / `relation_maintenance` / `metadata_maintenance` (Chinese values accepted and normalized) |
 | `review_by` | date | Expected shelf-life date (`YYYY-MM-DD`). Shown to readers; no reminders are ever sent. |
 | `review_basis` | string | Basis for the shelf-life estimate and the conditions/events that should trigger re-verification. |
+| `quality_score` | number | Evidence & quality score: a finite decimal in `[0, 100]`, or `-1`. Clients typically submit `-1` as the required placeholder; the server-side scorer overwrites it with the real score whenever available (`-1` remains only when the Decisions API is unavailable). |
 
 ### 6. Single-level entity arrays (6 arrays, no nesting)
 

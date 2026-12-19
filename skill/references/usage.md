@@ -72,7 +72,7 @@ as a hint to consider merging next time.
 
 ## 3. Submit (MCP)
 
-1. Build the page object: all 36 fields, flat, citations on every fact
+1. Build the page object: all 37 fields, flat, citations on every fact
    string, canonical tags, `review_by` + `review_basis`. See
    `references/contract.md`.
 2. `validate_wiki_page` with `{"page": {...}}`. Fix every error it
@@ -152,7 +152,7 @@ HTTP equivalents: `GET /api/v1/maintenance/health`,
 ## 6. Common mistakes
 
 - Submitting without calling `get_wiki_contract` first, then wondering
-  why a field is rejected (the contract may have grown past 36 fields).
+  why a field is rejected (the contract may have grown past 37 fields).
 - Creating a new page when `find_similar_pages` already found one, or
   renaming `page_id` after a `similar_page_exists` / `version_conflict`
   rejection instead of updating the existing page.
