@@ -67,10 +67,14 @@ for (const rel of DOC_FILES) {
 }
 
 // 5. CJK whitelist: docs and skill/*.md may contain CJK only in
-// whitelisted spots (the 连横合纵 product terms, tag examples, and
-// explicitly marked bilingual contexts).
+// whitelisted spots (product terms like the weaving names, tag examples,
+// Chinese input forms, and the language switcher label).
 const CJK_RE = /[\u4e00-\u9fff]/;
-const CJK_ALLOW = /连横合纵|连横|合纵|财务报销|入职流程|暂无|待定|未找到|简体中文/;
+const CJK_ALLOW = new RegExp(
+  ["连横合纵", "连横", "合纵", "财务报销", "入职流程", "暂无", "待定", "未找到", "简体中文"]
+    .map((s) => s.replace(/[\s\S]/g, (ch) => "\\u" + ch.codePointAt(0).toString(16).padStart(4, "0")))
+    .join("|")
+);
 for (const rel of DOC_FILES) {
   if (rel.startsWith("README.zh-CN")) continue;
   const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
