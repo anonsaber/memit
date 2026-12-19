@@ -6,14 +6,15 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "build:meta": "node scripts/write_build_info.mjs",
     "build:assets": "node scripts/generate_skill_package.mjs",
+    "build:meta": "node scripts/write_build_info.mjs",
     "build:passwords": "node scripts/generate_common_passwords.mjs",
     "check:brand": "node scripts/check_brand.mjs",
-    "prebuild": "npm run build:meta"
+    "check:docs": "node scripts/check_docs.mjs",
+    "prebuild": "npm run build:meta",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",

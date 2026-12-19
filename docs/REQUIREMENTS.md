@@ -1,6 +1,10 @@
 # Basic Requirements
 
-See [pain points](PAIN_POINTS.md) for scenarios and [structured data](STRUCTURED_DATA.md) for the formal version contract.
+See [STRUCTURED_DATA.md](STRUCTURED_DATA.md) for the formal version contract.
+
+## Problem statement (condensed pain points)
+
+Knowledge capture fails in practice for eleven recurring reasons, which Memit's contract answers field by field: optional fields are never completed (everything is required); context is lost months later (every page records what problem it solved and why it was kept); writing burden (agents, not humans, fill the contract); isolated records (tags, relations, and graph weaving); repeated work (similar-page search before write); mixed media (asset and PDF handling with original retention); lost provenance (evidence citations with locators); content expiry (mandatory estimated validity date, shown without reminders); tag drift (canonical slug rules); scattered subjects (one page per subject, merged not appended); lost exploration (chat/terminal output becomes a wiki page). Traceability demands every change keep a version with rationale, and reuse demands stable fragment anchors rather than line-number references. Full scenarios: git history of `PAIN_POINTS.md` (removed 2026-12-19).
 
 ## Access
 

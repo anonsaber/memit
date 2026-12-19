@@ -32,10 +32,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Type-check and brand guard
+      - name: Type-check, brand guard, and docs guard
         run: |
           npm run typecheck
           npm run check:brand
+          npm run check:docs
 
       - name: Run unit & workerd tests
         run: npm test
