@@ -4,6 +4,7 @@ import type { D1Migration } from "@cloudflare/vitest-pool-workers";
 import { buildApp } from "../src/index.js";
 import { MemoryBlobStore } from "../src/wiki/blobs.js";
 import { D1EmailAssetStore, D1QueryStore, D1WikiStorage } from "../src/wiki/storage/d1-wiki-store.js";
+import { resetSchemaMigrationCache } from "../src/wiki/storage/migrations.js";
 import {
   D1SettingsStore,
   D1UserStore,
@@ -33,11 +34,13 @@ export function getTestEnv(): TestEnv {
 }
 
 export async function resetTestDatabase(): Promise<D1Database> {
+  resetSchemaMigrationCache();
   const testEnv = getTestEnv();
   const db = testEnv.WIKI_DB;
   await applyD1Migrations(db, testEnv.TEST_MIGRATIONS);
 
   const tables = [
+    "schema_migrations",
     "pages_fts",
     "page_tags",
     "page_sources",

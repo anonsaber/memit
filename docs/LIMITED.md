@@ -16,7 +16,7 @@ Verified traps hit while building and operating Memit. Format: forbidden path | 
 | --- | --- | --- |
 | Long `SELECT ... UNION ALL SELECT ...` chains in one statement | `too many terms in compound SELECT: SQLITE_ERROR [code: 7500]` (all D1 tiers) | Split multi-table diagnostics/counts into separate queries or smaller batches |
 | Two sequential reads for token auth; writing `last_used_at` on every call | Free tier daily row-read/write quotas; read/write amplification | `D1UserSettingsStore::getTokenAndUserByHash` single `JOIN`; `TOKEN_LAST_USED_THROTTLE_SECONDS = 900` throttle; isolate-local access-rule cache invalidated on rule writes (`src/wiki/auth/users.ts`) |
-| `wrangler d1 migrations apply --remote` from the deploy token | A `CLOUDFLARE_API_TOKEN` scoped to Workers deployment fails with API error `code: 7403` | D1 migrations are intentionally excluded from CI (`.github/workflows/deploy.yml`); an authorized operator applies them manually |
+| `wrangler d1 migrations apply --remote` from the deploy token | A `CLOUDFLARE_API_TOKEN` scoped to Workers deployment fails with API error `code: 7403` | D1 migrations are intentionally excluded from CI (`.github/workflows/deploy.yml`); Memit runs forward-only schema migrations automatically in the application layer on first D1 access (`src/wiki/storage/migrations.ts::ensureD1Migrations`) with isolate-level caching (zero manual `wrangler d1 migrations apply` required) |
 
 ## Cloudflare Vectorize
 

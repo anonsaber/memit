@@ -47,7 +47,7 @@ Memit 把约束直接卡在**写入之前**，让 Agent 的记忆沉淀为人类
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/anonsaber/memit)
 
-3. 部署完成后，直接在浏览器打开你部署好的 Worker 下的 `/admin` 页面，创建首个管理员账号（免邮箱验证）并配置审核模型（`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`）、开放注册开关及邮件/OIDC 等全部运行配置——所有配置直接保存在 D1 中（首次访问会自动兜底建表）。注意：公开示例站（`https://memit.motofans.club`）已关闭自助注册（`allow_self_registration: false`），仅供只读体验；如需写入，请部署自己的实例，或先通过 `GET /api/v1/auth/status` / MCP `check_registration_status` 检查目标实例是否开放注册。完整命令行部署步骤见 [skill/references/setup.md](skill/references/setup.md)。
+3. 部署完成后，直接在浏览器打开你部署好的 Worker 下的 `/admin` 页面，创建首个管理员账号（免邮箱验证）并配置审核模型（`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`）、开放注册开关及邮件/OIDC 等全部运行配置——所有配置直接保存在 D1 中（应用层会在首次访问 D1 时自动执行单向前进的数据库迁移，无需手动运行 `wrangler d1 migrations apply`）。注意：公开示例站（`https://memit.motofans.club`）已关闭自助注册（`allow_self_registration: false`），仅供只读体验；如需写入，请部署自己的实例，或先通过 `GET /api/v1/auth/status` / MCP `check_registration_status` 检查目标实例是否开放注册。完整命令行部署步骤见 [skill/references/setup.md](skill/references/setup.md)。
 
 ## 写入与管理自己的实例
 

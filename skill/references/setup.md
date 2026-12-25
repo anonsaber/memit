@@ -15,10 +15,11 @@
 > **`metric = cosine`** for the new `memit-vectors` Vectorize index (required
 > for `@cf/baai/bge-m3`). No LLM keys or environment variables are needed
 > during deployment. Once deployed, open `https://<your-worker>/admin` in a
-> browser: it auto-bootstraps missing D1 tables if needed, lets the first
-> user create the administrator account **without email verification**, and
-> walks you through configuring your OpenAI-compatible LLM reviewer,
-> registration toggle, and personal MCP token.
+> browser: Memit runs forward-only D1 schema migrations automatically in the
+> application layer on first D1 access (zero manual `wrangler d1 migrations apply`
+> required), lets the first user create the administrator account **without
+> email verification**, and walks you through configuring your
+> OpenAI-compatible LLM reviewer, registration toggle, and personal MCP token.
 
 ## Prerequisites
 
@@ -69,14 +70,11 @@ wrangler r2 bucket create memit-wiki-blobs
 wrangler vectorize create memit-vectors --dimensions 1024 --metric cosine
 ```
 
-Apply the migrations (they live in `migrations/`, numbered `0001` to
-`0011`: initial schema, email and assets, FTS5 search and maintenance,
-page tags, page sources, users and tokens, email verification, site
-settings, OAuth, page scores, quality-score backfill):
-
-```bash
-wrangler d1 migrations apply memit-wiki --remote
-```
+Schema migrations (`migrations/0001` through `0012`) run automatically and
+forward-only in the application layer on first D1 access
+(`src/wiki/storage/migrations.ts::ensureD1Migrations`, tracked in
+`schema_migrations` with isolate-level caching). No manual
+`wrangler d1 migrations apply` step or CI D1 credential is required.
 
 ## 3. Configure the LLM endpoint
 

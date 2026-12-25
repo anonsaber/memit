@@ -1504,7 +1504,7 @@ export function createWikiMcpServer(deps: McpToolsDeps, sec: SecurityState): Ser
     {
       name: "memit",
       title: BRAND_NAME,
-      version: "1.1.0",
+      version: "1.2.0",
       description:
         "Evidence-backed, AI-native structured wiki with flat page contract, citations, and MCP.",
       websiteUrl: origin,

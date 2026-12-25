@@ -25,6 +25,7 @@ import {
 } from "./wiki/auth/users.js";
 import { type BlobStore, MemoryBlobStore, R2BlobStore } from "./wiki/blobs.js";
 import { cleanupOrphanAssets } from "./wiki/assets.js";
+import { ensureD1Migrations } from "./wiki/storage/migrations.js";
 import {
   getAppleTouchIconPngBytes,
   getFaviconIcoBytes,
@@ -1046,6 +1047,7 @@ export default {
     env: WorkerEnv,
     _ctx: ExecutionContext,
   ): Promise<void> {
+    await ensureD1Migrations(env.WIKI_DB);
     const envelopeFrom = String(message.from || "");
     const envelopeTo = String(message.to || "");
     const emailStore = new D1EmailAssetStore(env.WIKI_DB);
@@ -1086,6 +1088,7 @@ export default {
     env: WorkerEnv,
     _ctx: ExecutionContext,
   ): Promise<void> {
+    await ensureD1Migrations(env.WIKI_DB);
     const storage = new D1WikiStorage(env.WIKI_DB);
     const queryStore = new D1QueryStore(env.WIKI_DB);
     const userStore = new D1UserStore(env.WIKI_DB);

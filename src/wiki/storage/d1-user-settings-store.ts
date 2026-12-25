@@ -2,7 +2,7 @@
  * Cloudflare D1 UserStore, SiteSettingsStore, and RuntimeConfigHolder.
  */
 
-import { ensureD1OAuthSchema, ensureD1Schema } from "./bootstrap";
+import { ensureD1Migrations } from "./migrations";
 import { DEFAULT_SCORER_MODEL } from "../scorer";
 import {
   DuplicateEmailError,
@@ -328,10 +328,11 @@ export class D1SettingsStore implements SiteSettingsStore {
   constructor(private readonly db: D1Database) {}
 
   async ensureSchema(): Promise<void> {
-    await ensureD1Schema(this.db);
+    await ensureD1Migrations(this.db);
   }
 
   async getAll(): Promise<Record<string, string>> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare("SELECT setting_key, setting_value FROM site_settings")
       .all<{ setting_key: string; setting_value: string }>();
@@ -343,6 +344,7 @@ export class D1SettingsStore implements SiteSettingsStore {
   }
 
   async setMany(updates: Record<string, string>, updatedAt: string): Promise<void> {
+    await ensureD1Migrations(this.db);
     const stmts: D1PreparedStatement[] = [];
     for (const [key, value] of Object.entries(updates)) {
       if (!SETTING_KEYS.has(key)) {
@@ -395,13 +397,7 @@ export class RuntimeConfigHolder {
       this._current = resolveRuntimeConfig(this.envDefaults, {});
       return this._current;
     }
-    let dbSettings: Record<string, string>;
-    try {
-      dbSettings = await this.store.getAll();
-    } catch {
-      await this.store.ensureSchema();
-      dbSettings = await this.store.getAll();
-    }
+    const dbSettings = await this.store.getAll();
     this.loaded = true;
     this._current = resolveRuntimeConfig(this.envDefaults, dbSettings);
     return this._current;
@@ -481,17 +477,10 @@ function rowToOAuthCode(row: Record<string, unknown>): OAuthCodeRecord {
 }
 
 export class D1UserStore implements UserStore {
-  private oauthSchemaEnsured = false;
-
   constructor(private readonly db: D1Database) {}
 
-  private async ensureOAuthSchema(): Promise<void> {
-    if (this.oauthSchemaEnsured) return;
-    await ensureD1OAuthSchema(this.db);
-    this.oauthSchemaEnsured = true;
-  }
-
   async countUsers(): Promise<number> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT COUNT(*) AS cnt FROM users")
       .first<{ cnt: number }>();
@@ -499,6 +488,7 @@ export class D1UserStore implements UserStore {
   }
 
   async getUserById(userId: string): Promise<UserRecord | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT * FROM users WHERE user_id = ?")
       .bind(userId)
@@ -507,6 +497,7 @@ export class D1UserStore implements UserStore {
   }
 
   async getUserByEmail(email: string): Promise<UserRecord | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT * FROM users WHERE email = ?")
       .bind(email.trim().toLowerCase())
@@ -515,6 +506,7 @@ export class D1UserStore implements UserStore {
   }
 
   async createUser(user: UserRecord): Promise<UserRecord> {
+    await ensureD1Migrations(this.db);
     const rolesJson = JSON.stringify([...user.roles].sort());
     try {
       await this.db
@@ -547,6 +539,7 @@ export class D1UserStore implements UserStore {
   }
 
   async createInitialAdminUser(user: UserRecord): Promise<UserRecord | null> {
+    await ensureD1Migrations(this.db);
     const rolesJson = JSON.stringify([...user.roles].sort());
     const res = await this.db
       .prepare(
@@ -580,6 +573,7 @@ export class D1UserStore implements UserStore {
     passwordHash: string | null,
     updatedAt: string,
   ): Promise<UserRecord | null> {
+    await ensureD1Migrations(this.db);
     const rolesJson = JSON.stringify([...roles].sort());
     const res = await this.db
       .prepare(
@@ -594,19 +588,16 @@ export class D1UserStore implements UserStore {
   }
 
   async markEmailVerified(userId: string): Promise<boolean> {
-    try {
-      const res = await this.db
-        .prepare("UPDATE users SET email_verified = 1 WHERE user_id = ?")
-        .bind(userId)
-        .run();
-      return Number(res.meta?.changes ?? 0) === 1;
-    } catch (exc) {
-      if (String(exc).includes("no such column")) return false;
-      throw exc;
-    }
+    await ensureD1Migrations(this.db);
+    const res = await this.db
+      .prepare("UPDATE users SET email_verified = 1 WHERE user_id = ?")
+      .bind(userId)
+      .run();
+    return Number(res.meta?.changes ?? 0) === 1;
   }
 
   async listUsers(limit: number): Promise<UserRecord[]> {
+    await ensureD1Migrations(this.db);
     const bounded = Math.max(1, Math.min(limit, 200));
     const res = await this.db
       .prepare("SELECT * FROM users ORDER BY created_at DESC LIMIT ?")
@@ -616,6 +607,7 @@ export class D1UserStore implements UserStore {
   }
 
   async createToken(token: UserTokenRecord): Promise<UserTokenRecord> {
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         `INSERT INTO user_tokens (
@@ -640,6 +632,7 @@ export class D1UserStore implements UserStore {
   }
 
   async getTokenAndUserByHash(tokenHash: string): Promise<[UserTokenRecord, UserRecord] | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare(
         `SELECT
@@ -679,6 +672,7 @@ export class D1UserStore implements UserStore {
   }
 
   async touchTokenLastUsed(tokenId: string, usedAt: string): Promise<void> {
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare("UPDATE user_tokens SET last_used_at = ? WHERE token_id = ?")
       .bind(usedAt, tokenId)
@@ -686,6 +680,7 @@ export class D1UserStore implements UserStore {
   }
 
   async listTokensForUser(userId: string, includeRevoked: boolean): Promise<UserTokenRecord[]> {
+    await ensureD1Migrations(this.db);
     const sql = includeRevoked
       ? "SELECT * FROM user_tokens WHERE user_id = ? ORDER BY created_at DESC"
       : "SELECT * FROM user_tokens WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC";
@@ -698,6 +693,7 @@ export class D1UserStore implements UserStore {
     ownerUserId: string | null,
     revokedAt: string,
   ): Promise<boolean> {
+    await ensureD1Migrations(this.db);
     const res =
       ownerUserId === null
         ? await this.db
@@ -718,6 +714,7 @@ export class D1UserStore implements UserStore {
     tokenKind: TokenKind | null,
     revokedAt: string,
   ): Promise<number> {
+    await ensureD1Migrations(this.db);
     const res =
       tokenKind === null
         ? await this.db
@@ -734,6 +731,7 @@ export class D1UserStore implements UserStore {
   }
 
   async purgeExpiredTokens(nowIso: string): Promise<number> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare(
         `DELETE FROM user_tokens
@@ -746,7 +744,7 @@ export class D1UserStore implements UserStore {
   }
 
   async createOAuthClient(client: OAuthClientRecord): Promise<OAuthClientRecord> {
-    await this.ensureOAuthSchema();
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         `INSERT INTO oauth_clients (
@@ -770,7 +768,7 @@ export class D1UserStore implements UserStore {
   }
 
   async getOAuthClient(clientId: string): Promise<OAuthClientRecord | null> {
-    await this.ensureOAuthSchema();
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT * FROM oauth_clients WHERE client_id = ?")
       .bind(clientId)
@@ -782,7 +780,7 @@ export class D1UserStore implements UserStore {
     ownerUserId: string,
     includeRevoked: boolean,
   ): Promise<OAuthClientRecord[]> {
-    await this.ensureOAuthSchema();
+    await ensureD1Migrations(this.db);
     const sql = includeRevoked
       ? "SELECT * FROM oauth_clients WHERE owner_user_id = ? ORDER BY created_at DESC"
       : "SELECT * FROM oauth_clients WHERE owner_user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC";
@@ -795,7 +793,7 @@ export class D1UserStore implements UserStore {
     ownerUserId: string | null,
     revokedAt: string,
   ): Promise<boolean> {
-    await this.ensureOAuthSchema();
+    await ensureD1Migrations(this.db);
     const res =
       ownerUserId === null
         ? await this.db
@@ -814,7 +812,7 @@ export class D1UserStore implements UserStore {
   }
 
   async createOAuthCode(code: OAuthCodeRecord): Promise<OAuthCodeRecord> {
-    await this.ensureOAuthSchema();
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         `INSERT INTO oauth_codes (
@@ -839,7 +837,7 @@ export class D1UserStore implements UserStore {
   }
 
   async consumeOAuthCode(codeHash: string, nowIso: string): Promise<OAuthCodeRecord | null> {
-    await this.ensureOAuthSchema();
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare(
         `UPDATE oauth_codes

@@ -7,7 +7,7 @@
 
 import { normalizeContractEnums } from "./contract";
 import { FetchJsonPoster, type HttpJsonPoster } from "./review";
-import { ensureD1PageScoresSchema } from "./storage/bootstrap";
+import { ensureD1Migrations } from "./storage/migrations";
 
 // [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred. The MCP implementation prioritizes
 // Python Workers and the official Python SDK. The LLM endpoint and model are configurable through
@@ -376,36 +376,32 @@ export async function getStoredPageScore(
   db: D1Database,
   pageId: string,
 ): Promise<StoredPageScore | null> {
-  try {
-    const row = await db
-      .prepare("SELECT * FROM page_scores WHERE page_id = ?")
-      .bind(pageId)
-      .first<Record<string, unknown>>();
-    if (!row) return null;
-    return {
-      page_id: String(row.page_id),
-      revision: Number(row.revision),
-      scorer_model: String(row.scorer_model),
-      overall_score: Number(row.overall_score),
-      evidence_score: Number(row.evidence_score),
-      grounding_score: Number(row.grounding_score),
-      freshness_score: Number(row.freshness_score),
-      needs_maintenance_prob: Number(row.needs_maintenance_prob),
-      confidence: Number(row.confidence),
-      scored_at: String(row.scored_at),
-      next_review_at: String(row.next_review_at),
-    };
-  } catch (err) {
-    if (String(err).includes("no such table")) return null;
-    throw err;
-  }
+  await ensureD1Migrations(db);
+  const row = await db
+    .prepare("SELECT * FROM page_scores WHERE page_id = ?")
+    .bind(pageId)
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  return {
+    page_id: String(row.page_id),
+    revision: Number(row.revision),
+    scorer_model: String(row.scorer_model),
+    overall_score: Number(row.overall_score),
+    evidence_score: Number(row.evidence_score),
+    grounding_score: Number(row.grounding_score),
+    freshness_score: Number(row.freshness_score),
+    needs_maintenance_prob: Number(row.needs_maintenance_prob),
+    confidence: Number(row.confidence),
+    scored_at: String(row.scored_at),
+    next_review_at: String(row.next_review_at),
+  };
 }
 
 export async function upsertPageScore(
   db: D1Database,
   record: StoredPageScore,
 ): Promise<void> {
-  await ensureD1PageScoresSchema(db);
+  await ensureD1Migrations(db);
   await db
     .prepare(
       `INSERT INTO page_scores (
@@ -453,7 +449,7 @@ export async function runScheduledPageScoringBatch(opts: {
   batchSize: number;
   nowIso: string;
 }): Promise<BatchScoringSummary> {
-  await ensureD1PageScoresSchema(opts.db);
+  await ensureD1Migrations(opts.db);
   const limit = Math.min(50, Math.max(1, Math.floor(opts.batchSize)));
   const due = await opts.db
     .prepare(

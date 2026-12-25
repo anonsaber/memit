@@ -18,6 +18,7 @@ import {
   DEFAULT_MCP_MAX_ASSET_SIZE_MB,
   type RuntimeSiteConfig,
 } from "./storage/d1-user-settings-store";
+import { ensureD1Migrations } from "./storage/migrations";
 import type { EmailAssetStore, StoredAsset } from "./storage/types";
 
 export const BYTES_PER_MB = 1024 * 1024;
@@ -417,6 +418,7 @@ export async function cleanupOrphanAssets(opts: {
   const cutoffDate = new Date(nowDate.getTime() - retentionDays * 24 * 60 * 60 * 1000);
   const cutoffIso = cutoffDate.toISOString().replace(/\.\d{3}Z$/, "Z");
 
+  await ensureD1Migrations(opts.db);
   const candidates = await opts.emailStore.listExpiredDirectAssets(cutoffIso, 200);
   if (candidates.length === 0) {
     return {

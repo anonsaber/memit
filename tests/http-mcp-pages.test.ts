@@ -168,7 +168,7 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (35 tools)",
     expect(installerText).toContain("/download/skill.zip");
 
     // 7. MCP Registry server.json manifest constraints (40 <= description <= 100, icon, website, repo, remote)
-    expect(serverManifest.version).toBe("1.1.0");
+    expect(serverManifest.version).toBe("1.2.0");
     expect(serverManifest.description.length).toBeGreaterThanOrEqual(40);
     expect(serverManifest.description.length).toBeLessThanOrEqual(100);
     expect(serverManifest.icons.length).toBeGreaterThanOrEqual(2);
@@ -209,7 +209,7 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (35 tools)",
     };
     expect(initLegacyJson.result).toBeTruthy();
     const serverInfo = initLegacyJson.result.serverInfo;
-    expect(serverInfo.version).toBe("1.1.0");
+    expect(serverInfo.version).toBe("1.2.0");
     expect(typeof serverInfo.description === "string" && serverInfo.description.length > 0).toBe(true);
     expect(serverInfo.websiteUrl?.startsWith("https://")).toBe(true);
     expect(serverInfo.icons?.length).toBeGreaterThanOrEqual(2);

@@ -1,10 +1,10 @@
 /**
  * Cloudflare D1 implementations of WikiStorage, EmailAssetStore, and QueryStore.
- * 100% compatible with migrations/0001..0009 (19 tables including FTS5).
+ * Compatible with migrations/0001..0012 via the forward-only migration engine.
  */
 
 import { type AccessRule, deserializeRule, serializeRule } from "../auth/policy";
-import { ensureD1AssetUploaderColumn } from "./bootstrap";
+import { ensureD1Migrations } from "./migrations";
 import {
   UPDATE_REASON_ALIASES,
   extractAllRelations,
@@ -88,6 +88,7 @@ export class D1WikiStorage implements WikiStorage {
   constructor(private readonly db: D1Database) {}
 
   async getPageState(pageId: string): Promise<StoredPageState | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare(
         `SELECT p.*, r.payload_json,
@@ -112,6 +113,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async getRevision(pageId: string, revision: number): Promise<Record<string, unknown> | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT payload_json FROM page_revisions WHERE page_id = ? AND revision = ?")
       .bind(pageId, revision)
@@ -123,6 +125,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async listRevisions(pageId: string): Promise<Record<string, unknown>[]> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare(
         `SELECT page_id, revision, schema_version, recorded_at, actor_id,
@@ -148,6 +151,7 @@ export class D1WikiStorage implements WikiStorage {
     savedAt: string,
     authorRule: AccessRule | null = null,
   ): Promise<StoredPageState> {
+    await ensureD1Migrations(this.db);
     const pageId = String(page.page_id);
     const revision = Number(page.revision);
     const payloadJson = stableJson(page);
@@ -401,6 +405,7 @@ export class D1WikiStorage implements WikiStorage {
     lockedBy: string | null,
     lockedAt: string | null,
   ): Promise<boolean> {
+    await ensureD1Migrations(this.db);
     if (lockedBy !== null) {
       const res = await this.db
         .prepare(
@@ -420,6 +425,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async softDelete(pageId: string, deletedAt: string): Promise<boolean> {
+    await ensureD1Migrations(this.db);
     const results = await this.db.batch([
       this.db
         .prepare(
@@ -446,6 +452,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async listAccessRules(): Promise<AccessRule[]> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare("SELECT rule_json FROM access_rules ORDER BY rowid ASC")
       .all<{ rule_json: string }>();
@@ -455,6 +462,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async upsertAccessRule(rule: AccessRule, updatedAt: string): Promise<void> {
+    await ensureD1Migrations(this.db);
     const encoded = stableJson(serializeRule(rule));
     await this.db
       .prepare(
@@ -470,6 +478,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async deleteAccessRule(ruleId: string): Promise<boolean> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare("DELETE FROM access_rules WHERE rule_id = ?")
       .bind(ruleId)
@@ -478,6 +487,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async recordReviewLog(entry: ReviewLogEntry): Promise<void> {
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         `INSERT INTO review_logs (
@@ -502,6 +512,7 @@ export class D1WikiStorage implements WikiStorage {
   }
 
   async listReviewLogs(pageId: string): Promise<ReviewLogEntry[]> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare("SELECT * FROM review_logs WHERE page_id = ? ORDER BY created_at ASC")
       .bind(pageId)
@@ -561,19 +572,21 @@ export class D1EmailAssetStore implements EmailAssetStore {
   constructor(private readonly db: D1Database) {}
 
   async saveAsset(asset: StoredAsset): Promise<StoredAsset> {
+    await ensureD1Migrations(this.db);
     const existing = await this.db
       .prepare("SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?")
       .bind(asset.sha256, asset.asset_id)
       .first<Record<string, unknown>>();
     if (existing) return rowToAsset(existing);
     const uploadedBy = asset.uploaded_by ?? null;
-    const insertSql = `INSERT INTO assets (
-         asset_id, sha256, blob_key, media_type, filename,
-         size_bytes, source_email_id, uploaded_by, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-    const runInsert = () =>
-      this.db
-        .prepare(insertSql)
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO assets (
+             asset_id, sha256, blob_key, media_type, filename,
+             size_bytes, source_email_id, uploaded_by, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
         .bind(
           asset.asset_id,
           asset.sha256,
@@ -586,27 +599,8 @@ export class D1EmailAssetStore implements EmailAssetStore {
           asset.created_at,
         )
         .run();
-    try {
-      await runInsert();
     } catch (exc) {
       const msg = String(exc);
-      if (msg.includes("no such column")) {
-        await ensureD1AssetUploaderColumn(this.db);
-        try {
-          await runInsert();
-        } catch (retryExc) {
-          const retryMsg = String(retryExc);
-          if (retryMsg.includes("UNIQUE") || retryMsg.includes("PRIMARY KEY")) {
-            const retry = await this.db
-              .prepare("SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?")
-              .bind(asset.sha256, asset.asset_id)
-              .first<Record<string, unknown>>();
-            if (retry) return rowToAsset(retry);
-          }
-          throw retryExc;
-        }
-        return { ...asset, uploaded_by: uploadedBy };
-      }
       if (msg.includes("UNIQUE") || msg.includes("PRIMARY KEY")) {
         const retry = await this.db
           .prepare("SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?")
@@ -620,6 +614,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async getAsset(assetId: string): Promise<StoredAsset | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT * FROM assets WHERE asset_id = ?")
       .bind(assetId)
@@ -628,6 +623,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async getAssetBySha256(sha256: string): Promise<StoredAsset | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT * FROM assets WHERE sha256 = ?")
       .bind(sha256)
@@ -636,6 +632,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async listExpiredDirectAssets(cutoffIso: string, limit = 100): Promise<StoredAsset[]> {
+    await ensureD1Migrations(this.db);
     const bounded = Math.max(1, Math.min(limit, 500));
     const res = await this.db
       .prepare(
@@ -650,6 +647,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async countAssetsByBlobKey(blobKey: string): Promise<number> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT COUNT(*) AS cnt FROM assets WHERE blob_key = ?")
       .bind(blobKey)
@@ -658,6 +656,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async deleteAsset(assetId: string): Promise<boolean> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare("DELETE FROM assets WHERE asset_id = ?")
       .bind(assetId)
@@ -666,6 +665,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async savePendingEmail(record: PendingEmailRecord): Promise<PendingEmailRecord> {
+    await ensureD1Migrations(this.db);
     const existing = await this.db
       .prepare("SELECT * FROM pending_emails WHERE message_id = ?")
       .bind(record.message_id)
@@ -715,6 +715,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async getPendingEmail(emailId: string): Promise<PendingEmailRecord | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT * FROM pending_emails WHERE email_id = ?")
       .bind(emailId)
@@ -723,6 +724,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async listPendingEmails(includeCleared: boolean): Promise<PendingEmailRecord[]> {
+    await ensureD1Migrations(this.db);
     const sql = includeCleared
       ? "SELECT * FROM pending_emails ORDER BY received_at ASC"
       : "SELECT * FROM pending_emails WHERE status != 'cleared' ORDER BY received_at ASC";
@@ -735,6 +737,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
     actorId: string,
     claimedAt: string,
   ): Promise<PendingEmailRecord | null> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare(
         `UPDATE pending_emails
@@ -755,6 +758,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
     revision: number,
     idempotencyKey: string,
   ): Promise<void> {
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         `UPDATE pending_emails
@@ -769,6 +773,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async markPendingCleared(emailId: string, clearedAt: string): Promise<void> {
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         "UPDATE pending_emails SET status = 'cleared', text_body = '', cleared_at = ? WHERE email_id = ?",
@@ -778,6 +783,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async getIdempotencyRecord(idempotencyKey: string): Promise<IdempotencyRecord | null> {
+    await ensureD1Migrations(this.db);
     const row = await this.db
       .prepare("SELECT * FROM submission_idempotency WHERE idempotency_key = ?")
       .bind(idempotencyKey)
@@ -793,6 +799,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
   }
 
   async recordIdempotency(record: IdempotencyRecord): Promise<void> {
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         `INSERT OR IGNORE INTO submission_idempotency (
@@ -814,6 +821,7 @@ export class D1QueryStore implements QueryStore {
   constructor(private readonly db: D1Database) {}
 
   async listActivePages(): Promise<StoredPageState[]> {
+    await ensureD1Migrations(this.db);
     const pageRes = await this.db
       .prepare(
         `SELECT p.*, r.payload_json
@@ -850,6 +858,7 @@ export class D1QueryStore implements QueryStore {
   }
 
   async listActivePageSummaries(): Promise<PageSummary[]> {
+    await ensureD1Migrations(this.db);
     // [ACCEPTANCE]: 8. Cloudflare free-tier resources are preferred.
     // Query pages_fts once separately instead of LEFT JOIN pages_fts ON f.page_id = p.page_id,
     // because pages_fts.page_id is UNINDEXED in FTS5 and joining it causes an O(N^2) full scan.
@@ -902,6 +911,7 @@ export class D1QueryStore implements QueryStore {
   }
 
   async listActivePageRelations(): Promise<[string, string, string][]> {
+    await ensureD1Migrations(this.db);
     const res = await this.db
       .prepare(
         `SELECT pr.from_page_id, pr.relation_type, pr.to_page_id
@@ -918,6 +928,7 @@ export class D1QueryStore implements QueryStore {
   async searchActivePagesFts(rawQuery: string, limit: number): Promise<StoredPageState[]> {
     const ftsQuery = buildSafeFtsQuery(rawQuery);
     if (!ftsQuery) return [];
+    await ensureD1Migrations(this.db);
     const bounded = Math.max(1, Math.min(limit, 100));
     try {
       const res = await this.db
@@ -952,6 +963,7 @@ export class D1QueryStore implements QueryStore {
   ): Promise<StoredPageState[]> {
     const cleanTags = [...new Set(tags.map((t) => String(t).trim()).filter(Boolean))].slice(0, 50);
     if (cleanTags.length === 0) return [];
+    await ensureD1Migrations(this.db);
     const placeholders = cleanTags.map(() => "?").join(", ");
     const bounded = Math.max(1, Math.min(limit, 200));
 
@@ -1000,6 +1012,7 @@ export class D1QueryStore implements QueryStore {
   ): Promise<StoredPageState[]> {
     const cleanRef = sourceRef.trim();
     if (!cleanRef) return [];
+    await ensureD1Migrations(this.db);
     const bounded = Math.max(1, Math.min(limit, 200));
     const cleanLoc = (locatorPrefix ?? "").trim();
 
@@ -1047,6 +1060,7 @@ export class D1QueryStore implements QueryStore {
   }
 
   async recordMaintenanceRun(record: MaintenanceRunRecord): Promise<void> {
+    await ensureD1Migrations(this.db);
     await this.db
       .prepare(
         `INSERT INTO maintenance_runs (
@@ -1070,6 +1084,7 @@ export class D1QueryStore implements QueryStore {
   }
 
   async listMaintenanceRuns(limit: number): Promise<MaintenanceRunRecord[]> {
+    await ensureD1Migrations(this.db);
     const bounded = Math.max(1, Math.min(limit, 50));
     const res = await this.db
       .prepare("SELECT * FROM maintenance_runs ORDER BY created_at DESC LIMIT ?")
