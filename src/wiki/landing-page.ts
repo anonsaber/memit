@@ -5,6 +5,9 @@
  * initial render and client-side language toggling, avoiding mirrored copy drift.
  */
 
+import { CLIENT_ICONS } from "./client-icons.js";
+import { en } from "./locales/en.js";
+import { zh } from "./locales/zh.js";
 import {
   BRAND_NAME,
   brandMark,
@@ -15,13 +18,11 @@ import {
   svgIcon,
   type UiLang,
 } from "./page-style.js";
-import { en } from "./locales/en.js";
-import { zh } from "./locales/zh.js";
 
 export const LANDING_I18N: Record<UiLang, typeof en.landing> = {
   en: en.landing,
   zh: zh.landing,
-}
+};
 
 const JSON_LD_EN_DESCRIPTION =
   "Evidence-backed, AI-native structured wiki built for AI agents first and auditable by humans.";
@@ -41,47 +42,186 @@ function buildJsonLd(lang: UiLang): string {
 }
 
 const LANDING_CSS = `
-:root{--ease-out:cubic-bezier(0.22,1,0.36,1)}
+:root{
+  --ink:#0f172a; --ink-sub:#475569; --ink-muted:#64748b;
+  --emerald:#16a34a; --emerald-dark:#15803d; --blue:#2563eb; --blue-hover:#1d4ed8;
+  --pill-bg:#ffffff; --pill-fg:#334155; --pill-border:#e2e8f0;
+  --mcp-bg:#dcfce7; --mcp-fg:#15803d; --mcp-border:#86efac;
+  --eyebrow-bg:#eff6ff; --eyebrow-fg:#2563eb; --eyebrow-border:#bfdbfe;
+  --card-bg:#ffffff; --card-code-bg:#f0fdf4; --card-code-border:#86efac; --card-code-fg:#15803d;
+  --tag-bg:#eff6ff; --tag-fg:#2563eb; --divider:#e2e8f0;
+  --tile-bg:#ffffff; --tile-border:#dfe4ec; --tile-shadow:0 6px 16px rgba(15,23,42,.08);
+  --hero-grad:linear-gradient(145deg,#ffffff 0%,#f0f7ff 52%,#f0fdf4 100%);
+  --dot-color:rgba(15,23,42,.065);
+  --glow-green:rgba(22,163,74,.14); --glow-blue:rgba(37,99,235,.13);
+  --card-shadow:0 28px 70px rgba(37,99,235,.15),0 12px 32px rgba(22,163,74,.13);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ink:#f1f5f9; --ink-sub:#cbd5e1; --ink-muted:#94a3b8;
+    --emerald:#22c55e; --emerald-dark:#4ade80; --blue:#60a5fa; --blue-hover:#3b82f6;
+    --pill-bg:#161c2a; --pill-fg:#cbd5e1; --pill-border:#283247;
+    --mcp-bg:#0d291a; --mcp-fg:#4ade80; --mcp-border:#1d5c36;
+    --eyebrow-bg:#13203b; --eyebrow-fg:#93c5fd; --eyebrow-border:#253d6e;
+    --card-bg:#111622; --card-code-bg:#0c2217; --card-code-border:#1f5e39; --card-code-fg:#86efac;
+    --tag-bg:#13203b; --tag-fg:#93c5fd; --divider:#232d42;
+    --tile-bg:#f8fafc; --tile-border:#334155; --tile-shadow:0 6px 16px rgba(0,0,0,.35);
+    --hero-grad:linear-gradient(145deg,#0b0e17 0%,#0f172a 55%,#0b1a16 100%);
+    --dot-color:rgba(226,232,240,.06);
+    --glow-green:rgba(22,163,74,.16); --glow-blue:rgba(37,99,235,.18);
+    --card-shadow:0 24px 64px rgba(0,0,0,.55);
+  }
+}
 html{-webkit-text-size-adjust:100%}
-.page-shell{
-  min-height:100dvh;display:grid;
-  grid-template-columns:minmax(0,44%) minmax(0,56%);
+body{
+  background:var(--hero-grad);color:var(--ink);
+  min-height:100dvh;overflow-x:hidden;
 }
-.side-art{
-  position:sticky;top:0;height:100dvh;overflow:hidden;
-  border-right:1px solid var(--line);background-color:var(--surface-2);
-  background-image:repeating-linear-gradient(to bottom,
-    transparent 0,transparent 31px,
-    color-mix(in srgb,var(--line) 55%,transparent) 31px,
-    color-mix(in srgb,var(--line) 55%,transparent) 32px);
+.landing-bg{
+  position:relative;min-height:100dvh;overflow:hidden;
+  display:flex;flex-direction:column;
 }
-.side-nodes{position:absolute;color:var(--accent);opacity:.28;pointer-events:none}
-.side-nodes.tr{top:24px;right:24px}
-.side-nodes.bl{bottom:24px;left:24px;transform:rotate(180deg)}
-.wrap{width:100%;max-width:46rem;margin:0 auto;padding:0 3rem;min-width:0;display:flex;flex-direction:column;min-height:100dvh}
-.wrap main{flex:1}
+.bg-dots{
+  position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:radial-gradient(var(--dot-color) 1.3px,transparent 1.3px);
+  background-size:32px 32px;
+}
+.bg-glow{
+  position:fixed;width:720px;height:720px;border-radius:50%;
+  pointer-events:none;z-index:0;
+}
+.bg-glow.green{
+  top:-240px;right:-160px;
+  background:radial-gradient(circle,var(--glow-green) 0%,transparent 65%);
+}
+.bg-glow.blue{
+  bottom:-260px;left:-180px;
+  background:radial-gradient(circle,var(--glow-blue) 0%,transparent 65%);
+}
+.shell{
+  position:relative;z-index:1;width:100%;max-width:76rem;
+  margin:0 auto;padding:0 2rem;min-height:100dvh;
+  display:flex;flex-direction:column;
+}
+.shell main{flex:1;display:flex;align-items:center}
 header.top{
   display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding:24px 0;border-bottom:1px solid var(--line);
+  padding:24px 0;
 }
-.wordmark{display:inline-flex;align-items:center;gap:12px}
-.wordmark .dot{color:var(--accent)}
-.top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.hero{padding-top:4rem}
-.hero h1{
-  margin:0;max-width:40rem;font-size:2.5rem;line-height:1.2;
-  font-weight:600;letter-spacing:-.02em;text-wrap:balance;
+.wordmark{
+  display:inline-flex;align-items:center;gap:12px;
+  font-size:1.5rem;font-weight:800;letter-spacing:-.04em;color:var(--ink);
 }
-.hero .sub{
-  margin:1.5rem 0 0;max-width:36rem;font-size:1.125rem;line-height:1.65;
-  color:var(--muted);text-wrap:pretty;
+.top-right{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.nav-pills{display:flex;align-items:center;gap:8px}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:6px 14px;border-radius:999px;font-size:.8125rem;font-weight:600;
+  line-height:1.25;white-space:nowrap;border:1px solid var(--pill-border);
+  background:var(--pill-bg);color:var(--pill-fg);
+  transition:border-color 150ms var(--ease),background-color 150ms var(--ease);
 }
-.cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:2rem}
-.btn-primary{background:var(--accent);color:var(--on-accent);border:1px solid transparent}
-.btn-primary:hover{background:var(--accent-hover)}
-.hero .btn{min-height:52px;padding:14px 28px;border-radius:12px;font-size:1rem;font-weight:600}
+a.pill:hover{text-decoration:none;border-color:var(--blue);color:var(--blue)}
+.pill-mcp{background:var(--mcp-bg);color:var(--mcp-fg);border-color:var(--mcp-border)}
+.pill-eyebrow{
+  background:var(--eyebrow-bg);color:var(--eyebrow-fg);border-color:var(--eyebrow-border);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.75rem;font-weight:700;letter-spacing:.04em;padding:7px 14px;
+}
+.top-actions{display:flex;align-items:center;gap:8px}
+.hero-grid{
+  width:100%;padding:2.5rem 0 3rem;
+  display:grid;grid-template-columns:1.05fr 1fr;gap:3.5rem;align-items:center;
+}
+.hero-copy{display:flex;flex-direction:column;align-items:flex-start;gap:1.25rem;min-width:0}
+.hero-copy h1{
+  margin:0;font-size:clamp(2.35rem,4.6vw,3.85rem);font-weight:800;
+  line-height:1.08;letter-spacing:-.04em;color:var(--ink);text-wrap:balance;
+}
+.hl-green{color:var(--emerald)}
+.hl-blue{color:var(--blue)}
+.hero-sub{
+  margin:0;max-width:34rem;font-size:1.125rem;line-height:1.58;
+  color:var(--ink-sub);text-wrap:pretty;
+}
+.hero-sub .mention{font-weight:700;color:var(--blue)}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:.25rem}
+.btn-primary{
+  background:var(--blue);color:#ffffff;border:1px solid transparent;
+  min-height:48px;padding:12px 26px;border-radius:12px;
+  font-size:1rem;font-weight:600;
+  box-shadow:0 10px 24px rgba(37,99,235,.22);
+}
+@media (hover:hover){.btn-primary:hover{background:var(--blue-hover)}}
+.works-strip{
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:.5rem;
+}
+.works-label{
+  font-size:.875rem;font-weight:700;color:var(--ink-muted);margin-right:4px;
+}
+.client-tile{
+  width:42px;height:42px;border-radius:12px;
+  background:var(--tile-bg);border:1.5px solid var(--tile-border);
+  box-shadow:var(--tile-shadow);
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.client-tile svg{display:block;width:22px;height:22px}
+.showcase-frame{
+  border-radius:24px;padding:2.5px;min-width:0;
+  background:linear-gradient(135deg,#a3e635,#16a34a 35%,#2563eb 75%,#22d3ee);
+  box-shadow:var(--card-shadow);
+}
+.showcase-card{
+  border-radius:21.5px;background:var(--card-bg);padding:1.75rem;
+  display:flex;flex-direction:column;gap:1.125rem;
+}
+.sc-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+}
+.sc-tool{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.9375rem;font-weight:700;color:var(--ink);
+}
+.sc-valid{
+  padding:4px 12px;border-radius:999px;font-size:.75rem;font-weight:700;
+  background:var(--mcp-bg);color:var(--mcp-fg);border:1px solid var(--mcp-border);
+  white-space:nowrap;
+}
+.sc-code{
+  padding:14px 16px;border-radius:14px;
+  background:var(--card-code-bg);
+  border:1.5px solid var(--card-code-border);
+  border-left:4px solid var(--emerald);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.8125rem;line-height:1.6;color:var(--card-code-fg);
+  overflow-x:auto;
+}
+.sc-meta{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
+.sc-tags{display:flex;flex-wrap:wrap;gap:6px}
+.sc-tag{
+  padding:3px 10px;border-radius:999px;font-size:.75rem;font-weight:600;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  background:var(--tag-bg);color:var(--tag-fg);
+}
+.sc-rev{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.75rem;font-weight:600;color:var(--ink-muted);
+}
+.sc-divider{height:1px;background:var(--divider)}
+.sc-retrieval{display:flex;flex-direction:column;gap:6px}
+.sc-ret-label{
+  font-size:.6875rem;font-weight:800;letter-spacing:.08em;color:var(--ink-muted);
+}
+.sc-answer{font-size:1.0625rem;font-weight:700;line-height:1.42;color:var(--ink)}
+.sc-answer .ans-em{color:var(--emerald-dark)}
+.sc-cite{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.8125rem;font-weight:700;color:var(--blue);
+}
 .modal-backdrop{
-  position:fixed;inset:0;background:rgba(11,13,20,.5);z-index:50;
+  position:fixed;inset:0;background:rgba(11,13,20,.55);z-index:50;
   display:none;align-items:flex-start;justify-content:center;padding:4rem 1rem 1rem;
 }
 .modal-backdrop.open{display:flex}
@@ -100,167 +240,15 @@ header.top{
 }
 .modal textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .modal .cta-row{margin-top:1.25rem}
-.flow-brand{
-  position:absolute;top:40px;left:40px;display:flex;align-items:center;gap:16px;
-  color:var(--text);
+.site-foot{margin-top:2rem}
+@media (max-width:960px){
+  .hero-grid{grid-template-columns:1fr;gap:2.5rem;padding:1.5rem 0 2.5rem}
+  .shell main{align-items:flex-start}
 }
-.flow-brand .brand-mark{width:56px;height:56px;border-radius:16px}
-.flow-brand .brand-mark svg{width:36px;height:36px}
-.flow-brand .brand-text{display:flex;flex-direction:column;gap:2px}
-.flow-brand .brand-name{font-size:1.875rem;font-weight:600;letter-spacing:-.01em;line-height:1.15}
-.flow-brand .brand-tag{font-size:.875rem;color:var(--muted);line-height:1.4}
-.flow-brand .dot{color:var(--accent)}
-.flow{
-  position:absolute;inset:0;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:0;padding:128px 32px 48px;
-}
-.flow-card{
-  --step:var(--accent);
-  width:min(360px,100%);padding:16px 20px;border-radius:16px;
-  background:var(--surface);
-  border:1px solid var(--line-strong);
-  box-shadow:0 4px 16px rgba(17,24,39,.07);
-  display:flex;gap:14px;align-items:flex-start;
-  font-size:.9375rem;line-height:1.45;color:var(--text);
-  opacity:.86;animation:flow-on 14s var(--ease-out) infinite;
-}
-.flow-card.c2{--step:#0e7490}
-.flow-card.c3{--step:#b45309}
-.flow-card.c4{--step:#15803d}
-.flow-card.c5{--step:#db2777}
-@media (prefers-color-scheme:dark){
-  .flow-card{box-shadow:none}
-  .flow-card.c2{--step:#67e8f9}
-  .flow-card.c3{--step:#fbbf24}
-  .flow-card.c4{--step:#4ade80}
-  .flow-card.c5{--step:#f472b6}
-}
-.flow-chip{
-  flex-shrink:0;width:40px;height:40px;border-radius:12px;
-  display:flex;align-items:center;justify-content:center;
-  color:var(--step);
-  background:color-mix(in srgb,var(--step) 13%,var(--surface));
-  animation:flow-chip 14s var(--ease-out) infinite;
-}
-.flow-chip svg{width:20px;height:20px}
-.flow-body{flex:1;min-width:0}
-.flow-head{display:flex;align-items:baseline;gap:8px}
-.flow-step{
-  font-size:.75rem;font-weight:600;color:var(--step);
-  font-variant-numeric:tabular-nums;letter-spacing:.04em;
-}
-.flow-title{font-weight:600}
-.flow-card small{display:block;margin-top:2px;font-size:.8125rem;font-weight:400;color:var(--muted)}
-.flow-link{position:relative;width:2px;height:28px;background:var(--line-strong)}
-.flow-link::after{
-  content:"";position:absolute;left:50%;top:0;width:6px;height:6px;
-  border-radius:50%;background:var(--accent);
-  transform:translate(-50%,0);opacity:0;
-  animation:flow-dot 14s var(--ease-out) infinite;
-}
-.flow-link.l1::after{animation-delay:1.8s}
-.flow-link.l2::after{animation-delay:4.2s}
-.flow-link.l4::after{animation-delay:9s}
-.flow-link.back{
-  width:132px;height:28px;background:none;
-  border-left:2px dashed var(--warn-text);border-bottom:2px dashed var(--warn-text);
-  border-bottom-left-radius:14px;margin-right:228px;
-  animation:flow-back 14s linear infinite;
-}
-.flow-link.back::after{
-  content:"";position:absolute;left:-5px;top:-2px;width:0;height:0;
-  border-left:4px solid transparent;border-right:4px solid transparent;
-  border-bottom:7px solid var(--warn-text);background:none;border-radius:0;
-  transform:none;opacity:.55;animation:flow-back-head 14s var(--ease-out) infinite;
-}
-.flow-bar{
-  position:relative;height:8px;margin-top:12px;border-radius:4px;
-  background:var(--surface-2);overflow:hidden;
-}
-.flow-bar i{display:block;height:100%;width:0;border-radius:4px;background:#0e7490;animation:flow-fill 14s var(--ease-out) infinite}
-@media (prefers-color-scheme:dark){.flow-bar i{background:#67e8f9}}
-.flow-bar::after{
-  content:"";position:absolute;inset:0;
-  background-image:repeating-linear-gradient(to right,
-    transparent 0,transparent calc(10% - 1px),
-    var(--surface) calc(10% - 1px),var(--surface) 10%);
-}
-.flow-pct{margin-left:auto;font-variant-numeric:tabular-nums;color:#0e7490;font-weight:600}
-@media (prefers-color-scheme:dark){.flow-pct{color:#67e8f9}}
-.flow-pct::after{content:"62%";animation:flow-pct 14s steps(1) infinite}
-.flow-card.c1,.flow-card.c1 .flow-chip{animation-delay:0s}
-.flow-card.c2,.flow-card.c2 .flow-chip{animation-delay:2.2s}
-.flow-card.c3,.flow-card.c3 .flow-chip{animation-delay:4.6s}
-.flow-card.c4,.flow-card.c4 .flow-chip{animation-delay:7s}
-.flow-card.c5,.flow-card.c5 .flow-chip{animation-delay:9.4s}
-@keyframes flow-on{
-  0%,4%{opacity:.86;transform:none;border-color:var(--line-strong)}
-  8%,20%{opacity:1;transform:translateY(-2px);
-    border-color:color-mix(in srgb,var(--step) 55%,var(--line-strong));
-    box-shadow:0 12px 28px rgba(17,24,39,.13)}
-  26%,100%{opacity:.86;transform:none;border-color:var(--line-strong)}
-}
-@keyframes flow-chip{
-  0%,4%{background:color-mix(in srgb,var(--step) 13%,var(--surface));color:var(--step)}
-  8%,20%{background:var(--step);color:#ffffff}
-  26%,100%{background:color-mix(in srgb,var(--step) 13%,var(--surface));color:var(--step)}
-}
-@keyframes flow-dot{
-  0%,2%{opacity:0;transform:translate(-50%,0)}
-  5%{opacity:1}
-  11%,100%{opacity:0;transform:translate(-50%,22px)}
-}
-@keyframes flow-back{
-  0%,32%{opacity:.45}
-  38%,52%{opacity:1}
-  58%,100%{opacity:.45}
-}
-@keyframes flow-back-head{
-  0%,32%{opacity:.4;transform:translateY(14px)}
-  42%,52%{opacity:1;transform:translateY(0)}
-  58%,100%{opacity:.4;transform:translateY(0)}
-}
-@keyframes flow-fill{
-  0%,16%{width:62%} 24%,58%{width:62%}
-  66%,100%{width:100%}
-}
-@keyframes flow-pct{
-  0%,58%{content:"62%"} 66%,100%{content:"100%"}
-}
-.flow-graph{position:relative;display:flex;gap:28px;margin-top:14px;align-items:center;padding-left:2px}
-.flow-graph::before{
-  content:"";position:absolute;left:7px;right:7px;top:50%;height:2px;
-  background:var(--line-strong);transform:translateY(-50%);
-}
-.flow-graph i{position:relative;width:12px;height:12px;border-radius:50%;background:var(--accent);opacity:.35;animation:flow-node 14s var(--ease-out) infinite}
-.flow-graph i:nth-child(2){background:#0e7490;animation-delay:.3s}
-.flow-graph i:nth-child(3){background:#b45309;animation-delay:.6s}
-.flow-graph i:nth-child(4){background:#15803d;animation-delay:.9s}
-.flow-graph i:nth-child(5){background:#db2777;animation-delay:1.2s}
-@keyframes flow-node{
-  0%,66%{opacity:.35;transform:scale(1)}
-  74%,92%{opacity:1;transform:scale(1.3)}
-  100%{opacity:.35;transform:scale(1)}
-}
-@media (prefers-reduced-motion:reduce){
-  .flow-card,.flow-chip,.flow-bar i,.flow-pct::after,.flow-graph i,
-  .flow-link::after,.flow-link.back,.flow-link.back::after{animation:none}
-  .flow-card{opacity:1}
-  .flow-bar i{width:100%}
-  .flow-pct::after{content:"100%"}
-  .flow-graph i{opacity:1}
-  .flow-link::after{display:none}
-  .flow-link.back,.flow-link.back::after{opacity:1}
-}
-@media (max-width:59.99rem){
-  .page-shell{display:block}
-  .side-art{display:none}
-  .wrap{max-width:56rem;padding:0 1.25rem}
-  .hero{padding-top:2.5rem}
-}
-@media (max-width:40rem){
-  .hero h1{font-size:1.875rem}
-  .hero .sub{font-size:1.0625rem}
+@media (max-width:640px){
+  .shell{padding:0 1.25rem}
+  .nav-pills{display:none}
+  .showcase-card{padding:1.25rem}
   .modal{padding:24px 20px}
   .modal-backdrop{padding-top:2rem}
 }
@@ -280,6 +268,13 @@ export function buildLandingHtml(
   return html;
 }
 
+function renderClientStrip(): string {
+  return CLIENT_ICONS.map(
+    (c) =>
+      `<span class="client-tile" title="${escapeHtml(c.label)}" aria-label="${escapeHtml(c.label)}">${c.svg}</span>`,
+  ).join("");
+}
+
 function renderLandingHtml(lang: UiLang): string {
   const t = LANDING_I18N[lang];
   const esc = escapeHtml;
@@ -291,7 +286,7 @@ function renderLandingHtml(lang: UiLang): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="${esc(t.hero_sub!)}">
+<meta name="description" content="${esc(t.hero_sub)}">
 <link rel="canonical" href="https://memit.motofans.club/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="${BRAND_NAME}">
@@ -309,55 +304,83 @@ ${faviconLink()}
 <style>${PAGE_STYLE}${LANDING_CSS}</style>
 </head>
 <body>
-<div class="page-shell">
-  <aside class="side-art" aria-hidden="true">
-    <svg class="side-nodes tr" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 100 L60 55 L105 70 M60 55 L85 15" stroke-dasharray="3 5"/><circle cx="20" cy="100" r="4" fill="currentColor" stroke="none"/><circle cx="60" cy="55" r="5" fill="currentColor" stroke="none"/><circle cx="105" cy="70" r="4" fill="currentColor" stroke="none"/><circle cx="85" cy="15" r="3" fill="currentColor" stroke="none"/></svg>
-    <svg class="side-nodes bl" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 100 L60 55 L105 70 M60 55 L85 15" stroke-dasharray="3 5"/><circle cx="20" cy="100" r="4" fill="currentColor" stroke="none"/><circle cx="60" cy="55" r="5" fill="currentColor" stroke="none"/><circle cx="105" cy="70" r="4" fill="currentColor" stroke="none"/><circle cx="85" cy="15" r="3" fill="currentColor" stroke="none"/></svg>
-    <div class="flow-brand">${brandMark()}<span class="brand-text"><span class="brand-name">${BRAND_NAME}<span class="dot">.</span></span><span class="brand-tag" data-i18n="brand_tag">${esc(t.brand_tag!)}</span></span></div>
-    <div class="flow">
-      <div class="flow-card c1"><span class="flow-chip">${svgIcon("cpu")}</span><div class="flow-body"><div class="flow-head"><span class="flow-step">01</span><span class="flow-title" data-i18n="flow_1">${esc(t.flow_1!)}</span></div><small data-i18n="flow_1s">${esc(t.flow_1s!)}</small></div></div>
-      <div class="flow-link l1"></div>
-      <div class="flow-card c2"><span class="flow-chip">${svgIcon("check")}</span><div class="flow-body"><div class="flow-head"><span class="flow-step">02</span><span class="flow-title" data-i18n="flow_2">${esc(t.flow_2!)}</span><span class="flow-pct"></span></div><div class="flow-bar"><i></i></div><small data-i18n="flow_2s">${esc(t.flow_2s!)}</small></div></div>
-      <div class="flow-link l2"></div>
-      <div class="flow-card c3"><span class="flow-chip">${svgIcon("shield")}</span><div class="flow-body"><div class="flow-head"><span class="flow-step">03</span><span class="flow-title" data-i18n="flow_3">${esc(t.flow_3!)}</span></div><small data-i18n="flow_3s">${esc(t.flow_3s!)}</small></div></div>
-      <div class="flow-link back"></div>
-      <div class="flow-card c4"><span class="flow-chip">${svgIcon("check")}</span><div class="flow-body"><div class="flow-head"><span class="flow-step">04</span><span class="flow-title" data-i18n="flow_4">${esc(t.flow_4!)}</span></div><small data-i18n="flow_4s">${esc(t.flow_4s!)}</small></div></div>
-      <div class="flow-link l4"></div>
-      <div class="flow-card c5"><span class="flow-chip">${svgIcon("logo")}</span><div class="flow-body"><div class="flow-head"><span class="flow-step">05</span><span class="flow-title" data-i18n="flow_5">${esc(t.flow_5!)}</span></div><div class="flow-graph"><i></i><i></i><i></i><i></i><i></i></div><small data-i18n="flow_5s">${esc(t.flow_5s!)}</small></div></div>
-    </div>
-  </aside>
-<div class="wrap">
-  <header class="top">
-    <div class="wordmark">${brandMark()}<span>${BRAND_NAME}<span class="dot">.</span></span></div>
-    <div class="top-actions">
-      <a class="icon-btn" id="dashLink" href="/dash" aria-label="${esc(t.sign_in!)}" title="${esc(t.sign_in!)}">${svgIcon("user")}</a>
-      <button class="icon-btn" id="langToggle" type="button" aria-label="${esc(t.toggle_label!)}" title="${esc(t.toggle_label!)}">${svgIcon("globe")}</button>
-    </div>
-  </header>
-
-  <main>
-    <div class="hero">
-      <h1 data-i18n="hero_headline">${esc(t.hero_headline!)}</h1>
-      <p class="sub" data-i18n="hero_sub">${esc(t.hero_sub!)}</p>
-      <div class="cta-row">
-        <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">${esc(t.cta_connect!)}</button>
+<div class="landing-bg">
+  <div class="bg-dots" aria-hidden="true"></div>
+  <div class="bg-glow green" aria-hidden="true"></div>
+  <div class="bg-glow blue" aria-hidden="true"></div>
+  <div class="shell">
+    <header class="top">
+      <div class="wordmark">${brandMark()}<span>${BRAND_NAME}</span></div>
+      <div class="top-right">
+        <div class="nav-pills">
+          <a class="pill" href="https://github.com/anonsaber/memit" target="_blank" rel="noopener" data-i18n="nav_oss">${esc(t.nav_oss)}</a>
+          <span class="pill pill-mcp" data-i18n="nav_mcp">${esc(t.nav_mcp)}</span>
+        </div>
+        <div class="top-actions">
+          <a class="icon-btn" id="dashLink" href="/dash" aria-label="${esc(t.sign_in)}" title="${esc(t.sign_in)}">${svgIcon("user")}</a>
+          <button class="icon-btn" id="langToggle" type="button" aria-label="${esc(t.toggle_label)}" title="${esc(t.toggle_label)}">${svgIcon("globe")}</button>
+        </div>
       </div>
-    </div>
-  </main>
+    </header>
 
-  ${pageFooter(lang)}
-</div>
+    <main>
+      <section class="hero-grid">
+        <div class="hero-copy">
+          <span class="pill pill-eyebrow" data-i18n="hero_pill">${esc(t.hero_pill)}</span>
+          <h1 id="heroHeadline">${esc(t.hero_h1_pre)}<span class="${esc(t.hero_h1_a_cls)}">${esc(t.hero_h1_a)}</span>${esc(t.hero_h1_mid)}<span class="${esc(t.hero_h1_b_cls)}">${esc(t.hero_h1_b)}</span></h1>
+          <p class="hero-sub" id="heroSub">${esc(t.hero_sub_pre)}<span class="mention">${esc(t.hero_sub_mention)}</span>${esc(t.hero_sub_post)}</p>
+          <div class="cta-row">
+            <button class="btn btn-primary" id="installBtn" type="button" data-i18n="cta_connect">${esc(t.cta_connect)}</button>
+          </div>
+          <div class="works-strip">
+            <span class="works-label" data-i18n="works_with">${esc(t.works_with)}</span>
+            ${renderClientStrip()}
+          </div>
+        </div>
+
+        <div class="showcase-frame">
+          <div class="showcase-card">
+            <div class="sc-head">
+              <span class="sc-tool">memit:validate_wiki_page</span>
+              <span class="sc-valid" data-i18n="card_valid">${esc(t.card_valid)}</span>
+            </div>
+            <div class="sc-code">
+              <div>"page_id": "personal-s3-architecture",</div>
+              <div>"relations": ["relates_to:tech-radar-sftpgo"],</div>
+              <div>"citations": ["[^src-user-note]"]</div>
+            </div>
+            <div class="sc-meta">
+              <div class="sc-tags">
+                <span class="sc-tag">#storage</span>
+                <span class="sc-tag">#s3</span>
+                <span class="sc-tag">#rclone</span>
+              </div>
+              <span class="sc-rev" data-i18n="card_rev">${esc(t.card_rev)}</span>
+            </div>
+            <div class="sc-divider"></div>
+            <div class="sc-retrieval">
+              <div class="sc-ret-label" data-i18n="card_retrieval_label">${esc(t.card_retrieval_label)}</div>
+              <div class="sc-answer" id="cardAnswer">${esc(t.card_answer_pre)}<span class="ans-em">${esc(t.card_answer_em)}</span>${esc(t.card_answer_post)}</div>
+              <div class="sc-cite" data-i18n="card_backed_by">${esc(t.card_backed_by)}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    ${pageFooter(lang)}
+  </div>
 </div>
 
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <h2 id="modalTitle" data-i18n="modal_title">${esc(t.modal_title!)}</h2>
-    <p data-i18n="modal_body">${esc(t.modal_body!)}</p>
+    <h2 id="modalTitle" data-i18n="modal_title">${esc(t.modal_title)}</h2>
+    <p data-i18n="modal_body">${esc(t.modal_body)}</p>
     <textarea id="installPrompt" readonly></textarea>
     <div class="cta-row">
-      <button class="btn btn-primary" id="copyPromptBtn" type="button" data-i18n="modal_copy">${esc(t.modal_copy!)}</button>
-      <a class="btn btn-ghost" href="/download/skill.zip" data-i18n="modal_download">${esc(t.modal_download!)}</a>
-      <button class="btn btn-ghost" id="closeModalBtn" type="button" data-i18n="modal_close">${esc(t.modal_close!)}</button>
+      <button class="btn btn-primary" id="copyPromptBtn" type="button" data-i18n="modal_copy">${esc(t.modal_copy)}</button>
+      <a class="btn btn-ghost" href="/download/skill.zip" data-i18n="modal_download">${esc(t.modal_download)}</a>
+      <button class="btn btn-ghost" id="closeModalBtn" type="button" data-i18n="modal_close">${esc(t.modal_close)}</button>
     </div>
   </div>
 </div>
@@ -386,6 +409,21 @@ ${faviconLink()}
     return "en";
   }
 
+  function renderRichParts(el, parts) {
+    el.textContent = "";
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p.cls) {
+        var sp = document.createElement("span");
+        sp.className = p.cls;
+        sp.textContent = p.text;
+        el.appendChild(sp);
+      } else {
+        el.appendChild(document.createTextNode(p.text));
+      }
+    }
+  }
+
   function applyLang(next) {
     lang = next;
     var dict = I18N[lang];
@@ -396,6 +434,22 @@ ${faviconLink()}
       var key = nodes[i].getAttribute("data-i18n");
       if (dict[key] !== undefined) nodes[i].textContent = dict[key];
     }
+    renderRichParts(document.getElementById("heroHeadline"), [
+      { text: dict.hero_h1_pre },
+      { text: dict.hero_h1_a, cls: dict.hero_h1_a_cls },
+      { text: dict.hero_h1_mid },
+      { text: dict.hero_h1_b, cls: dict.hero_h1_b_cls }
+    ]);
+    renderRichParts(document.getElementById("heroSub"), [
+      { text: dict.hero_sub_pre },
+      { text: dict.hero_sub_mention, cls: "mention" },
+      { text: dict.hero_sub_post }
+    ]);
+    renderRichParts(document.getElementById("cardAnswer"), [
+      { text: dict.card_answer_pre },
+      { text: dict.card_answer_em, cls: "ans-em" },
+      { text: dict.card_answer_post }
+    ]);
     var dash = document.getElementById("dashLink");
     dash.setAttribute("aria-label", dict.sign_in);
     dash.title = dict.sign_in;

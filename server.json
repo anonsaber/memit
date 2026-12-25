@@ -9,6 +9,13 @@
   },
   "icons": [
     {
+      "src": "https://memit.motofans.club/icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "256x256"
+      ]
+    },
+    {
       "src": "https://memit.motofans.club/icon.svg",
       "mimeType": "image/svg+xml",
       "sizes": [
@@ -17,7 +24,7 @@
     }
   ],
   "websiteUrl": "https://memit.motofans.club",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "remotes": [
     {
       "type": "streamable-http",

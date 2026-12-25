@@ -48,7 +48,8 @@ HTTP equivalents exist under `/api/v1/`: `GET /pages/{id}`,
 `GET /pages/{id}/revisions`, `GET /pages/{id}/diff?from=1&to=2`,
 `GET /pages/{id}/impact`, `POST /pages/{id}/lock`,
 `POST /pages/{id}/unlock`, `DELETE /pages/{id}`,
-`GET /assets/{asset_id}`, `GET /search`, `POST /search/similar`,
+`POST /assets`, `GET /assets/{asset_id}` (add `?raw=true` for binary download),
+`GET /search`, `POST /search/similar`,
 `GET /tags`, `GET /tags/pages?tags=a,b&match=all`,
 `GET /sources/pages?ref=...&locator=...`, `GET /graph`,
 `POST /emails/ingest`.
@@ -98,7 +99,49 @@ same pipeline). Background agents that cannot speak MCP use this route.
 Page lifecycle tools: `lock_wiki_page` / `unlock_wiki_page` (lock is a
 separate permission from unlock), `delete_wiki_page`.
 
-## 4. Email ingestion
+## 4. Direct attachment uploads & asset retrieval
+
+Memit supports headless, AI-native attachment uploads (images, PDFs, logs,
+configs, Office docs, archives) to R2 without a browser upload form. Every
+upload returns an immutable `asset_id` (deduplicated by SHA-256).
+
+- **Discover live limits first**: `get_wiki_contract` returns
+  `max_asset_size_mb` / `max_asset_size_bytes` (HTTP/Skill limit, default
+  `5` MB, admin-configurable `1`-`50` MB in `/admin`),
+  `mcp_max_asset_size_mb` / `mcp_max_asset_size_bytes` (MCP inline limit,
+  default `2` MB, admin-configurable `1`-`10` MB), and
+  `orphan_asset_retention_days` (`7`).
+- **Local AI agents (shell available)**: use `scripts/upload_asset.py`:
+  `python3 scripts/upload_asset.py <base-url> <file-path> [--token <token>] [--media-type <mime>]`
+  (or `MEMIT_TOKEN` env var). It sends raw binary to `POST /api/v1/assets`
+  (which also accepts `multipart/form-data` with a `file` field).
+- **Web / cloud AI agents (MCP only)**: call MCP `upload_asset` with
+  `filename`, optional `media_type`, and either `content_base64` (binary)
+  or `content_text` (plain text logs/configs).
+- **Handling oversized files**:
+  - `file_too_large` (HTTP 413): inform the user the file exceeds the
+    administrator's `max_asset_size_mb` limit, and suggest compressing/splitting
+    the file (e.g., keeping only relevant PDF pages) or asking the admin to
+    raise `max_asset_size_mb` in `/admin`.
+  - `mcp_size_limit_exceeded` (HTTP 413): the file fits the site limit but
+    exceeds `mcp_max_asset_size_mb`. If a local shell is available, upload
+    via `scripts/upload_asset.py`; otherwise ask the user to compress/split
+    the file, use email ingestion, or ask the admin to adjust
+    `mcp_max_asset_size_mb` in `/admin`.
+- **Cite before expiry**: reference the returned `asset_id` in `attachments`,
+  `sources` (`kind: "file"`, `ref: "<asset_id>"`), and/or `asset_blocks` when
+  submitting the Wiki page. Uncited direct uploads are automatically purged
+  by the daily cron after 7 days; cited assets are retained permanently.
+- **Retrieving images and PDFs**:
+  - MCP `get_original_asset`: for `image/png`, `image/jpeg`, `image/webp`,
+    and `image/gif`, returns both metadata text and a native MCP `image`
+    content block so multimodal AI clients can inspect the image directly.
+    For PDFs, pass `locator` (e.g. `"page 7"`) and `extract_page: true`.
+  - HTTP `GET /api/v1/assets/{asset_id}?raw=true` (optional `&page_id=...`):
+    downloads the raw binary with `Content-Disposition: attachment`,
+    `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
+
+## 5. Email ingestion
 
 Memit accepts raw material by email (Cloudflare Email Routing delivers
 mail to the Email Worker). The flow:
@@ -122,7 +165,7 @@ mail to the Email Worker). The flow:
    cited originals remain independently retrievable. Clearing never
    deletes cited evidence.
 
-## 5. Maintenance (unattended agent updates)
+## 6. Maintenance (unattended agent updates)
 
 A daily cron (03:00 UTC on the reference deployment) runs a health scan;
 agents may also run it on demand:
@@ -149,7 +192,7 @@ HTTP equivalents: `GET /api/v1/maintenance/health`,
 `POST /api/v1/maintenance/update`, `GET /api/v1/maintenance/runs`,
 `POST /api/v1/maintenance/backfill-vectors`.
 
-## 6. Common mistakes
+## 7. Common mistakes
 
 - Submitting without calling `get_wiki_contract` first, then wondering
   why a field is rejected (the contract may have grown past what this

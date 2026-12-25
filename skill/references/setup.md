@@ -189,3 +189,17 @@ change. No R2 upload, no CI publish step. Details in `SKILL.md`
 (Freshness). A stale shipped skill is a bug: if a change alters the
 contract, endpoints, or setup steps, update the matching file under
 `skill/` in the same change.
+
+To install the skill locally at user level (for Claude Code, Antigravity,
+Codex, Cursor, OpenCode, Windsurf, or generic `~/.agents/skills/memit`),
+download `/download/install_skill.py` and run:
+
+```bash
+python3 install_skill.py https://memit.<subdomain>.workers.dev [--client <name>] [--target <path>] [--all] [--check] [--dry-run]
+```
+
+Without `--client` or `--target`, it detects the active AI client from
+environment variables first, then scans existing installed client
+directories on disk (falling back to `~/.agents/skills/memit`). On any
+network, archive, or permission error it prints manual download and unzip
+instructions pointing to `/download/skill.zip`.

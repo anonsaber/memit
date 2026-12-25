@@ -71,8 +71,10 @@ truth, not this file):
    firsthand verification strength, call `score_wiki_page` — pages backed by
    firsthand `observation`/`file`/`email` sources and `[passed]` execution
    verification score highest.)
-8. For email material, see the pending-email flow in
-   `references/usage.md`.
+8. For attachment uploads (images, PDFs, logs, configs) or email material,
+   see `references/usage.md` (local agents use `scripts/upload_asset.py` ->
+   `POST /api/v1/assets`; web/cloud agents use MCP `upload_asset`; check live
+   size limits in `get_wiki_contract`).
 
 ### B. Set up your own Memit
 
@@ -116,6 +118,8 @@ worth repeating here:
 - `references/auth.md` — identity adapters, the 8 actions, and rule
   conditions.
 - `scripts/check_memit.py` — stdlib-only deployment health check.
+- `scripts/upload_asset.py` — stdlib-only direct attachment uploader (`POST /api/v1/assets`).
+- `scripts/install_skill.py` — stdlib-only user-level skill installer (`GET /download/install_skill.py`); auto-detects the active client (`--client`, `--check`, `--dry-run`, `--all`, `--target`) and prints manual unzip steps on any failure.
 
 ## Freshness
 

@@ -127,10 +127,10 @@ for (const rel of listFiles("skill/scripts")) {
   if (/\bfrom __future__ import annotations\b/.test(text)) {
     errors.push(`${rel}: "from __future__ import annotations" requires Python 3.7+.`);
   }
-  if (/\bimport (?!json|sys|urllib|typing|re|os\b)[a-z0-9_]+/.test(text.replace(/^import (json|sys|urllib(?:\.\w+)?|typing|re|os)$/gm, ""))) {
-    // heuristic: flag imports outside the known stdlib set used by check_memit.py
+  if (/\bimport (?!io|json|sys|urllib|typing|re|os|zipfile\b)[a-z0-9_]+/.test(text.replace(/^import (io|json|sys|urllib(?:\.\w+)?|typing|re|os|zipfile)$/gm, ""))) {
+    // heuristic: flag imports outside the known stdlib set used by skill scripts
     const imported = [...text.matchAll(/^\s*import ([a-z0-9_.]+)/gm)].map((m) => m[1]);
-    const allowed = new Set(["json", "sys", "urllib.error", "urllib.request", "typing", "re", "os"]);
+    const allowed = new Set(["io", "json", "sys", "urllib.error", "urllib.request", "typing", "re", "os", "zipfile"]);
     for (const mod of imported) {
       if (!allowed.has(mod)) {
         errors.push(`${rel}: import "${mod}" outside the standard-library allowlist.`);

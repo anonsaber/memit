@@ -20,6 +20,36 @@ export const MIN_PASSWORD_LENGTH_FLOOR = 12;
 export const MIN_PASSWORD_LENGTH_CEILING = 128;
 export const MAX_PASSWORD_LENGTH = 256;
 
+export const DEFAULT_MAX_ASSET_SIZE_MB = 5;
+export const MIN_MAX_ASSET_SIZE_MB = 1;
+export const MAX_MAX_ASSET_SIZE_MB = 50;
+
+export const DEFAULT_MCP_MAX_ASSET_SIZE_MB = 2;
+export const MIN_MCP_MAX_ASSET_SIZE_MB = 1;
+export const MAX_MCP_MAX_ASSET_SIZE_MB = 10;
+
+export function resolveMaxAssetSizeMb(raw: unknown): number {
+  if (raw === null || raw === undefined) return DEFAULT_MAX_ASSET_SIZE_MB;
+  const s = String(raw).trim();
+  if (!/^\d+$/.test(s)) return DEFAULT_MAX_ASSET_SIZE_MB;
+  const val = Number(s);
+  if (val >= MIN_MAX_ASSET_SIZE_MB && val <= MAX_MAX_ASSET_SIZE_MB) {
+    return val;
+  }
+  return DEFAULT_MAX_ASSET_SIZE_MB;
+}
+
+export function resolveMcpMaxAssetSizeMb(raw: unknown): number {
+  if (raw === null || raw === undefined) return DEFAULT_MCP_MAX_ASSET_SIZE_MB;
+  const s = String(raw).trim();
+  if (!/^\d+$/.test(s)) return DEFAULT_MCP_MAX_ASSET_SIZE_MB;
+  const val = Number(s);
+  if (val >= MIN_MCP_MAX_ASSET_SIZE_MB && val <= MAX_MCP_MAX_ASSET_SIZE_MB) {
+    return val;
+  }
+  return DEFAULT_MCP_MAX_ASSET_SIZE_MB;
+}
+
 export function resolveMinPasswordLength(raw: unknown): number {
   if (raw === null || raw === undefined) return DEFAULT_MIN_PASSWORD_LENGTH;
   const s = String(raw).trim();
@@ -56,6 +86,8 @@ export const SETTING_KEYS = new Set<string>([
   "scorer_model",
   "scorer_api_key",
   "scorer_batch_size",
+  "max_asset_size_mb",
+  "mcp_max_asset_size_mb",
 ]);
 
 export interface EnvConfigDefaults {
@@ -84,6 +116,8 @@ export interface EnvConfigDefaults {
   readonly scorer_model?: string;
   readonly scorer_api_key?: string;
   readonly scorer_batch_size?: number;
+  readonly max_asset_size_mb?: number;
+  readonly mcp_max_asset_size_mb?: number;
 }
 
 export interface RuntimeSiteConfig {
@@ -116,6 +150,8 @@ export interface RuntimeSiteConfig {
   readonly scorer_api_key: string;
   readonly scorer_api_key_source: string;
   readonly scorer_batch_size: number;
+  readonly max_asset_size_mb: number;
+  readonly mcp_max_asset_size_mb: number;
 }
 
 export interface SiteSettingsStore {
@@ -229,6 +265,16 @@ export function resolveRuntimeConfig(
   );
   const scorerBatchSize = Number.isFinite(rawBatch) ? Math.min(50, Math.max(1, rawBatch)) : 10;
 
+  const maxAssetSizeMb =
+    dbSettings.max_asset_size_mb && dbSettings.max_asset_size_mb.trim()
+      ? resolveMaxAssetSizeMb(dbSettings.max_asset_size_mb.trim())
+      : resolveMaxAssetSizeMb(envDefaults.max_asset_size_mb);
+
+  const mcpMaxAssetSizeMb =
+    dbSettings.mcp_max_asset_size_mb && dbSettings.mcp_max_asset_size_mb.trim()
+      ? resolveMcpMaxAssetSizeMb(dbSettings.mcp_max_asset_size_mb.trim())
+      : resolveMcpMaxAssetSizeMb(envDefaults.mcp_max_asset_size_mb);
+
   return {
     llm_base_url: baseUrl,
     llm_model: model,
@@ -273,6 +319,8 @@ export function resolveRuntimeConfig(
     scorer_api_key: scorerApiKey,
     scorer_api_key_source: scorerApiKeySource,
     scorer_batch_size: scorerBatchSize,
+    max_asset_size_mb: maxAssetSizeMb,
+    mcp_max_asset_size_mb: mcpMaxAssetSizeMb,
   };
 }
 

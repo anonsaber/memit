@@ -4,6 +4,7 @@
  */
 
 import { type AccessRule, deserializeRule, serializeRule } from "../auth/policy";
+import { ensureD1AssetUploaderColumn } from "./bootstrap";
 import {
   UPDATE_REASON_ALIASES,
   extractAllRelations,
@@ -530,6 +531,7 @@ function rowToAsset(row: Record<string, unknown>): StoredAsset {
     filename: String(row.filename),
     size_bytes: Number(row.size_bytes),
     source_email_id: row.source_email_id != null ? String(row.source_email_id) : null,
+    uploaded_by: row.uploaded_by != null ? String(row.uploaded_by) : null,
     created_at: String(row.created_at),
   };
 }
@@ -564,14 +566,14 @@ export class D1EmailAssetStore implements EmailAssetStore {
       .bind(asset.sha256, asset.asset_id)
       .first<Record<string, unknown>>();
     if (existing) return rowToAsset(existing);
-    try {
-      await this.db
-        .prepare(
-          `INSERT INTO assets (
-             asset_id, sha256, blob_key, media_type, filename,
-             size_bytes, source_email_id, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
+    const uploadedBy = asset.uploaded_by ?? null;
+    const insertSql = `INSERT INTO assets (
+         asset_id, sha256, blob_key, media_type, filename,
+         size_bytes, source_email_id, uploaded_by, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    const runInsert = () =>
+      this.db
+        .prepare(insertSql)
         .bind(
           asset.asset_id,
           asset.sha256,
@@ -580,11 +582,31 @@ export class D1EmailAssetStore implements EmailAssetStore {
           asset.filename,
           asset.size_bytes,
           asset.source_email_id,
+          uploadedBy,
           asset.created_at,
         )
         .run();
+    try {
+      await runInsert();
     } catch (exc) {
       const msg = String(exc);
+      if (msg.includes("no such column")) {
+        await ensureD1AssetUploaderColumn(this.db);
+        try {
+          await runInsert();
+        } catch (retryExc) {
+          const retryMsg = String(retryExc);
+          if (retryMsg.includes("UNIQUE") || retryMsg.includes("PRIMARY KEY")) {
+            const retry = await this.db
+              .prepare("SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?")
+              .bind(asset.sha256, asset.asset_id)
+              .first<Record<string, unknown>>();
+            if (retry) return rowToAsset(retry);
+          }
+          throw retryExc;
+        }
+        return { ...asset, uploaded_by: uploadedBy };
+      }
       if (msg.includes("UNIQUE") || msg.includes("PRIMARY KEY")) {
         const retry = await this.db
           .prepare("SELECT * FROM assets WHERE sha256 = ? OR asset_id = ?")
@@ -594,7 +616,7 @@ export class D1EmailAssetStore implements EmailAssetStore {
       }
       throw exc;
     }
-    return asset;
+    return { ...asset, uploaded_by: uploadedBy };
   }
 
   async getAsset(assetId: string): Promise<StoredAsset | null> {
@@ -603,6 +625,44 @@ export class D1EmailAssetStore implements EmailAssetStore {
       .bind(assetId)
       .first<Record<string, unknown>>();
     return row ? rowToAsset(row) : null;
+  }
+
+  async getAssetBySha256(sha256: string): Promise<StoredAsset | null> {
+    const row = await this.db
+      .prepare("SELECT * FROM assets WHERE sha256 = ?")
+      .bind(sha256)
+      .first<Record<string, unknown>>();
+    return row ? rowToAsset(row) : null;
+  }
+
+  async listExpiredDirectAssets(cutoffIso: string, limit = 100): Promise<StoredAsset[]> {
+    const bounded = Math.max(1, Math.min(limit, 500));
+    const res = await this.db
+      .prepare(
+        `SELECT * FROM assets
+         WHERE source_email_id IS NULL AND created_at < ?
+         ORDER BY created_at ASC
+         LIMIT ?`,
+      )
+      .bind(cutoffIso, bounded)
+      .all<Record<string, unknown>>();
+    return (res.results ?? []).map(rowToAsset);
+  }
+
+  async countAssetsByBlobKey(blobKey: string): Promise<number> {
+    const row = await this.db
+      .prepare("SELECT COUNT(*) AS cnt FROM assets WHERE blob_key = ?")
+      .bind(blobKey)
+      .first<{ cnt: number }>();
+    return Number(row?.cnt ?? 0);
+  }
+
+  async deleteAsset(assetId: string): Promise<boolean> {
+    const res = await this.db
+      .prepare("DELETE FROM assets WHERE asset_id = ?")
+      .bind(assetId)
+      .run();
+    return extractChanges(res) === 1;
   }
 
   async savePendingEmail(record: PendingEmailRecord): Promise<PendingEmailRecord> {

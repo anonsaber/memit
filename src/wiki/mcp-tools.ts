@@ -37,6 +37,13 @@ import {
   unverifiedEmailMessage,
   utcNowIso,
 } from "./auth/users.js";
+import {
+  AI_VISION_IMAGE_MIME_TYPES,
+  decodeBase64Strict,
+  ORPHAN_ASSET_RETENTION_DAYS,
+  resolveUploadLimits,
+  uploadDirectAssetAuthorized,
+} from "./assets.js";
 import type { BlobStore } from "./blobs.js";
 import {
   API_VERSION,
@@ -59,7 +66,8 @@ import {
   inspectWikiHealth,
   runMaintenanceUpdate,
 } from "./maintenance.js";
-import { BRAND_NAME, brandIconDataUri } from "./page-style.js";
+import { BRAND_NAME } from "./page-style.js";
+import { resolvePublicOrigin } from "./seo-geo.js";
 import type { ContentReviewer } from "./review.js";
 import {
   getStoredPageScore,
@@ -172,6 +180,7 @@ export interface McpToolsDeps {
   userStore?: UserStore | null;
   runtimeConfigHolder?: RuntimeConfigHolder | null;
   allowSelfRegistration?: boolean;
+  publicBaseUrl?: string;
   scorer?: PageScorer | null;
   db?: D1Database | null;
 }
@@ -648,6 +657,40 @@ export function buildWikiToolDefinitions(): Tool[] {
       },
     },
     {
+      name: "upload_asset",
+      title: "Upload Attachment Asset to R2",
+      description:
+        "Upload an image, PDF, log, config, or document directly to Memit R2 and return an " +
+        "immutable asset_id for citing in attachments, sources, and asset_blocks. Enforces the " +
+        "administrator-configured site max_asset_size_mb and MCP inline mcp_max_asset_size_mb " +
+        "(check get_wiki_contract for live limits). Uncited uploads expire after 7 days.",
+      annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          filename: {
+            type: "string",
+            minLength: 1,
+            description: "Original filename including extension (e.g., 'error.log', 'diagram.png', 'manual.pdf').",
+          },
+          media_type: {
+            type: ["string", "null"],
+            description: "Optional MIME type (e.g., 'image/png', 'application/pdf', 'text/plain'); inferred from filename if omitted.",
+          },
+          content_base64: {
+            type: ["string", "null"],
+            description: "Base64-encoded file bytes (use for binary files such as images, PDFs, Office docs, or archives). Mutually exclusive with content_text.",
+          },
+          content_text: {
+            type: ["string", "null"],
+            description: "UTF-8 plain text content (convenience alternative to content_base64 for logs, configs, markdown, JSON, or code). Mutually exclusive with content_base64.",
+          },
+        },
+        required: ["filename"],
+        additionalProperties: false,
+      },
+    },
+    {
       name: "get_original_asset",
       title: "Retrieve Retained Original Asset",
       description:
@@ -877,8 +920,30 @@ export async function dispatchWikiTool(
       };
     }
 
-    case "get_wiki_contract":
-      return buildContractDocument();
+    case "get_wiki_contract": {
+      const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
+      const limits = resolveUploadLimits(cfg);
+      const origin = resolvePublicOrigin(cfg?.public_base_url || deps.publicBaseUrl || "");
+      const skillDownloadUrl = `${origin}/download/skill.zip`;
+      const skillInstallerUrl = `${origin}/download/install_skill.py`;
+      return {
+        ...buildContractDocument(),
+        max_asset_size_mb: limits.max_asset_size_mb,
+        max_asset_size_bytes: limits.max_asset_size_bytes,
+        mcp_max_asset_size_mb: limits.mcp_max_asset_size_mb,
+        mcp_max_asset_size_bytes: limits.mcp_max_asset_size_bytes,
+        orphan_asset_retention_days: ORPHAN_ASSET_RETENTION_DAYS,
+        skill_download_url: skillDownloadUrl,
+        skill_installer_url: skillInstallerUrl,
+        skill_install_guidance:
+          `Check whether the local Memit Skill is installed first. If not installed and a local shell is available, ` +
+          `ask the user for confirmation, then download and run ${skillInstallerUrl} ` +
+          `(e.g. python3 install_skill.py ${origin} --client <active-client>) to install into their user-level skills directory. ` +
+          `If auto-install fails or this is a web-only client without a shell, guide the user to manually download ` +
+          `${skillDownloadUrl} and extract it to their client's user-level skills folder ` +
+          `(~/.claude/skills/memit, ~/.gemini/antigravity/skills/memit, ~/.codex/skills/memit, ~/.cursor/skills/memit, or ~/.agents/skills/memit).`,
+      };
+    }
 
     case "whoami": {
       const verified = isEmailVerifiedPrincipal(sec.principal);
@@ -1173,6 +1238,63 @@ export async function dispatchWikiTool(
       return operationResultToDict(result);
     }
 
+    case "upload_asset": {
+      const filename = String(args.filename ?? "").trim();
+      const mediaType = args.media_type != null ? String(args.media_type).trim() : null;
+      const hasBase64 = typeof args.content_base64 === "string" && args.content_base64.length > 0;
+      const hasText = typeof args.content_text === "string" && args.content_text.length > 0;
+      if (hasBase64 && hasText) {
+        throw new McpToolError(
+          JSON.stringify({
+            ok: false,
+            status: "validation_failed",
+            message: "Provide either content_base64 or content_text, not both.",
+          }),
+        );
+      }
+      if (!hasBase64 && !hasText) {
+        throw new McpToolError(
+          JSON.stringify({
+            ok: false,
+            status: "validation_failed",
+            message: "Provide non-empty content_base64 or content_text.",
+          }),
+        );
+      }
+      let data: Uint8Array;
+      try {
+        data = hasBase64
+          ? decodeBase64Strict(String(args.content_base64))
+          : new TextEncoder().encode(String(args.content_text));
+      } catch (err) {
+        throw new McpToolError(
+          JSON.stringify({
+            ok: false,
+            status: "validation_failed",
+            message: `Invalid content_base64: ${(err as Error).message}`,
+          }),
+        );
+      }
+      const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
+      const limits = resolveUploadLimits(cfg);
+      const origin = resolvePublicOrigin(cfg?.public_base_url || deps.publicBaseUrl || "");
+      const result = await uploadDirectAssetAuthorized({
+        emailStore,
+        blobs,
+        principal: sec.principal,
+        data,
+        filename,
+        mediaType,
+        limits,
+        channel: "mcp",
+        publicOrigin: origin,
+      });
+      if (!result.ok) {
+        throw new McpToolError(JSON.stringify(operationResultToDict(result)));
+      }
+      return operationResultToDict(result);
+    }
+
     case "get_original_asset": {
       const result = await retrieveOriginalAssetAuthorized({
         storage,
@@ -1377,13 +1499,19 @@ export async function dispatchWikiTool(
 
 export function createWikiMcpServer(deps: McpToolsDeps, sec: SecurityState): Server {
   const tools = buildWikiToolDefinitions();
+  const origin = resolvePublicOrigin(deps.publicBaseUrl ?? "");
   const server = new Server(
     {
       name: "memit",
       title: BRAND_NAME,
-      version: API_VERSION,
-      websiteUrl: "https://memit.motofans.club",
-      icons: [{ src: brandIconDataUri(), mimeType: "image/svg+xml" }],
+      version: "1.1.0",
+      description:
+        "Evidence-backed, AI-native structured wiki with flat page contract, citations, and MCP.",
+      websiteUrl: origin,
+      icons: [
+        { src: `${origin}/icon.png`, mimeType: "image/png", sizes: ["256x256"] },
+        { src: `${origin}/icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+      ],
     },
     {
       capabilities: { tools: {} },
@@ -1398,6 +1526,22 @@ export function createWikiMcpServer(deps: McpToolsDeps, sec: SecurityState): Ser
     const toolArgs = asRecord(request.params.arguments);
     try {
       const result = await dispatchWikiTool(deps, sec, toolName, toolArgs);
+      if (
+        toolName === "get_original_asset" &&
+        result.ok === true &&
+        result.extracted === false &&
+        typeof result.content_base64 === "string" &&
+        AI_VISION_IMAGE_MIME_TYPES.has(String(result.media_type ?? ""))
+      ) {
+        const { content_base64: imageBase64, ...metadataWithoutBase64 } = result;
+        return {
+          content: [
+            { type: "text", text: JSON.stringify(metadataWithoutBase64) },
+            { type: "image", data: imageBase64, mimeType: String(result.media_type) },
+          ],
+          structuredContent: metadataWithoutBase64,
+        };
+      }
       return {
         content: [{ type: "text", text: JSON.stringify(result) }],
         structuredContent: result,

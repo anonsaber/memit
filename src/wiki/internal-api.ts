@@ -18,12 +18,19 @@ import {
 import { type SecurityState } from "./auth/identity.js";
 import { Action, evaluateAccess } from "./auth/policy.js";
 import { buildEmailVerifiedHtml, buildPasswordResetFormHtml } from "./auth-pages.js";
+import {
+  buildFileTooLargeResult,
+  resolveUploadLimits,
+  sanitizeFilename,
+  uploadDirectAssetAuthorized,
+} from "./assets.js";
 import type { BlobStore } from "./blobs.js";
 import {
   ingestRawEmail,
   MAX_RAW_EMAIL_BYTES,
   PENDING_QUEUE_RESOURCE,
   retrieveOriginalAssetAuthorized,
+  retrieveOriginalAssetBytesAuthorized,
 } from "./email-ingest.js";
 import {
   buildJmapMailSender,
@@ -59,6 +66,10 @@ import {
 } from "./search-graph.js";
 import {
   maskSecret,
+  MAX_MAX_ASSET_SIZE_MB,
+  MAX_MCP_MAX_ASSET_SIZE_MB,
+  MIN_MAX_ASSET_SIZE_MB,
+  MIN_MCP_MAX_ASSET_SIZE_MB,
   type RuntimeConfigHolder,
   type RuntimeSiteConfig,
 } from "./storage/d1-user-settings-store.js";
@@ -238,6 +249,7 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
   }
 
   function serializeAdminSettings(cfg: RuntimeSiteConfig, base: string): Record<string, unknown> {
+    const limits = resolveUploadLimits(cfg);
     return {
       ok: true,
       llm_base_url: cfg.llm_base_url,
@@ -248,6 +260,10 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
       allow_self_registration: cfg.allow_self_registration,
       email_allowed_senders: cfg.email_allowed_senders.join(","),
       public_base_url: cfg.public_base_url,
+      max_asset_size_mb: cfg.max_asset_size_mb,
+      max_asset_size_bytes: limits.max_asset_size_bytes,
+      mcp_max_asset_size_mb: cfg.mcp_max_asset_size_mb,
+      mcp_max_asset_size_bytes: limits.mcp_max_asset_size_bytes,
       memit_email_token_secret_configured: Boolean(cfg.memit_email_token_secret),
       memit_email_token_secret_masked: maskSecret(cfg.memit_email_token_secret),
       memit_email_token_secret_source: cfg.memit_email_token_secret_source,
@@ -614,6 +630,44 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
         );
       }
       updates.scorer_batch_size = String(rawBatch);
+    }
+    if ("max_asset_size_mb" in body) {
+      const rawStr = String(body.max_asset_size_mb ?? "").trim();
+      const parsed = /^\d+$/.test(rawStr) ? Number(rawStr) : Number.NaN;
+      if (
+        !Number.isInteger(parsed) ||
+        parsed < MIN_MAX_ASSET_SIZE_MB ||
+        parsed > MAX_MAX_ASSET_SIZE_MB
+      ) {
+        return c.json(
+          {
+            ok: false,
+            status: "validation_failed",
+            message: `max_asset_size_mb must be an integer between ${MIN_MAX_ASSET_SIZE_MB} and ${MAX_MAX_ASSET_SIZE_MB}.`,
+          },
+          400,
+        );
+      }
+      updates.max_asset_size_mb = String(parsed);
+    }
+    if ("mcp_max_asset_size_mb" in body) {
+      const rawStr = String(body.mcp_max_asset_size_mb ?? "").trim();
+      const parsed = /^\d+$/.test(rawStr) ? Number(rawStr) : Number.NaN;
+      if (
+        !Number.isInteger(parsed) ||
+        parsed < MIN_MCP_MAX_ASSET_SIZE_MB ||
+        parsed > MAX_MCP_MAX_ASSET_SIZE_MB
+      ) {
+        return c.json(
+          {
+            ok: false,
+            status: "validation_failed",
+            message: `mcp_max_asset_size_mb must be an integer between ${MIN_MCP_MAX_ASSET_SIZE_MB} and ${MAX_MCP_MAX_ASSET_SIZE_MB}.`,
+          },
+          400,
+        );
+      }
+      updates.mcp_max_asset_size_mb = String(parsed);
     }
     if (
       "llm_base_url" in updates &&
@@ -1132,12 +1186,174 @@ export function buildInternalApiApp(deps: InternalApiDeps): Hono<{ Variables: Ap
     }
   });
 
+  api.post("/assets", async (c) => {
+    const sec = c.get("security");
+    if (!sec.principal.authenticated || !sec.principal.actor_id) {
+      return c.json(
+        { ok: false, status: "unauthenticated", message: "Authentication required." },
+        401,
+      );
+    }
+    if (!isEmailVerifiedPrincipal(sec.principal)) {
+      return c.json(
+        {
+          ok: false,
+          status: "forbidden",
+          message: unverifiedEmailMessage(sec.principal, "uploading attachments"),
+        },
+        403,
+      );
+    }
+
+    const cfg = runtimeConfigHolder ? await runtimeConfigHolder.get() : null;
+    const limits = resolveUploadLimits(cfg);
+    const contentType = (c.req.header("content-type") ?? "").trim();
+    const isMultipart = contentType.toLowerCase().startsWith("multipart/form-data");
+
+    const rawCl = (c.req.header("content-length") ?? "").trim();
+    if (rawCl) {
+      const parsedCl = Number.parseInt(rawCl, 10);
+      const headerCeiling = isMultipart
+        ? limits.max_asset_size_bytes + 256 * 1024
+        : limits.max_asset_size_bytes;
+      if (Number.isFinite(parsedCl) && parsedCl > headerCeiling) {
+        const tooLarge = buildFileTooLargeResult(parsedCl, limits);
+        return c.json(operationResultToDict(tooLarge), 413);
+      }
+    }
+
+    let data: Uint8Array;
+    let filename: string | null = null;
+    let mediaType: string | null = null;
+
+    if (isMultipart) {
+      let form: FormData;
+      try {
+        form = await c.req.raw.formData();
+      } catch (err) {
+        return c.json(
+          {
+            ok: false,
+            status: "validation_failed",
+            message: `Invalid multipart/form-data payload: ${String(err)}`,
+          },
+          400,
+        );
+      }
+      const fileEntry = form.get("file");
+      if (!fileEntry || typeof fileEntry === "string") {
+        return c.json(
+          {
+            ok: false,
+            status: "validation_failed",
+            message: "Multipart upload requires a 'file' form field.",
+          },
+          400,
+        );
+      }
+      const file = fileEntry as File;
+      if (file.size > limits.max_asset_size_bytes) {
+        const tooLarge = buildFileTooLargeResult(file.size, limits);
+        return c.json(operationResultToDict(tooLarge), 413);
+      }
+      data = new Uint8Array(await file.arrayBuffer());
+      const formFilename = form.get("filename");
+      const formMediaType = form.get("media_type");
+      filename =
+        (typeof formFilename === "string" && formFilename.trim()) ||
+        file.name ||
+        c.req.header("x-filename") ||
+        c.req.query("filename") ||
+        null;
+      mediaType =
+        (typeof formMediaType === "string" && formMediaType.trim()) ||
+        file.type ||
+        null;
+    } else {
+      const stream = c.req.raw.body;
+      if (!stream) {
+        data = new Uint8Array(0);
+      } else {
+        const reader = stream.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        const cap = limits.max_asset_size_bytes + 1;
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              total += value.byteLength;
+              if (total > limits.max_asset_size_bytes) {
+                await reader.cancel().catch(() => {});
+                const tooLarge = buildFileTooLargeResult(total, limits);
+                return c.json(operationResultToDict(tooLarge), 413);
+              }
+              chunks.push(value);
+              if (total >= cap) break;
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        data = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          data.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+      }
+      filename = c.req.header("x-filename") ?? c.req.query("filename") ?? null;
+      mediaType = contentType || null;
+    }
+
+    const result = await uploadDirectAssetAuthorized({
+      emailStore,
+      blobs,
+      principal: sec.principal,
+      data,
+      filename,
+      mediaType,
+      limits,
+      channel: "http",
+    });
+    return c.json(operationResultToDict(result), result.httpStatus as 200);
+  });
+
   api.get("/assets/:asset_id", async (c) => {
     const assetId = c.req.param("asset_id");
     const citingPageId = c.req.query("page_id") ?? null;
     const locator = c.req.query("locator") ?? null;
     const extractPage = (c.req.query("extract_page") ?? "false").trim().toLowerCase() === "true";
+    const rawMode = (c.req.query("raw") ?? "false").trim().toLowerCase() === "true";
     const sec = c.get("security");
+
+    if (rawMode && !extractPage) {
+      const loaded = await retrieveOriginalAssetBytesAuthorized({
+        storage,
+        emailStore,
+        blobs,
+        principal: sec.principal,
+        sourceIp: sec.sourceIp,
+        assetId,
+        citingPageId,
+      });
+      if (!loaded.ok) {
+        return c.json(operationResultToDict(loaded.error), loaded.error.httpStatus as 200);
+      }
+      const safeName = sanitizeFilename(loaded.asset.filename, loaded.asset.media_type);
+      return new Response(loaded.data as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "Content-Type": loaded.asset.media_type,
+          "Content-Disposition": `attachment; filename="${safeName}"`,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "sandbox",
+          "Cache-Control": "private, max-age=300",
+        },
+      });
+    }
+
     const result = await retrieveOriginalAssetAuthorized({
       storage,
       emailStore,

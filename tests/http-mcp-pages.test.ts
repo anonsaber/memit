@@ -20,7 +20,7 @@ async function mcpPost(
   });
 }
 
-describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)", () => {
+describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (35 tools)", () => {
   it("serves root JSON/HTML, /v1/health JSON/HTML, /admin, /dash, SEO/GEO, and deterministic /download/skill.zip", async () => {
     const h = await createTestHarness();
 
@@ -34,6 +34,9 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
     const rootJson = (await rootJsonRes.json()) as Record<string, unknown>;
     expect(rootJson.service).toBe("memit");
     expect((rootJson.build as Record<string, unknown>).commit_sha).toBeTruthy();
+    expect((rootJson.endpoints as Record<string, unknown>).skill_installer).toBe(
+      "/download/install_skill.py",
+    );
 
     // 2. Root HTML (EN + ZH via cookie / Accept-Language)
     const rootEn = await h.app.request("/", {
@@ -43,12 +46,32 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
     const enHtml = await rootEn.text();
     expect(enHtml).toContain("Memit");
     expect(enHtml).toContain('lang="en"');
+    expect(enHtml).toContain("ZERO-NESTING · EVIDENCE-FIRST");
+    expect(enHtml).toContain("The structured ");
+    expect(enHtml).toContain("AI agents.");
+    expect(enHtml).toContain("Works with");
+    for (const clientName of ["ChatGPT", "Claude", "Gemini", "Antigravity", "Grok"]) {
+      expect(enHtml).toContain(clientName);
+    }
+    expect(enHtml).toContain("memit:validate_wiki_page");
+    expect(enHtml).toContain("SOURCE-CITED RETRIEVAL");
+    expect(enHtml).toContain('id="modalBackdrop"');
+    expect(enHtml).toContain('id="installPrompt"');
+    expect(enHtml).toContain('id="copyPromptBtn"');
+    expect(enHtml).toContain('href="/icon.png"');
+    expect(enHtml).toContain('href="/apple-touch-icon.png"');
 
     const rootZh = await h.app.request("/", {
       headers: { Accept: "text/html", Cookie: "memit-lang=zh" },
     });
     expect(rootZh.status).toBe(200);
-    expect(await rootZh.text()).toContain('lang="zh-CN"');
+    const zhHtml = await rootZh.text();
+    expect(zhHtml).toContain('lang="zh-CN"');
+    expect(zhHtml).toContain("零嵌套 · 证据优先");
+    expect(zhHtml).toContain("结构化 Wiki");
+    expect(zhHtml).toContain("支持接入");
+    expect(zhHtml).toContain("带溯源引用的检索");
+    expect(zhHtml).toContain('id="modalBackdrop"');
 
     // 3. Health JSON & HTML
     const healthJson = await h.app.request("/v1/health", {
@@ -85,18 +108,43 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
     expect(adminHtml).not.toContain('id="section-connect"');
     expect(adminHtml).not.toContain('id="section-oauth"');
 
-    // 5. SEO/GEO endpoints
+    // 5. SEO/GEO & brand icon endpoints
     expect((await h.app.request("/robots.txt")).status).toBe(200);
     expect(await (await h.app.request("/sitemap.xml")).text()).toContain("<urlset");
     expect(await (await h.app.request("/llms.txt")).text()).toContain("Memit");
     expect(await (await h.app.request("/llms-full.txt")).text()).toContain("37");
-    expect((await h.app.request("/og-image.webp")).status).toBe(200);
+
+    const ogRes = await h.app.request("/og-image.webp");
+    expect(ogRes.status).toBe(200);
+    expect(ogRes.headers.get("content-type")).toBe("image/webp");
+    const ogBytes = new Uint8Array(await ogRes.arrayBuffer());
+    expect(new TextDecoder().decode(ogBytes.slice(0, 4))).toBe("RIFF");
+    expect(new TextDecoder().decode(ogBytes.slice(8, 12))).toBe("WEBP");
+
     for (const iconPath of ["/icon.svg", "/favicon.svg"]) {
       const iconRes = await h.app.request(iconPath);
       expect(iconRes.status).toBe(200);
       expect(iconRes.headers.get("content-type")).toContain("image/svg+xml");
-      expect(await iconRes.text()).toContain("<svg");
+      const svgText = await iconRes.text();
+      expect(svgText).toContain("<svg");
+      expect(svgText).toContain("#16A34A");
+      expect(svgText).toContain("#2563EB");
+      expect(svgText).not.toContain("currentColor");
     }
+
+    for (const pngPath of ["/icon.png", "/apple-touch-icon.png"]) {
+      const pngRes = await h.app.request(pngPath);
+      expect(pngRes.status).toBe(200);
+      expect(pngRes.headers.get("content-type")).toBe("image/png");
+      const pngBytes = new Uint8Array(await pngRes.arrayBuffer());
+      expect(Array.from(pngBytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    }
+
+    const icoRes = await h.app.request("/favicon.ico");
+    expect(icoRes.status).toBe(200);
+    expect(icoRes.headers.get("content-type")).toBe("image/x-icon");
+    const icoBytes = new Uint8Array(await icoRes.arrayBuffer());
+    expect(icoBytes.byteLength).toBeGreaterThan(100);
 
     // 6. Skill ZIP determinism & contents
     const zipRes1 = await h.app.request("/download/skill.zip");
@@ -112,17 +160,28 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
     const skillText = new TextDecoder().decode(files[skillKey]);
     expect(skillText).not.toContain("Python Workers");
 
+    const installerRes = await h.app.request("/download/install_skill.py");
+    expect(installerRes.status).toBe(200);
+    expect(installerRes.headers.get("content-type")).toContain("text/x-python");
+    const installerText = await installerRes.text();
+    expect(installerText).toContain("memit-install/1.0");
+    expect(installerText).toContain("/download/skill.zip");
+
     // 7. MCP Registry server.json manifest constraints (40 <= description <= 100, icon, website, repo, remote)
+    expect(serverManifest.version).toBe("1.1.0");
     expect(serverManifest.description.length).toBeGreaterThanOrEqual(40);
     expect(serverManifest.description.length).toBeLessThanOrEqual(100);
-    expect(serverManifest.icons.length).toBeGreaterThanOrEqual(1);
-    expect(serverManifest.icons[0].src.startsWith("https://")).toBe(true);
+    expect(serverManifest.icons.length).toBeGreaterThanOrEqual(2);
+    expect(serverManifest.icons[0].src).toBe("https://memit.motofans.club/icon.png");
+    expect(serverManifest.icons[0].mimeType).toBe("image/png");
+    expect(serverManifest.icons[1].src).toBe("https://memit.motofans.club/icon.svg");
+    expect(serverManifest.icons[1].mimeType).toBe("image/svg+xml");
     expect(serverManifest.websiteUrl.startsWith("https://")).toBe(true);
     expect(serverManifest.repository.url.startsWith("https://")).toBe(true);
     expect(serverManifest.remotes.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("handles MCP initialize, tools/list (all 34 tools), validate_wiki_page, submit_wiki_page, read_wiki_page, and search_wiki", async () => {
+  it("handles MCP initialize, tools/list (all 35 tools), validate_wiki_page, submit_wiki_page, read_wiki_page, and search_wiki", async () => {
     const h = await createTestHarness();
 
     // 1. Legacy 2025-03-26 initialize
@@ -137,8 +196,29 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
       },
     });
     expect(initLegacy.status).toBe(200);
-    const initLegacyJson = (await initLegacy.json()) as Record<string, unknown>;
+    const initLegacyJson = (await initLegacy.json()) as {
+      result: {
+        serverInfo: {
+          name: string;
+          version: string;
+          description?: string;
+          websiteUrl?: string;
+          icons?: Array<{ src: string; mimeType?: string; sizes?: string[] }>;
+        };
+      };
+    };
     expect(initLegacyJson.result).toBeTruthy();
+    const serverInfo = initLegacyJson.result.serverInfo;
+    expect(serverInfo.version).toBe("1.1.0");
+    expect(typeof serverInfo.description === "string" && serverInfo.description.length > 0).toBe(true);
+    expect(serverInfo.websiteUrl?.startsWith("https://")).toBe(true);
+    expect(serverInfo.icons?.length).toBeGreaterThanOrEqual(2);
+    expect(serverInfo.icons?.[0].src.startsWith("https://")).toBe(true);
+    expect(serverInfo.icons?.[0].src.endsWith("/icon.png")).toBe(true);
+    expect(serverInfo.icons?.[0].mimeType).toBe("image/png");
+    expect(serverInfo.icons?.[1].src.startsWith("https://")).toBe(true);
+    expect(serverInfo.icons?.[1].src.endsWith("/icon.svg")).toBe(true);
+    expect(serverInfo.icons?.[1].mimeType).toBe("image/svg+xml");
 
     // 2. Modern 2026-07-28 stateless tools/list via createMcpHandler
     const modernTools = await mcpPost(
@@ -156,9 +236,9 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
     const modernToolsJson = (await modernTools.json()) as {
       result: { tools: Array<{ name: string }> };
     };
-    expect(modernToolsJson.result.tools.length).toBe(34);
+    expect(modernToolsJson.result.tools.length).toBe(35);
 
-    // 3. tools/list returns all 34 tools
+    // 3. tools/list returns all 35 tools
     const toolsRes = await mcpPost(h.app, {
       jsonrpc: "2.0",
       id: 3,
@@ -176,7 +256,7 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
         }>;
       };
     };
-    expect(toolsJson.result.tools.length).toBe(34);
+    expect(toolsJson.result.tools.length).toBe(35);
     for (const tool of toolsJson.result.tools) {
       expect(typeof tool.description === "string" && tool.description.trim().length > 0, `${tool.name} description`).toBe(true);
       expect(typeof tool.annotations?.readOnlyHint, `${tool.name} readOnlyHint`).toBe("boolean");
@@ -281,6 +361,16 @@ describe("HTTP Pages, SEO/GEO, Skill ZIP, Internal API & MCP Server (34 tools)",
 
     const skillZip = await app.request("https://memit.motofans.club/download/skill.zip");
     expect(skillZip.status).toBe(200);
+
+    const skillInstaller = await app.request("https://memit.motofans.club/download/install_skill.py");
+    expect(skillInstaller.status).toBe(200);
+    expect(skillInstaller.headers.get("content-type")).toContain("text/x-python");
+    expect(await skillInstaller.text()).toContain("memit-install/1.0");
+
+    for (const staticPath of ["/icon.png", "/apple-touch-icon.png", "/favicon.ico"]) {
+      const res = await app.request(`https://memit.motofans.club${staticPath}`);
+      expect(res.status, staticPath).toBe(200);
+    }
 
     expect(d1PrepareCalls).toBe(0);
   });

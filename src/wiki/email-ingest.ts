@@ -6,6 +6,7 @@ import PostalMime from "postal-mime";
 import type { Principal } from "./auth/identity";
 import { Action, type PageAccessContext, evaluateAccess } from "./auth/policy";
 import { utcNowIso } from "./auth/users";
+import { canReadDirectUnlinkedAsset } from "./assets";
 import type { BlobStore } from "./blobs";
 import { sha256Hex } from "./email-tokens";
 import { type OperationResult, errResult, okResult } from "./operation-result";
@@ -665,7 +666,7 @@ export async function clearPendingEmailAuthorized(opts: {
   );
 }
 
-export async function retrieveOriginalAssetAuthorized(opts: {
+async function authorizeAndLoadAssetBlob(opts: {
   storage: WikiStorage;
   emailStore: EmailAssetStore;
   blobs: BlobStore;
@@ -673,16 +674,14 @@ export async function retrieveOriginalAssetAuthorized(opts: {
   sourceIp: string | null;
   assetId: string;
   citingPageId: string | null;
-  locator: string | null;
-  extractPage?: boolean;
-}): Promise<OperationResult> {
+}): Promise<{ ok: true; asset: StoredAsset; data: Uint8Array } | { ok: false; error: OperationResult }> {
   const rules = await opts.storage.listAccessRules();
   let asset: StoredAsset | null;
 
   if (opts.citingPageId) {
     const pageState = await opts.storage.getPageState(opts.citingPageId);
     if (!pageState || pageState.deleted_at !== null) {
-      return errResult("not_found", 404, `Citing page '${opts.citingPageId}' not found.`);
+      return { ok: false, error: errResult("not_found", 404, `Citing page '${opts.citingPageId}' not found.`) };
     }
     const payload = pageState.latest_payload;
     const ctx: PageAccessContext = {
@@ -694,7 +693,7 @@ export async function retrieveOriginalAssetAuthorized(opts: {
     };
     const decision = evaluateAccess(rules, opts.principal, Action.READ, ctx, opts.sourceIp);
     if (!decision.allowed) {
-      return errResult("forbidden", 403, `Forbidden: ${decision.reason}`);
+      return { ok: false, error: errResult("forbidden", 403, `Forbidden: ${decision.reason}`) };
     }
 
     const citedIds = new Set<string>();
@@ -702,6 +701,13 @@ export async function retrieveOriginalAssetAuthorized(opts: {
       for (const att of payload.attachments) {
         if (typeof att === "object" && att !== null) {
           citedIds.add(String((att as Record<string, unknown>).asset_id ?? ""));
+        }
+      }
+    }
+    if (Array.isArray(payload.asset_blocks)) {
+      for (const blk of payload.asset_blocks) {
+        if (typeof blk === "object" && blk !== null) {
+          citedIds.add(String((blk as Record<string, unknown>).asset_id ?? ""));
         }
       }
     }
@@ -717,7 +723,7 @@ export async function retrieveOriginalAssetAuthorized(opts: {
 
     asset = await opts.emailStore.getAsset(opts.assetId);
     if (!asset) {
-      return errResult("not_found", 404, `Asset '${opts.assetId}' not found.`);
+      return { ok: false, error: errResult("not_found", 404, `Asset '${opts.assetId}' not found.`) };
     }
     let linkedViaEmail = false;
     if (asset.source_email_id) {
@@ -736,38 +742,84 @@ export async function retrieveOriginalAssetAuthorized(opts: {
           opts.sourceIp,
         );
         if (!queueDecision.allowed || !citedIds.has(opts.assetId)) {
-          return errResult(
-            "not_found",
-            404,
-            `Asset '${opts.assetId}' is not linked to page '${opts.citingPageId}'.`,
-          );
+          return {
+            ok: false,
+            error: errResult(
+              "not_found",
+              404,
+              `Asset '${opts.assetId}' is not linked to page '${opts.citingPageId}'.`,
+            ),
+          };
         }
       }
     } else if (!citedIds.has(opts.assetId)) {
-      return errResult(
-        "not_found",
-        404,
-        `Asset '${opts.assetId}' is not cited by page '${opts.citingPageId}'.`,
-      );
+      return {
+        ok: false,
+        error: errResult(
+          "not_found",
+          404,
+          `Asset '${opts.assetId}' is not cited by page '${opts.citingPageId}'.`,
+        ),
+      };
     }
   } else {
-    const denied = await authorizePendingQueue(
-      opts.storage,
-      opts.principal,
-      opts.sourceIp,
-      Action.READ,
-    );
-    if (denied) return denied;
+    if (!opts.principal.authenticated || !opts.principal.actor_id) {
+      return { ok: false, error: errResult("unauthenticated", 401, "Authentication required.") };
+    }
     asset = await opts.emailStore.getAsset(opts.assetId);
-    if (!asset) {
-      return errResult("not_found", 404, `Asset '${opts.assetId}' not found.`);
+    if (asset && canReadDirectUnlinkedAsset(opts.principal, asset)) {
+      // Uploader or admin may read their direct-uploaded asset before it is cited on a page.
+    } else {
+      const denied = await authorizePendingQueue(
+        opts.storage,
+        opts.principal,
+        opts.sourceIp,
+        Action.READ,
+      );
+      if (denied) return { ok: false, error: denied };
+      if (!asset) {
+        return { ok: false, error: errResult("not_found", 404, `Asset '${opts.assetId}' not found.`) };
+      }
     }
   }
 
   const blob = await opts.blobs.get(asset.blob_key);
   if (!blob) {
-    return errResult("not_found", 404, `Blob payload for asset '${opts.assetId}' not found.`);
+    return {
+      ok: false,
+      error: errResult("not_found", 404, `Blob payload for asset '${opts.assetId}' not found.`),
+    };
   }
+  return { ok: true, asset, data: blob.data };
+}
+
+export async function retrieveOriginalAssetBytesAuthorized(opts: {
+  storage: WikiStorage;
+  emailStore: EmailAssetStore;
+  blobs: BlobStore;
+  principal: Principal;
+  sourceIp: string | null;
+  assetId: string;
+  citingPageId: string | null;
+}): Promise<{ ok: true; asset: StoredAsset; data: Uint8Array } | { ok: false; error: OperationResult }> {
+  return authorizeAndLoadAssetBlob(opts);
+}
+
+export async function retrieveOriginalAssetAuthorized(opts: {
+  storage: WikiStorage;
+  emailStore: EmailAssetStore;
+  blobs: BlobStore;
+  principal: Principal;
+  sourceIp: string | null;
+  assetId: string;
+  citingPageId: string | null;
+  locator: string | null;
+  extractPage?: boolean;
+}): Promise<OperationResult> {
+  const loaded = await authorizeAndLoadAssetBlob(opts);
+  if (!loaded.ok) return loaded.error;
+  const { asset, data } = loaded;
+  const blob = { data };
 
   if (opts.extractPage) {
     if (asset.media_type !== "application/pdf") {

@@ -62,6 +62,7 @@ export interface StoredAsset {
   readonly filename: string;
   readonly size_bytes: number;
   readonly source_email_id: string | null;
+  readonly uploaded_by?: string | null;
   readonly created_at: string;
 }
 
@@ -191,6 +192,10 @@ export interface WikiStorage {
 export interface EmailAssetStore {
   saveAsset(asset: StoredAsset): Promise<StoredAsset>;
   getAsset(assetId: string): Promise<StoredAsset | null>;
+  getAssetBySha256(sha256: string): Promise<StoredAsset | null>;
+  listExpiredDirectAssets(cutoffIso: string, limit?: number): Promise<StoredAsset[]>;
+  countAssetsByBlobKey(blobKey: string): Promise<number>;
+  deleteAsset(assetId: string): Promise<boolean>;
   savePendingEmail(record: PendingEmailRecord): Promise<PendingEmailRecord>;
   getPendingEmail(emailId: string): Promise<PendingEmailRecord | null>;
   listPendingEmails(includeCleared: boolean): Promise<PendingEmailRecord[]>;

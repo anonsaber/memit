@@ -546,7 +546,12 @@ export function buildMcpInstructions(registry: readonly FieldSpec[]): string {
     "[^source_id] citations. Use empty arrays or evidence-backed unknown only where the " +
     "contract permits. Missing or extra fields, malformed tags, dangling references, " +
     "fabricated facts or sources, and filler cause the entire submission to be rejected " +
-    "without creating a formal version. Correct the returned paths and reasons and resubmit."
+    "without creating a formal version. Correct the returned paths and reasons and resubmit. " +
+    "If the local Memit Skill is not yet installed (needed for local helper scripts such as " +
+    "large-file uploads), inspect get_wiki_contract for skill_installer_url and " +
+    "skill_download_url, ask the user for confirmation before auto-installing to their active " +
+    "client's user-level skills directory, and fall back to manual download instructions if " +
+    "installation fails or no local shell is available."
   );
 }
 

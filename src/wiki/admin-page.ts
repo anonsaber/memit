@@ -302,6 +302,8 @@ async function loadSettings() {
   const fields = {
     llmBaseUrl: s.llm_base_url, llmModel: s.llm_model,
     publicBaseUrl: s.public_base_url, emailSenders: s.email_allowed_senders,
+    maxAssetSizeMb: String(s.max_asset_size_mb || 5),
+    mcpMaxAssetSizeMb: String(s.mcp_max_asset_size_mb || 2),
     jmapUrl: s.jmap_session_url, jmapUser: s.jmap_username, jmapFrom: s.jmap_from_email,
     pwMinLen: String(s.password_min_length || 12),
     oidcIssuer: s.oidc_issuer, oidcAudience: s.oidc_audience, oidcJwks: s.oidc_jwks_url,
@@ -460,7 +462,8 @@ onSave("btnSaveScorer", "msg-scorer", () => ({
 }), ["scorerApiKey"]);
 onSave("btnSaveAccess", "msg-access", () => ({
   allow_self_registration: document.getElementById("allowReg").checked,
-  public_base_url: val("publicBaseUrl"), email_allowed_senders: val("emailSenders")
+  public_base_url: val("publicBaseUrl"), email_allowed_senders: val("emailSenders"),
+  max_asset_size_mb: val("maxAssetSizeMb"), mcp_max_asset_size_mb: val("mcpMaxAssetSizeMb")
 }));
 onSave("btnSaveEmail", "msg-email", () => ({
   jmap_session_url: val("jmapUrl"), jmap_username: val("jmapUser"), jmap_from_email: val("jmapFrom")
@@ -689,7 +692,9 @@ function renderAdminHtml(lang: UiLang): string {
   const accessBody =
     sw("allowReg", t.allow_reg!, t.allow_reg_desc!) +
     field("publicBaseUrl", t.public_url!, inp("publicBaseUrl", "url", "https://wiki.example.com", "", true), true) +
-    field("emailSenders", t.email_senders!, inp("emailSenders", "text", "@example.com", "", true), false, "", t.senders_hint!);
+    field("emailSenders", t.email_senders!, inp("emailSenders", "text", "@example.com", "", true), false, "", t.senders_hint!) +
+    field("maxAssetSizeMb", t.max_asset_size_mb!, inp("maxAssetSizeMb", "number", "5", "", false, ' min="1" max="50"'), true, "", t.max_asset_size_hint!) +
+    field("mcpMaxAssetSizeMb", t.mcp_max_asset_size_mb!, inp("mcpMaxAssetSizeMb", "number", "2", "", false, ' min="1" max="10"'), true, "", t.mcp_max_asset_size_hint!);
 
   const emailBody =
     field("jmapUrl", t.jmap_url!, inp("jmapUrl", "url", "https://api.fastmail.com/jmap/session", "", true)) +

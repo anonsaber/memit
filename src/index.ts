@@ -24,6 +24,12 @@ import {
   resolveMinPasswordLength,
 } from "./wiki/auth/users.js";
 import { type BlobStore, MemoryBlobStore, R2BlobStore } from "./wiki/blobs.js";
+import { cleanupOrphanAssets } from "./wiki/assets.js";
+import {
+  getAppleTouchIconPngBytes,
+  getFaviconIcoBytes,
+  getIconPngBytes,
+} from "./wiki/brand-assets.js";
 import { BUILD_INFO } from "./wiki/build-info.js";
 import { API_VERSION, FIELD_COUNT, SCHEMA_VERSION, validatePage } from "./wiki/contract.js";
 import { buildAdminHtml } from "./wiki/admin-page.js";
@@ -76,11 +82,14 @@ import {
   getOgImageBytes,
   resolvePublicOrigin,
 } from "./wiki/seo-geo.js";
+import { SKILL_FILES } from "./wiki/skill-package.js";
 import { buildSkillZipBytes } from "./wiki/skill-zip.js";
 import {
   D1SettingsStore,
   D1UserStore,
   type EnvConfigDefaults,
+  resolveMaxAssetSizeMb,
+  resolveMcpMaxAssetSizeMb,
   RuntimeConfigHolder,
 } from "./wiki/storage/d1-user-settings-store.js";
 import {
@@ -133,6 +142,8 @@ export interface WorkerEnv {
   SCORER_MODEL?: string;
   SCORER_API_KEY?: string;
   SCORER_BATCH_SIZE?: string;
+  MAX_ASSET_SIZE_MB?: string;
+  MCP_MAX_ASSET_SIZE_MB?: string;
 }
 
 const CLOUDFLARE_TRUSTED_IP_HEADERS: readonly string[] = ["CF-Connecting-IP"];
@@ -441,6 +452,7 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
         internal_api_submit: `/api/${API_VERSION}/pages/submit`,
         internal_api_tags: `/api/${API_VERSION}/tags`,
         skill_download: "/download/skill.zip",
+        skill_installer: "/download/install_skill.py",
       },
     });
   });
@@ -530,6 +542,8 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
       authorization_servers: [origin],
       bearer_methods_supported: ["header"],
       scopes_supported: ["mcp"],
+      service_documentation: origin,
+      logo_uri: `${origin}/icon.png`,
     });
   });
 
@@ -549,6 +563,8 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
       ],
       code_challenge_methods_supported: ["S256"],
       scopes_supported: ["mcp"],
+      service_documentation: origin,
+      logo_uri: `${origin}/icon.png`,
     });
   });
 
@@ -730,6 +746,21 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
     });
   });
 
+  app.get("/download/install_skill.py", () => {
+    const scriptText = SKILL_FILES["memit/scripts/install_skill.py"];
+    if (!scriptText) {
+      return new Response("Skill installer not bundled.", { status: 404 });
+    }
+    return new Response(scriptText, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/x-python; charset=utf-8",
+        "Content-Disposition": 'inline; filename="install_skill.py"',
+        "Cache-Control": "public, max-age=300",
+      },
+    });
+  });
+
   const seoOrigin = resolvePublicOrigin(publicBaseUrl);
 
   app.get("/llms.txt", () =>
@@ -793,6 +824,36 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
   app.get("/icon.svg", serveBrandIcon);
   app.get("/favicon.svg", serveBrandIcon);
 
+  app.get("/icon.png", () =>
+    new Response(getIconPngBytes() as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=86400",
+      },
+    }),
+  );
+
+  app.get("/apple-touch-icon.png", () =>
+    new Response(getAppleTouchIconPngBytes() as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=86400",
+      },
+    }),
+  );
+
+  app.get("/favicon.ico", () =>
+    new Response(getFaviconIcoBytes() as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/x-icon",
+        "Cache-Control": "public, max-age=86400",
+      },
+    }),
+  );
+
   // ---- Internal API (/api/v1/*) ----
 
   const internalApi = buildInternalApiApp({
@@ -829,6 +890,7 @@ export function buildApp(options: BuildAppOptions): Hono<{ Variables: AppVariabl
     userStore,
     runtimeConfigHolder,
     allowSelfRegistration,
+    publicBaseUrl,
     scorer,
     db,
   });
@@ -877,6 +939,8 @@ function buildEnvConfigDefaults(env: WorkerEnv): EnvConfigDefaults {
     scorer_model: readEnvStr(env, "SCORER_MODEL") || DEFAULT_SCORER_MODEL,
     scorer_api_key: readEnvStr(env, "SCORER_API_KEY"),
     scorer_batch_size: Number.parseInt(readEnvStr(env, "SCORER_BATCH_SIZE") || "10", 10) || 10,
+    max_asset_size_mb: resolveMaxAssetSizeMb(readEnvStr(env, "MAX_ASSET_SIZE_MB") || null),
+    mcp_max_asset_size_mb: resolveMcpMaxAssetSizeMb(readEnvStr(env, "MCP_MAX_ASSET_SIZE_MB") || null),
     bootstrap_admin_emails: readBootstrapAdminEmails(env),
   };
 }
@@ -1040,6 +1104,21 @@ export default {
       await userStore.purgeExpiredTokens(utcNowIso());
     } catch (err) {
       console.warn("Scheduled expired-token purge failed:", err);
+    }
+    try {
+      const cleanupSummary = await cleanupOrphanAssets({
+        db: env.WIKI_DB,
+        emailStore: new D1EmailAssetStore(env.WIKI_DB),
+        blobs: env.WIKI_BLOBS ? new R2BlobStore(env.WIKI_BLOBS) : new MemoryBlobStore(),
+        nowIso: utcNowIso(),
+      });
+      if (cleanupSummary.scanned_count > 0) {
+        console.info(
+          `Scheduled orphan asset cleanup: scanned=${cleanupSummary.scanned_count} deleted=${cleanupSummary.deleted_count} retained=${cleanupSummary.retained_count}`,
+        );
+      }
+    } catch (err) {
+      console.warn("Scheduled orphan asset cleanup failed:", err);
     }
     try {
       const runtimeConfig = new RuntimeConfigHolder(

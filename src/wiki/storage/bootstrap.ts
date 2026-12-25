@@ -136,6 +136,7 @@ export const BOOTSTRAP_STATEMENTS: readonly string[] = [
     filename TEXT NOT NULL,
     size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
     source_email_id TEXT,
+    uploaded_by TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS pending_emails (
@@ -243,8 +244,19 @@ export const BOOTSTRAP_STATEMENTS: readonly string[] = [
   ...PAGE_SCORES_BOOTSTRAP_STATEMENTS,
 ];
 
+export async function ensureD1AssetUploaderColumn(db: D1Database): Promise<void> {
+  const info = await db
+    .prepare("PRAGMA table_info(assets)")
+    .all<{ name?: string }>();
+  const cols = new Set((info.results ?? []).map((row) => String(row.name ?? "")));
+  if (!cols.has("uploaded_by")) {
+    await db.prepare("ALTER TABLE assets ADD COLUMN uploaded_by TEXT").run();
+  }
+}
+
 export async function ensureD1Schema(db: D1Database): Promise<void> {
   await db.batch(BOOTSTRAP_STATEMENTS.map((sql) => db.prepare(sql)));
+  await ensureD1AssetUploaderColumn(db);
 }
 
 export async function ensureD1OAuthSchema(db: D1Database): Promise<void> {

@@ -15,6 +15,7 @@ export interface BlobStore {
   put(key: string, data: Uint8Array, mediaType: string): Promise<void>;
   get(key: string): Promise<StoredBlob | null>;
   exists(key: string): Promise<boolean>;
+  delete(key: string): Promise<void>;
 }
 
 export class MemoryBlobStore implements BlobStore {
@@ -34,6 +35,10 @@ export class MemoryBlobStore implements BlobStore {
 
   async exists(key: string): Promise<boolean> {
     return this.blobs.has(key);
+  }
+
+  async delete(key: string): Promise<void> {
+    this.blobs.delete(key);
   }
 }
 
@@ -63,5 +68,9 @@ export class R2BlobStore implements BlobStore {
   async exists(key: string): Promise<boolean> {
     const head = await this.bucket.head(key);
     return head !== null;
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.bucket.delete(key);
   }
 }

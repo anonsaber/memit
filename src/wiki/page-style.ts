@@ -100,10 +100,20 @@ a:hover{text-decoration:underline}
 .brand-mark{
   display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
   width:40px;height:40px;border-radius:12px;
-  background:var(--accent);color:var(--on-accent);
-  font-size:1.125rem;font-weight:600;line-height:1;
+  background:linear-gradient(135deg,#ffffff 0%,#ecfdf5 100%);
+  border:1px solid #d1fae5;
+  box-shadow:0 2px 8px rgba(15,23,42,.06);
+  line-height:1;
 }
-.brand-mark svg{display:block;width:24px;height:24px}
+.brand-mark svg{display:block;width:28px;height:28px}
+.brand-mark .bm-base{stroke:#0f172a}
+@media (prefers-color-scheme:dark){
+  .brand-mark{
+    background:linear-gradient(135deg,#151b28 0%,#122620 100%);
+    border-color:#26354d;box-shadow:none;
+  }
+  .brand-mark .bm-base{stroke:#e2e8f0}
+}
 header.top h1,header.top .wordmark,header.top .brand{
   font-size:1.5rem;font-weight:600;letter-spacing:-.01em;line-height:1.25;
 }
@@ -289,13 +299,9 @@ const ICON_PATHS: Record<IconName, string> = {
     '<line x1="10" y1="2" x2="10" y2="5.5"/>' +
     '<line x1="8" y1="12" x2="8" y2="14.25"/>',
   logo:
-    '<circle cx="8" cy="8" r="2.1" fill="currentColor" stroke="none"/>' +
-    '<circle cx="2.6" cy="2.6" r="1.5"/>' +
-    '<circle cx="13.4" cy="2.6" r="1.5"/>' +
-    '<circle cx="2.6" cy="13.4" r="1.5"/>' +
-    '<circle cx="13.4" cy="13.4" r="1.5"/>' +
-    '<path d="M3.7 3.7 L6.5 6.5 M12.3 3.7 L9.5 6.5 ' +
-    'M3.7 12.3 L6.5 9.5 M12.3 12.3 L9.5 9.5"/>',
+    '<path d="M3 9.75 L8 12.25 L13 9.75"/>' +
+    '<path d="M3 7 L8 9.5 L13 7"/>' +
+    '<path d="M8 1.75 L13 4.25 L8 6.75 L3 4.25 Z" fill="currentColor"/>',
   github:
     '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38' +
     ' 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82' +
@@ -322,15 +328,38 @@ export function svgIcon(name: IconName): string {
   );
 }
 
+const CONCEPT_F_MARK_PATHS =
+  '<path class="bm-base" d="M12 39L32 49L52 39" stroke="#0F172A" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<path d="M12 28L32 38L52 28" stroke="#2563EB" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<path d="M32 7L52 17L32 27L12 17L32 7Z" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>' +
+  '<circle cx="32" cy="17" r="4" fill="#FFFFFF"/>';
+
 export function brandMark(): string {
-  return `<span class="brand-mark" aria-hidden="true">${svgIcon("logo")}</span>`;
+  return (
+    '<span class="brand-mark" aria-hidden="true">' +
+    `<svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">${CONCEPT_F_MARK_PATHS}</svg>` +
+    "</span>"
+  );
 }
 
 export function brandIconSvg(): string {
   return (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" ' +
-    'fill="none" stroke="#2f4bd7" stroke-width="1" ' +
-    `stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS.logo}</svg>`
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" fill="none">' +
+    "<title>Memit App Icon</title>" +
+    "<defs>" +
+    '<linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">' +
+    '<stop offset="0%" stop-color="#FFFFFF"/>' +
+    '<stop offset="100%" stop-color="#ECFDF5"/>' +
+    "</linearGradient>" +
+    "</defs>" +
+    '<rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="#D1FAE5" stroke-width="3"/>' +
+    '<g transform="translate(26, 26) scale(1.1875)">' +
+    '<path d="M12 39L32 49L52 39" stroke="#0F172A" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M12 28L32 38L52 28" stroke="#2563EB" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M32 7L52 17L32 27L12 17L32 7Z" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<circle cx="32" cy="17" r="4" fill="#FFFFFF"/>' +
+    "</g>" +
+    "</svg>"
   );
 }
 
@@ -355,5 +384,9 @@ export function pageFooter(lang: UiLang = "en"): string {
 }
 
 export function faviconLink(): string {
-  return `<link rel="icon" href="${brandIconDataUri()}">`;
+  return (
+    '<link rel="icon" type="image/svg+xml" href="/favicon.svg">\n' +
+    '<link rel="icon" type="image/png" sizes="256x256" href="/icon.png">\n' +
+    '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">'
+  );
 }
