@@ -24,7 +24,7 @@
     }
   ],
   "websiteUrl": "https://memit.motofans.club",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "remotes": [
     {
       "type": "streamable-http",
