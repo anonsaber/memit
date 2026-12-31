@@ -450,7 +450,7 @@ export const FIELD_REGISTRY: readonly FieldSpec[] = [
   f("review_basis", "scalar_str", "Basis for review_by validity estimate and re-verification triggers.", false, false, false, [], null),
   f("quality_score", "quality_score", "Evidence & quality score (0-100), or -1 when Decisions API is unavailable (pending server rewrite).", false, false, false, [], null),
   // 6. Strictly 1-level flat core entities (6)
-  f("sources", "entity_list", "At least one citable source {id, kind, ref, locator}.", false, false, false, [], SOURCES_SCHEMA),
+  f("sources", "entity_list", "At least one citable source {id, kind, ref, locator}; web sources must carry a concrete URL and checked section, vague attribution without a checkable pointer is rejected.", false, false, false, [], SOURCES_SCHEMA),
   f("attachments", "entity_list", "Retained originals {asset_id, media_type, caption}.", false, true, false, [], ATTACHMENTS_SCHEMA),
   f("text_blocks", "entity_list", "Flat text blocks {id, position, role, text, source_ids}.", false, true, false, [], TEXT_BLOCKS_SCHEMA),
   f("code_blocks", "entity_list", "Flat code blocks {id, position, language, code, source_ids}.", false, true, false, [], CODE_BLOCKS_SCHEMA),
@@ -1052,6 +1052,128 @@ function checkCitedBody(body: string, allowUnknown: boolean, path: string): Vali
   return [];
 }
 
+
+// Evidence must point at something checkable: a URL, a document/asset, an
+// image, a page/line/section, a dated observation, or a wiki revision.
+// Vague attribution ("quoted consistently by multiple independent sources")
+// is not evidence and is rejected wherever it appears in the flat fields,
+// unless the same string also carries a concrete pointer. When no evidence
+// can be provided, omit the claim instead of explaining it away.
+const CONCRETE_POINTER_RE =
+  /(https?:\/\/\S+)|([a-z0-9-]+(?:\.[a-z0-9-]+)+\/[\w\-./~%#?=&]+)|(asset-[a-z0-9][a-z0-9-]*)|(\b[\w./-]+\.(?:pdf|png|jpe?g|webp|gif|md|txt|log|json|ya?ml|toml|csv|docx?|xlsx?|pptx?)\b)|((?:page|line|section|chapter|revision|rev\.?|p\.)\s*\d+)|((?:第\s*\d+\s*[页行节章条])|(\d{4}-\d{2}-\d{2}))/i;
+const VAGUE_EVIDENCE_RES: readonly RegExp[] = [
+  /原文经[^。；;]*引用/,
+  /多个独立来源/,
+  /多家[^。；;]{0,12}(?:报道|引用|证实)/,
+  /据多个来源/,
+  /一致(?:引用|报道|证实)/,
+  /multiple (?:independent )?sources/i,
+  /widely reported/i,
+  /sources (?:say|confirm|report)/i,
+  /reportedly/i,
+];
+
+function hasConcretePointer(text: string): boolean {
+  return CONCRETE_POINTER_RE.test(text);
+}
+
+function checkVagueEvidence(page: Record<string, unknown>): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === "string") {
+      if (
+        VAGUE_EVIDENCE_RES.some((re) => re.test(value)) &&
+        !hasConcretePointer(value)
+      ) {
+        issues.push(
+          issue(
+            path,
+            `Vague evidence attribution at ${path} is not accepted: cite a concrete URL, document, image, or other checkable evidence, or omit the claim.`,
+          ),
+        );
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((item, idx) => walk(item, `${path}[${idx}]`));
+    } else if (isPlainObject(value)) {
+      for (const [key, item] of Object.entries(value)) walk(item, `${path}.${key}`);
+    }
+  };
+  walk(page, "$");
+  return issues;
+}
+
+function checkSourceEvidence(
+  sources: Record<string, unknown>[],
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const seenTriples = new Set<string>();
+  for (let idx = 0; idx < sources.length; idx++) {
+    const src = sources[idx];
+    const triple = `${String(src.kind)}\0${String(src.ref)}\0${String(src.locator)}`;
+    if (seenTriples.has(triple)) {
+      issues.push(
+        issue(
+          `$.sources[${idx}]`,
+          "Duplicate source (same kind, ref, and locator as an earlier source); one piece of evidence cannot pose as several.",
+        ),
+      );
+    }
+    seenTriples.add(triple);
+  }
+  for (let idx = 0; idx < sources.length; idx++) {
+    const src = sources[idx];
+    const kind = String(src.kind);
+    const ref = String(src.ref ?? "");
+    const locator = String(src.locator ?? "");
+    const combined = `${ref} ${locator}`;
+    const path = `$.sources[${idx}]`;
+    if (kind === "web" && !hasConcretePointer(combined)) {
+      issues.push(
+        issue(
+          `${path}.locator`,
+          "Web source must carry a concrete URL (in ref or locator) plus the section/position checked; a description of the page is not evidence.",
+        ),
+      );
+    } else if (
+      kind === "file" &&
+      !hasConcretePointer(combined) &&
+      !/全文|entire|whole/i.test(locator)
+    ) {
+      issues.push(
+        issue(
+          `${path}.locator`,
+          "File source must identify the document/asset and a page, line, or section locator (or the entire record).",
+        ),
+      );
+    } else if (kind === "observation" && !hasConcretePointer(combined)) {
+      issues.push(
+        issue(
+          `${path}.locator`,
+          "Observation source must carry a date/time or a concrete run/artifact identifier.",
+        ),
+      );
+    } else if (
+      kind === "wiki_revision" &&
+      !/(?:revision|rev\.?|版本)\s*\d+/i.test(combined)
+    ) {
+      issues.push(
+        issue(
+          `${path}.locator`,
+          "Wiki revision source must name the page and its revision number.",
+        ),
+      );
+    } else if (kind === "email" && !hasConcretePointer(combined) && !/body|全文/i.test(locator)) {
+      issues.push(
+        issue(
+          `${path}.locator`,
+          "Email source must identify the retained message/asset and where in it the evidence sits.",
+        ),
+      );
+    }
+  }
+  return issues;
+}
+
 function validateCrossReferences(page: Record<string, unknown>): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
@@ -1066,6 +1188,9 @@ function validateCrossReferences(page: Record<string, unknown>): ValidationIssue
       sourcesById[sid] = src;
     }
   }
+
+  issues.push(...checkVagueEvidence(page));
+  issues.push(...checkSourceEvidence(sources));
 
   const attachmentsById: Record<string, Record<string, unknown>> = Object.create(null);
   const attachments = page.attachments as Record<string, unknown>[];
@@ -1266,7 +1391,20 @@ function validateCrossReferences(page: Record<string, unknown>): ValidationIssue
             ),
           );
         } else {
-          const [, blkIds, stmt, srcIds] = clm;
+          const [basis, blkIds, stmt, srcIds] = clm;
+          if (
+            basis === "quote" &&
+            !blkIds.some(
+              (bid) => blocksById[bid]?.kind === "text" && blocksById[bid]?.role === "source",
+            )
+          ) {
+            issues.push(
+              issue(
+                `$.${spec.name}[${idx}]`,
+                "A [quote] claim must anchor at least one text block with role 'source' holding the quoted original.",
+              ),
+            );
+          }
           for (const bid of blkIds) {
             if (!(bid in blocksById)) {
               issues.push(
@@ -1357,6 +1495,45 @@ function validateCrossReferences(page: Record<string, unknown>): ValidationIssue
         ),
       );
     }
+  }
+
+  const citedSourceIds = new Set<string>();
+  const collectCited = (value: unknown): void => {
+    if (typeof value === "string") {
+      for (const m of value.matchAll(/\[\^([^\]]+)\]/g)) {
+        for (const id of m[1].split(",")) citedSourceIds.add(id.trim());
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach(collectCited);
+    } else if (isPlainObject(value)) {
+      for (const [key, item] of Object.entries(value)) {
+        if (key === "source_ids" && Array.isArray(item)) {
+          for (const id of item) citedSourceIds.add(String(id));
+        } else if (key !== "sources") {
+          collectCited(item);
+        }
+      }
+    }
+  };
+  collectCited(page);
+  for (const id of page.applicability_source_ids as string[]) citedSourceIds.add(id);
+  for (let idx = 0; idx < sources.length; idx++) {
+    if (!citedSourceIds.has(String(sources[idx].id))) {
+      issues.push(
+        issue(
+          `$.sources[${idx}].id`,
+          `Source '${String(sources[idx].id)}' is never cited; decorative evidence is not accepted.`,
+        ),
+      );
+    }
+  }
+  if ((page.applicability_source_ids as string[]).length === 0) {
+    issues.push(
+      issue(
+        "$.applicability_source_ids",
+        "Applicability must be backed by at least one cited source.",
+      ),
+    );
   }
 
   return issues;

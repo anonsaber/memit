@@ -94,6 +94,71 @@ describe("Flat v1 Wiki Contract (37 fields)", () => {
     expect(issues2.some((e) => e.path.includes("bogus_field") || e.reason.includes("bogus_field"))).toBe(true);
   });
 
+  it("rejects vague evidence attribution and web sources without a URL", () => {
+    const vagueLocator = makeValidPage({
+      sources: [
+        { id: "src-pdf-p7", kind: "file", ref: "asset-manual-pdf", locator: "page 7" },
+        { id: "src-obs-run1", kind: "observation", ref: "obs-2026-12-04-rocky9", locator: "2026-12-04T09:55:00Z" },
+        { id: "src-web", kind: "web", ref: "Vendor privacy page FAQ", locator: "原文经多个独立来源一致引用" },
+      ],
+    });
+    const issues = validatePage(vagueLocator);
+    expect(issues.some((e) => e.path === "$.sources[2].locator")).toBe(true);
+
+    const vagueClaim = makeValidPage({
+      constraints: ["Admins can view member chats, as multiple independent sources confirm. [^src-pdf-p7]"],
+    });
+    expect(
+      validatePage(vagueClaim).some((e) => e.reason.includes("Vague evidence")),
+    ).toBe(true);
+
+    const concrete = makeValidPage({
+      constraints: ["Admins can view member chats per the FAQ. [^src-web]"],
+      sources: [
+        { id: "src-pdf-p7", kind: "file", ref: "asset-manual-pdf", locator: "page 7" },
+        { id: "src-obs-run1", kind: "observation", ref: "obs-2026-12-04-rocky9", locator: "2026-12-04T09:55:00Z" },
+        {
+          id: "src-web",
+          kind: "web",
+          ref: "Vendor privacy page FAQ",
+          locator: "https://example.com/privacy/ -> FAQ -> Who can view conversations?",
+        },
+      ],
+    });
+    expect(validatePage(concrete)).toEqual([]);
+  });
+
+  it("rejects duplicate, uncited, and unbacked evidence dressing", () => {
+    const dup = makeValidPage({
+      sources: [
+        { id: "src-pdf-p7", kind: "file", ref: "asset-manual-pdf", locator: "page 7" },
+        { id: "src-obs-run1", kind: "observation", ref: "obs-2026-12-04-rocky9", locator: "2026-12-04T09:55:00Z" },
+        { id: "src-copy", kind: "file", ref: "asset-manual-pdf", locator: "page 7" },
+      ],
+      constraints: ["Same manual page again. [^src-copy]"],
+    });
+    expect(validatePage(dup).some((e) => e.reason.includes("Duplicate source"))).toBe(true);
+
+    const uncited = makeValidPage({
+      sources: [
+        { id: "src-pdf-p7", kind: "file", ref: "asset-manual-pdf", locator: "page 7" },
+        { id: "src-obs-run1", kind: "observation", ref: "obs-2026-12-04-rocky9", locator: "2026-12-04T09:55:00Z" },
+        { id: "src-decor", kind: "web", ref: "Vendor page", locator: "https://example.com/privacy/" },
+      ],
+    });
+    expect(validatePage(uncited).some((e) => e.reason.includes("never cited"))).toBe(true);
+
+    const fakeQuote = makeValidPage({
+      claims: ["[quote] #blk-overview Vendor guide says install it. [^src-pdf-p7]"],
+    });
+    expect(validatePage(fakeQuote).some((e) => e.reason.includes("[quote]"))).toBe(true);
+
+    const unbacked = makeValidPage({ applicability_source_ids: [] });
+    expect(
+      validatePage(unbacked).some((e) => e.path === "$.applicability_source_ids"),
+    ).toBe(true);
+  });
+
   it("rejects dangling citations and invalid transitions", () => {
     const badCite = makeValidPage({
       prerequisites: ["Requires dnf. [^src-nonexistent]"],

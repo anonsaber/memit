@@ -175,6 +175,7 @@ describe("Security Audit Regressions (SEC-01..SEC-19)", () => {
         ...(baseSpoof.sources as Record<string, unknown>[]),
         { id: "src-spoof", kind: "email", ref: pending.raw_asset_id, locator: "email:body" },
       ],
+      constraints: ["Cites the pending email asset. [^src-spoof]"],
     };
     const sub = await h.app.request("/api/v1/pages/submit", {
       method: "POST",
